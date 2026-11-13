@@ -1,52 +1,82 @@
-# Architecture
+# Architecture — general-purpose self-hosted platform
+
+Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
+Shared with daily desktop use. Docker is a guest, capped at 20 GB / 10 vCPU.
+
+Not a content-factory server. A shared platform where any app — business tool,
+personal project, AI app, content factory — is one tenant.
 
 ## Layers
 
 ```
 Tailscale (100.83.176.115) ──┐
 LAN ──────────────────────────┴─▶ Caddy  127.0.0.1:443  (tls internal, *.lab.internal)
-                                      │ edge net
-        ┌──────────┬──────────┬───────┴───┬────────────┐
-       n8n      LiteLLM    FastAPI    Next.js     Uptime Kuma
-        └──────────┴──────────┴───────────┘
-                      │ data net (internal: true)
+                                      │ edge
+   ┌──────────┬──────────┬───────────┼────────────┬──────────┐
+  n8n      LiteLLM    <tenant app>  Uptime Kuma  Vaultwarden
+   └──────────┴──────────┴───────────┴────────────┘
+                      │ data (internal: true)
               Postgres · Redis · MinIO
                       │
         GPU lane: Ollama XOR ComfyUI (never both)
 ```
 
+## Modes — the core mechanism for a shared PC
+
+| Mode | Profile | Contents | RAM |
+|---|---|---|---|
+| core | always | Caddy, Postgres, Redis, MinIO, Uptime Kuma, Vaultwarden, Syncthing | ~4.5 GB |
+| work | on demand | n8n, LiteLLM, Ollama, tenant apps | +3 GB |
+| heavy | on demand, GPU | ComfyUI, Paperless-ngx, Forgejo, Actual | +3–8 GB |
+
+Driven by Docker Compose profiles + `scripts/stack.ps1 up core|work|heavy`.
+Only `core` auto-starts at login. Work and heavy never auto-start: they take RAM
+and the GPU away from whatever the human is doing.
+
+## Tenant model
+
+Every app, regardless of purpose, gets:
+
+```
+compose/apps/<name>/compose.yaml   own file, own .env, own volume
+DB      database <name>, role <name>, no cross-grants
+Bucket  minio bucket <name>
+Host    <name>.lab.internal via Caddy
+Net     edge + data, expose only, never ports:
+```
+
+Template: `compose/apps/_template/`. One Postgres container serves all tenants.
+
 ## Isolation
 
-- Four compose stacks, independent lifecycle: `platform`, `ai`, `automation`, `apps/*`.
-- One Postgres container. One database + one role per app. No cross-app grants.
-- `data` network is `internal: true`; databases are unreachable from `edge`.
-- No container mounts the Docker socket.
+- Independent stacks, independent lifecycle.
+- `data` network is `internal: true`; databases unreachable from `edge`.
+- No container mounts the Docker socket. `cap_drop: ALL`, `no-new-privileges`.
+- Admin UIs loopback/Tailscale only, never `0.0.0.0`.
 
-## Resource budget (WSL capped 20 GB / 10 vCPU)
+## Resource budget (20 GB cap)
 
 | Group | Steady | Peak |
 |---|---|---|
 | Docker + WSL overhead | 2.0 GB | 2.5 |
-| Caddy + Uptime Kuma + Redis | 0.4 | 0.5 |
+| Caddy + Kuma + Redis + Vaultwarden + Syncthing | 0.6 | 0.8 |
 | Postgres + MinIO | 1.2 | 1.8 |
 | n8n | 0.9 | 1.5 |
 | LiteLLM + Ollama | 0.9 | 1.5 |
-| ComfyUI (on demand) | 0 | 3.5 |
-| 2 apps | 0.8 | 1.2 |
-| **Core total** | **6.2 GB** | **11 GB** |
+| Tenant apps (2) | 0.8 | 1.2 |
+| **core + work** | **~6.4 GB** | **~11 GB** |
+| heavy add-ons | +3–8 | +8 |
 
-Deferred and why: **Langfuse** +6 GB and ClickHouse on SATA SSD; **Metabase** +2 GB JVM.
-Adding both pushes the peak past 20 GB. Revisit at Phase 7.
+Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
 
 ## GPU policy
 
-GTX 1060, ~5 GB usable after desktop. Compute capability 6.1 — supported by Ollama but
-dropped from CUDA 13 offline compilation; the 580 LTS driver branch carries it to ~2028.
-Pin image tags, test upgrades.
+GTX 1060, ~5 GB usable after desktop. CC 6.1 — supported by Ollama, dropped from
+CUDA 13 offline compilation; 580 LTS driver carries it to ~2028. Pin image tags.
 
-- Ollama: 3B–7B Q4, context ≤4096, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=5m`.
-- ComfyUI: started on demand only, `--lowvram`. SD1.5/SDXL. Flux not viable.
-- Never run both. n8n queues GPU jobs.
+- Ollama: 3B–7B Q4, ctx ≤4096, `NUM_PARALLEL=1`, `KEEP_ALIVE=5m`.
+- ComfyUI: on demand, `--lowvram`, SD1.5/SDXL only. Flux not viable.
+- One GPU workload at a time. n8n queues jobs.
 
 ## Backups (local only, chosen)
 
@@ -54,17 +84,19 @@ Pin image tags, test upgrades.
 |---|---|---|
 | `pg_dumpall` + volume tars | `D:\Backups\staging` | nightly 03:00 |
 | restic repo (encrypted) | external USB 2 TB | nightly |
-| rotated copy | second USB drive, stored off-site | weekly |
-| `restic check` + restore test | — | weekly / quarterly |
+| rotated copy | second USB, stored off-site | weekly |
+| verify + restore test | — | weekly / quarterly |
 
-RPO 24 h · RTO 2–4 h. Accepted risk: no cloud copy, so fire/theft loses all copies.
+RPO 24 h · RTO 2–4 h. Accepted risk: no cloud copy — fire/theft loses all.
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
-| TLS | Caddy `tls internal`, `*.lab.internal`, root CA installed per device |
-| Remote access | Tailscale only. No port-forwarding, no UPnP. Webhooks via Tailscale Funnel later |
+| Scope | General-purpose platform; content factory is one tenant, phase 5 |
+| TLS | Caddy `tls internal`, `*.lab.internal`, root CA per device |
+| Remote access | Tailscale only, no port-forwarding, no UPnP |
 | RDP | Tailscale CGNAT range only |
-| Cloud AI | DeepSeek + Gemini via LiteLLM; local Ollama as cheap tier |
-| Cloud media UI | Open-Generative-AI skipped — its "self-hosted" mode is a Muapi cloud frontend |
+| Cloud AI | DeepSeek + Gemini via LiteLLM, Ollama as cheap tier |
+| Cloud media UI | Open-Generative-AI skipped — self-hosted mode is a Muapi cloud frontend |
+| Skipped services | k8s, Portainer, Watchtower, Vault, Immich, Jellyfin, Home Assistant, Prometheus/Grafana |
