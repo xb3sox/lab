@@ -84,7 +84,7 @@ Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on
 ## Object storage
 
 Garage v2 single node, S3 API http://garage:3900, region garage, bucket pps.
-Capacity 200 GB, data on `D:\lab-data\objects`. Key/secret: `docker exec garage /garage key info --show-secret app-key`.
+Capacity 200 GB (layout v2), data on `D:\lab-data\objects`. Key/secret: `docker exec garage /garage key info --show-secret app-key`.
 
 ## Heavy stack
 

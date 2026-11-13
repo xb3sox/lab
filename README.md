@@ -16,7 +16,7 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 |---|---|
 | `compose/core` | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden (always on) |
 | `compose/work` | n8n, LiteLLM, Ollama |
-| `compose/heavy` | ComfyUI, Paperless-ngx, Forgejo, Actual (on demand, GPU serialized) |
+| `compose/heavy` | ComfyUI (on demand, GPU serialized) |
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source |
@@ -43,8 +43,7 @@ docker cp caddy:/data/caddy/pki/authorities/local/root.crt C:\lab\caddy-root.crt
 Import-Certificate -FilePath C:\lab\caddy-root.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
-Object storage (Garage) is deferred to Phase 4: MinIO stopped publishing images on
-23 Oct 2025 and the remaining ones are unpatched.
+Object storage: Garage v2 at `http://garage:3900`, bucket `apps`. MinIO was dropped (stopped publishing images 23 Oct 2025).
 
 ## Rules
 

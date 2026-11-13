@@ -112,6 +112,7 @@ services:
 
   garage:
     <<: *hard
+    cap_drop: [ALL]
     image: dxflrs/garage:v2.0.0
     container_name: garage
     volumes:

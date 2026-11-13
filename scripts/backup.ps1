@@ -1,28 +1,38 @@
 param([int]$KeepDays = 7)
-# Nightly local backup: Postgres dump + every named volume, into D:\lab-data\backups\staging.
+# Nightly local backup: Postgres logical dump + named volume tarballs.
+# Fails loudly: any docker/tar error stops the run and sets a non-zero exit.
 $ErrorActionPreference = 'Stop'
+function Assert-Exit([string]$what) {
+    if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
+}
+
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 $out = 'D:\lab-data\backups\staging'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
-# 1. logical database dump (all roles + all databases)
-$dump = Join-Path $out "pg-$stamp.sql.gz"
-docker exec postgres pg_dumpall -U postgres --clean --if-exists 2>$null |
-    ForEach-Object { "$_" } | Out-String |
-    ForEach-Object { [IO.File]::WriteAllText("$out\pg-$stamp.sql", $_) }
+# 1. logical dump: consistent, restorable without the container
+$sql = Join-Path $out "pg-$stamp.sql"
+docker exec postgres pg_dumpall -U postgres --clean --if-exists 1> $sql
+Assert-Exit 'pg_dumpall'
+if ((Get-Item $sql).Length -lt 1000) { throw "dump suspiciously small: $((Get-Item $sql).Length) bytes" }
+$dump = "$out\pg-$stamp.sql.gz"
 & "$env:SystemRoot\System32\tar.exe" -czf $dump -C $out "pg-$stamp.sql"
-Remove-Item "$out\pg-$stamp.sql" -Force
+Assert-Exit 'tar dump'
+Remove-Item $sql -Force
 Write-Host "db  -> $dump ($([math]::Round((Get-Item $dump).Length/1KB)) KB)"
 
-# 2. named volume tarballs
-$vols = (docker volume ls --format '{{.Name}}') | Where-Object { $_ -match '^(core|work|heavy)_' -and $_ -notmatch 'caddy_config|_pgdata$' }
+# 2. volume tarballs. pgdata is skipped on purpose: a live Postgres data dir
+#    tars inconsistently. Restore path is the logical dump above.
+$vols = (docker volume ls --format '{{.Name}}') |
+    Where-Object { $_ -match '^(core|work|heavy)_' -and $_ -notmatch 'caddy_config|_pgdata$' }
 foreach ($v in $vols) {
-    $tar = Join-Path $out "vol-$v-$stamp.tar.gz"
-    docker run --rm -v "${v}:/data:ro" -v "D:/lab-data/backups/staging:/backup" alpine:3.20 `
-        tar czf "/backup/$(Split-Path $tar -Leaf)" -C /data . | Out-Null
-    Write-Host "vol -> $tar ($([math]::Round((Get-Item $tar).Length/1KB)) KB)"
+    $name = "vol-$v-$stamp.tar.gz"
+    docker run --rm -v "${v}:/data:ro" -v "D:/lab-data/backups/staging:/backup" alpine:3.20 tar czf "/backup/$name" -C /data .
+    Assert-Exit "tar $v"
+    Write-Host "vol -> $out\$name ($([math]::Round((Get-Item "$out\$name").Length/1KB)) KB)"
 }
 
-# 3. prune old
+# 3. prune
 Get-ChildItem $out -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } | Remove-Item -Force
 Write-Host "done: $($vols.Count) volumes + 1 dump, kept $KeepDays days"
+exit 0
