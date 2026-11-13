@@ -1,0 +1,55 @@
+name: work
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+x-hard: &hard
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  # Docker's internal resolver fails under WARP + mirrored networking; pin public DNS.
+  dns: [1.1.1.1, 8.8.8.8]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  ollama:
+    <<: *hard
+    image: ollama/ollama:0.12.6
+    container_name: ollama
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - D:/lab-data/models/ollama:/root/.ollama
+    # core_data is internal (no internet); ollama needs outbound for model pulls
+    networks: [edge, data]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  litellm:
+    <<: *hard
+    image: ghcr.io/berriai/litellm:v1.74.9-stable
+    container_name: litellm
+    command: ["--config", "/app/config.yaml", "--host", "0.0.0.0", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      OLLAMA_API_BASE: http://ollama:11434
+    volumes:
+      - ../../config/litellm/config.yaml:/app/config.yaml:ro
+    networks: [edge, data]
+    depends_on: [ollama]

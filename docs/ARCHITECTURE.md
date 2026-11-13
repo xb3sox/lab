@@ -110,7 +110,7 @@ RPO 24 h · RTO 2–4 h. Accepted risk: no cloud copy — fire/theft loses all.
 | Scope | General-purpose platform; content factory is one tenant, phase 5 |
 | TLS | Caddy `tls internal`, `*.lab.internal`, root CA per device |
 | Remote access | Tailscale only, no port-forwarding, no UPnP |
-| RDP | Tailscale CGNAT range only |
+| RDP | **Enabled.** LAN + Tailscale, used daily via Windows App. No port forwarding, so not internet-reachable |
 | Cloud AI | DeepSeek + Gemini via LiteLLM, Ollama as cheap tier |
 | Cloud media UI | Open-Generative-AI skipped — self-hosted mode is a Muapi cloud frontend |
 | Skipped services | k8s, Portainer, Watchtower, Vault, Immich, Jellyfin, Home Assistant, Prometheus/Grafana |

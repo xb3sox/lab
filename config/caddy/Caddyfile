@@ -25,6 +25,11 @@ vault.lab.internal {
 	reverse_proxy vaultwarden:80
 }
 
+llm.lab.internal {
+	import local
+	reverse_proxy litellm:4000
+}
+
 # tenant blocks are appended below as apps are added
 # <name>.lab.internal {
 # 	import local
