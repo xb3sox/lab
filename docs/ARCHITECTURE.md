@@ -18,7 +18,7 @@ LAN ─────────────────────────�
   n8n      LiteLLM    <tenant app>  Uptime Kuma  Vaultwarden
    └──────────┴──────────┴───────────┴────────────┘
                       │ data (internal: true)
-              Postgres · Redis · MinIO
+              Postgres · Redis
                       │
         GPU lane: Ollama XOR ComfyUI (never both)
 ```
@@ -27,11 +27,11 @@ LAN ─────────────────────────�
 
 | Mode | Profile | Contents | RAM |
 |---|---|---|---|
-| core | always | Caddy, Postgres, Redis, MinIO, Uptime Kuma, Vaultwarden, Syncthing | ~4.5 GB |
+| core | always | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden | ~0.4 GB actual |
 | work | on demand | n8n, LiteLLM, Ollama, tenant apps | +3 GB |
 | heavy | on demand, GPU | ComfyUI, Paperless-ngx, Forgejo, Actual | +3–8 GB |
 
-Driven by Docker Compose profiles + `scripts/stack.ps1 up core|work|heavy`.
+Separate compose files per stack, driven by `scripts/stack.ps1 up core|work|heavy`.
 Only `core` auto-starts at login. Work and heavy never auto-start: they take RAM
 and the GPU away from whatever the human is doing.
 
@@ -42,7 +42,6 @@ Every app, regardless of purpose, gets:
 ```
 compose/apps/<name>/compose.yaml   own file, own .env, own volume
 DB      database <name>, role <name>, no cross-grants
-Bucket  minio bucket <name>
 Host    <name>.lab.internal via Caddy
 Net     edge + data, expose only, never ports:
 ```
@@ -55,7 +54,6 @@ Template: `compose/apps/_template/`. One Postgres container serves all tenants.
 |---|---|---|
 | Postgres, Redis, n8n volumes | Docker VHD on C: (`docker_data.vhdx`, 64 GB cap) | Random IO must stay on native ext4 |
 | Model weights, ComfyUI output | bind `D:\lab-data\models`, `\media` | Sequential reads only, tolerates drvfs |
-| MinIO object data | bind `D:\lab-data\media` | Keeps the 64 GB VHD from filling |
 | Backups | bind `D:\lab-data\backups` | Grows forever, must not sit on C: |
 
 C: free 206 GB · D: free 539 GB · both on the **same** SATA SSD, so this is capacity
@@ -73,8 +71,8 @@ separation, not redundancy.
 | Group | Steady | Peak |
 |---|---|---|
 | Docker + WSL overhead | 2.0 GB | 2.5 |
-| Caddy + Kuma + Redis + Vaultwarden + Syncthing | 0.6 | 0.8 |
-| Postgres + MinIO | 1.2 | 1.8 |
+| Caddy + Kuma + Redis + Vaultwarden | 0.25 | 0.4 |
+| Postgres | 0.1 | 0.3 |
 | n8n | 0.9 | 1.5 |
 | LiteLLM + Ollama | 0.9 | 1.5 |
 | Tenant apps (2) | 0.8 | 1.2 |
@@ -105,14 +103,15 @@ CUDA 13 offline compilation; 580 LTS driver carries it to ~2028. Pin image tags.
 
 ## Backups (local only, chosen)
 
-| Layer | Target | Frequency |
-|---|---|---|
-| `pg_dumpall` + volume tars | `D:\lab-data\backups\staging` | nightly 03:00 |
-| restic repo (encrypted) | external USB 2 TB | nightly |
-| rotated copy | second USB, stored off-site | weekly |
-| verify + restore test | — | weekly / quarterly |
+| Layer | Target | Frequency | Status |
+|---|---|---|---|
+| `pg_dumpall` + volume tars | `D:\lab-data\backups\staging` | nightly 03:00 (`lab-backup` task) | **working** |
+| restic repo (encrypted) | external USB 2 TB | nightly | not built |
+| rotated copy | second USB, off-site | weekly | not built |
+| restore test | — | quarterly | never done |
 
-RPO 24 h · RTO 2–4 h. Accepted risk: no cloud copy — fire/theft loses all.
+Same physical disk as the data, so this survives corruption and mistakes, **not** disk
+failure or theft. RPO 24 h · RTO 2–4 h.
 
 ## Decisions
 

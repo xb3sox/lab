@@ -20,7 +20,7 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source |
-| `scripts` | stack.ps1, backup, restore, hardening |
+| `scripts` | stack.ps1, hosts-admin.ps1, backup.ps1, new-tenant.ps1 |
 | `docs` | architecture and runbooks |
 
 ## Core stack
@@ -48,8 +48,8 @@ Object storage (Garage) is deferred to Phase 4: MinIO stopped publishing images 
 
 ## Rules
 
-- Only Caddy publishes a port (`127.0.0.1:443`). Everything else: `expose:` only.
+- Only Caddy publishes ports: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443`. Everything else: `expose:` only.
 - One Postgres container, one database + role per tenant.
-- Database and MinIO use named volumes. Only model weights and media are bind-mounted from `D:\lab-data`.
+- Databases use named volumes. Only models, media and backups live on `D:\lab-data`.
 - Pin image tags. Never `:latest` — Pascal kernels break silently on upgrade.
 - Core auto-starts. Work and heavy are started on demand.

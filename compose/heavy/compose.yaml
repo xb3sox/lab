@@ -1,0 +1,46 @@
+name: heavy
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+x-hard: &hard
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  dns: [1.1.1.1, 8.8.8.8]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  comfyui:
+    <<: *hard
+    image: ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04
+    container_name: comfyui
+    environment:
+      AUTO_UPDATE: "false"
+      WEB_ENABLE_AUTH: "false"
+      WEB_ENABLE_HTTPS: "false"
+      DIRECTORY: /workspace
+      COMFYUI_ARGS: "--lowvram --preview-method none"
+      TZ: Asia/Riyadh
+    volumes:
+      - D:/lab-data/models/comfyui:/workspace/ComfyUI/models
+      - D:/lab-data/media/comfyui:/workspace/ComfyUI/output
+      - comfyuser:/workspace/storage
+    networks: [edge]
+    expose: ["8188"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  comfyuser:
