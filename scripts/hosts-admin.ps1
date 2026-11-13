@@ -3,7 +3,8 @@
 $names = @(
     'kuma.lab.internal',
     'vault.lab.internal',
-    'llm.lab.internal'
+    'llm.lab.internal',
+    'n8n.lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $current = Get-Content $hosts -Raw

@@ -20,7 +20,7 @@ x-hard: &hard
 services:
   ollama:
     <<: *hard
-    image: ollama/ollama:0.12.6
+    image: ollama/ollama:0.40.16
     container_name: ollama
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
@@ -53,3 +53,29 @@ services:
       - ../../config/litellm/config.yaml:/app/config.yaml:ro
     networks: [edge, data]
     depends_on: [ollama]
+
+  n8n:
+    <<: *hard
+    image: n8nio/n8n:1.120.4
+    container_name: n8n
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: n8n.lab.internal
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://n8n.lab.internal/
+      N8N_PROXY_HOPS: "1"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      GENERIC_TIMEZONE: Asia/Riyadh
+      TZ: Asia/Riyadh
+    volumes:
+      - n8ndata:/home/node/.n8n
+    networks: [edge, data]
+
+volumes:
+  n8ndata:

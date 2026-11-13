@@ -83,6 +83,17 @@ separation, not redundancy.
 
 Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
 
+## Local models (Ollama 0.40.16, CUDA compute 6.1 kept)
+
+| LiteLLM alias | Ollama tag | Size | VRAM | Use |
+|---|---|---|---|---|
+| `local` | `qwen3.5:4b` | 3.1 GB | ~4.8 GB | Best quality. **Thinking model** — needs large `max_tokens` or content comes back empty |
+| `local-fast` | `qwen3:4b-instruct-2507-q4_K_M` | 2.5 GB | ~4.3 GB | No hidden reasoning, native tool calls (~25 tok/s). Use for n8n |
+| `local-tiny` | `qwen2.5:0.5b` | 400 MB | <1 GB | Smoke tests, routing, classification |
+
+Rules: one model loaded at a time (`OLLAMA_MAX_LOADED_MODELS=1`), 5 min keep-alive,
+context 4096. Tool calling verified on `local-fast`.
+
 ## GPU policy
 
 GTX 1060, ~5 GB usable after desktop. CC 6.1 — supported by Ollama, dropped from
