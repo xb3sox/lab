@@ -42,3 +42,7 @@ n8n.lab.internal {
 # 	reverse_proxy <container>:<port>
 # }
 
+comfy.lab.internal {
+	import local
+	reverse_proxy comfyui:8188
+}
