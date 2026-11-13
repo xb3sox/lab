@@ -89,6 +89,8 @@ Capacity 200 GB (layout v2), data on `D:\lab-data\objects`. Key/secret: `docker 
 ## Heavy stack
 
 ComfyUI (ai-dock, CUDA 12.1) on demand at `comfy.lab.internal`, `--lowvram`, SD1.5/SDXL.
+Checkpoint: RealVisXL V5.0 Lightning fp16 (SDXL, openrail++), 5 steps, dpmpp_sde+sgm_uniform, cfg 1.5.
+Measured 768x768: 38 s warm, 93 s cold. Models mount at `/opt/ComfyUI/models`.
 No checkpoint installed yet.
 
 ## Local models (Ollama 0.40.16, CUDA compute 6.1 kept)

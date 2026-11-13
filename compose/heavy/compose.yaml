@@ -37,8 +37,8 @@ services:
       COMFYUI_ARGS: "--listen 0.0.0.0 --port 8188 --lowvram --preview-method none"
       TZ: Asia/Riyadh
     volumes:
-      - D:/lab-data/models/comfyui:/workspace/ComfyUI/models
-      - D:/lab-data/media/comfyui:/workspace/ComfyUI/output
+      - D:/lab-data/models/comfyui:/opt/ComfyUI/models
+      - D:/lab-data/media/comfyui:/opt/ComfyUI/output
       - comfyuser:/workspace/storage
     networks: [edge]
     expose: ["8188"]
@@ -52,3 +52,4 @@ services:
 
 volumes:
   comfyuser:
+
