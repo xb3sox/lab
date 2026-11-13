@@ -1,0 +1,20 @@
+# secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# runtime data
+data/
+**/data/
+backups/
+*.vhdx
+*.log
+
+# code
+node_modules/
+.next/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
