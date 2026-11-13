@@ -49,6 +49,18 @@ Net     edge + data, expose only, never ports:
 
 Template: `compose/apps/_template/`. One Postgres container serves all tenants.
 
+## Storage split
+
+| Data | Where | Why |
+|---|---|---|
+| Postgres, Redis, n8n volumes | Docker VHD on C: (`docker_data.vhdx`, 64 GB cap) | Random IO must stay on native ext4 |
+| Model weights, ComfyUI output | bind `D:\lab-data\models`, `\media` | Sequential reads only, tolerates drvfs |
+| MinIO object data | bind `D:\lab-data\media` | Keeps the 64 GB VHD from filling |
+| Backups | bind `D:\lab-data\backups` | Grows forever, must not sit on C: |
+
+C: free 206 GB · D: free 539 GB · both on the **same** SATA SSD, so this is capacity
+separation, not redundancy.
+
 ## Isolation
 
 - Independent stacks, independent lifecycle.
