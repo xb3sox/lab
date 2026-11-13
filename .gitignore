@@ -4,10 +4,7 @@
 !.env.example
 !.env.*.example
 
-# runtime data
-data/
-**/data/
-backups/
+# local data lives outside the repo: D:\lab-data (set DATA_ROOT in .env)
 *.vhdx
 *.log
 

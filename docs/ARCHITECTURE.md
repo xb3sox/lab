@@ -3,6 +3,8 @@
 Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Shared with daily desktop use. Docker is a guest, capped at 20 GB / 10 vCPU.
 
+Paths: repo `C:\lab` · data `D:\lab-data` (`models` `media` `backups` `exports`).
+
 Not a content-factory server. A shared platform where any app — business tool,
 personal project, AI app, content factory — is one tenant.
 
@@ -82,7 +84,7 @@ CUDA 13 offline compilation; 580 LTS driver carries it to ~2028. Pin image tags.
 
 | Layer | Target | Frequency |
 |---|---|---|
-| `pg_dumpall` + volume tars | `D:\Backups\staging` | nightly 03:00 |
+| `pg_dumpall` + volume tars | `D:\lab-data\backups\staging` | nightly 03:00 |
 | restic repo (encrypted) | external USB 2 TB | nightly |
 | rotated copy | second USB, stored off-site | weekly |
 | verify + restore test | — | weekly / quarterly |
