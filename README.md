@@ -14,7 +14,7 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 
 | Path | Purpose |
 |---|---|
-| `compose/core` | Caddy, Postgres, Redis, MinIO, Uptime Kuma, Vaultwarden, Syncthing |
+| `compose/core` | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden (always on) |
 | `compose/work` | n8n, LiteLLM, Ollama |
 | `compose/heavy` | ComfyUI, Paperless-ngx, Forgejo, Actual (on demand, GPU serialized) |
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
@@ -23,13 +23,28 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 | `scripts` | stack.ps1, backup, restore, hardening |
 | `docs` | architecture and runbooks |
 
-## Stack up
+## Core stack
 
 ```powershell
-cd C:\lab\compose\core
-Copy-Item ..\..\.env.example .env    # fill secrets
-docker compose --profile core up -d
+C:\lab\scripts\stack.ps1 up core
+C:\lab\scripts\stack.ps1 status
 ```
+
+Then, once, as admin:
+
+```powershell
+C:\lab\scripts\hosts-admin.ps1          # kuma.lab.internal, vault.lab.internal -> 127.0.0.1
+```
+
+Install Caddy's local root CA on each client so `*.lab.internal` is trusted:
+
+```powershell
+docker cp caddy:/data/caddy/pki/authorities/local/root.crt C:\lab\caddy-root.crt
+Import-Certificate -FilePath C:\lab\caddy-root.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+Object storage (Garage) is deferred to Phase 4: MinIO stopped publishing images on
+23 Oct 2025 and the remaining ones are unpatched.
 
 ## Rules
 

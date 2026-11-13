@@ -1,0 +1,32 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+}
+
+(local) {
+	tls internal
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+kuma.lab.internal {
+	import local
+	reverse_proxy uptime-kuma:3001
+}
+
+vault.lab.internal {
+	import local
+	reverse_proxy vaultwarden:80
+}
+
+# tenant blocks are appended below as apps are added
+# <name>.lab.internal {
+# 	import local
+# 	reverse_proxy <container>:<port>
+# }

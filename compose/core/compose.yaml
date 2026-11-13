@@ -1,0 +1,119 @@
+name: core
+
+networks:
+  edge:
+  data:
+    internal: true
+
+x-hard: &hard
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  caddy:
+    <<: *hard
+    image: caddy:2.10-alpine
+    container_name: caddy
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "100.83.176.115:443:443"
+    volumes:
+      - ../../config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+
+  postgres:
+    <<: *hard
+    image: postgres:17-alpine
+    container_name: postgres
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - max_connections=100
+      - -c
+      - work_mem=8MB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *hard
+    image: redis:7.4-alpine
+    container_name: redis
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redisdata:/data
+    networks: [data]
+    cap_drop: [ALL]
+    cap_add: [SETGID, SETUID]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  uptime-kuma:
+    <<: *hard
+    image: louislam/uptime-kuma:1.23.16
+    container_name: uptime-kuma
+    volumes:
+      - kumadata:/app/data
+    networks: [edge]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+
+  vaultwarden:
+    <<: *hard
+    image: vaultwarden/server:1.37.5
+    container_name: vaultwarden
+    environment:
+      DOMAIN: https://vault.lab.internal
+      SIGNUPS_ALLOWED: "true"
+      ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN}
+      ROCKET_PORT: "80"
+      IP_HEADER: X-Forwarded-For
+    volumes:
+      - vaultdata:/data
+    networks: [edge]
+    cap_drop: [ALL]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  redisdata:
+  kumadata:
+  vaultdata:
