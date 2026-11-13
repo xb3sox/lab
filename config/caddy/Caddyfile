@@ -35,8 +35,10 @@ n8n.lab.internal {
 	reverse_proxy n8n:5678
 }
 
+
 # tenant blocks are appended below as apps are added
 # <name>.lab.internal {
 # 	import local
 # 	reverse_proxy <container>:<port>
 # }
+
