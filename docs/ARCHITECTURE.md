@@ -81,6 +81,16 @@ separation, not redundancy.
 
 Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
 
+## Object storage
+
+Garage v2 single node, S3 API http://garage:3900, region garage, bucket pps.
+Capacity 200 GB, data on `D:\lab-data\objects`. Key/secret: `docker exec garage /garage key info --show-secret app-key`.
+
+## Heavy stack
+
+ComfyUI (ai-dock, CUDA 12.1) on demand at `comfy.lab.internal`, `--lowvram`, SD1.5/SDXL.
+No checkpoint installed yet.
+
 ## Local models (Ollama 0.40.16, CUDA compute 6.1 kept)
 
 | LiteLLM alias | Ollama tag | Size | VRAM | Use |
