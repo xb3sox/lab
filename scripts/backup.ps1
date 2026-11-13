@@ -10,11 +10,17 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 $out = 'D:\lab-data\backups\staging'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
-# 1. logical dump: consistent, restorable without the container
+# 1. logical dump: consistent, restorable without the container.
+#    Written inside the container then copied out: PowerShell redirection
+#    re-encodes the stream and corrupts the dump (verified by restore drill).
 $sql = Join-Path $out "pg-$stamp.sql"
-docker exec postgres pg_dumpall -U postgres --clean --if-exists 1> $sql
+docker exec postgres pg_dumpall -U postgres --clean --if-exists -f /tmp/lab-dump.sql
 Assert-Exit 'pg_dumpall'
+docker cp postgres:/tmp/lab-dump.sql $sql
+Assert-Exit 'copy dump'
+docker exec postgres rm -f /tmp/lab-dump.sql
 if ((Get-Item $sql).Length -lt 1000) { throw "dump suspiciously small: $((Get-Item $sql).Length) bytes" }
+if (-not ((Get-Content $sql -TotalCount 3) -join ' ' -match 'PostgreSQL database cluster dump')) { throw 'dump header missing' }
 $dump = "$out\pg-$stamp.sql.gz"
 & "$env:SystemRoot\System32\tar.exe" -czf $dump -C $out "pg-$stamp.sql"
 Assert-Exit 'tar dump'

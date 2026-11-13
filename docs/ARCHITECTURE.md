@@ -118,7 +118,7 @@ CUDA 13 offline compilation; 580 LTS driver carries it to ~2028. Pin image tags.
 | `pg_dumpall` + volume tars | `D:\lab-data\backups\staging` | nightly 03:00 (`lab-backup` task) | **working** |
 | restic repo (encrypted) | external USB 2 TB | nightly | not built |
 | rotated copy | second USB, off-site | weekly | not built |
-| restore test | — | quarterly | never done |
+| restore test | fresh Postgres 17 container + last dump | quarterly | **PASSED 2026-11-14** (n8n db recreated, row counts matched) |
 
 Same physical disk as the data, so this survives corruption and mistakes, **not** disk
 failure or theft. RPO 24 h · RTO 2–4 h.
