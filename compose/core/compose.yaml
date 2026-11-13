@@ -113,7 +113,7 @@ services:
   garage:
     <<: *hard
     cap_drop: [ALL]
-    image: dxflrs/garage:v2.0.0
+    image: dxflrs/garage:v2.5.0
     container_name: garage
     volumes:
       - ../../config/garage/garage.toml:/etc/garage.toml:ro
@@ -128,3 +128,4 @@ volumes:
   redisdata:
   kumadata:
   vaultdata:
+
