@@ -10,6 +10,9 @@ LLM = os.environ["LITELLM_URL"]
 KEY = os.environ["LITELLM_KEY"]
 COMFY = os.environ.get("COMFY_URL", "http://comfyui:18188")
 CKPT = os.environ.get("COMFY_CKPT", "RealVisXL_V5.0_Lightning_fp16.safetensors")
+Z_UNET = os.environ.get("Z_UNET", "z-image-turbo-Q4_K_M.gguf")
+Z_CLIP = os.environ.get("Z_CLIP", "qwen_3_4b.safetensors")
+Z_VAE = os.environ.get("Z_VAE", "ae.safetensors")
 MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
 app = FastAPI(title="content-factory", version="0.2.0")
 
@@ -71,6 +74,7 @@ class ImgIn(BaseModel):
     cfg: float = 1.5
     sampler: str = "dpmpp_sde"
     scheduler: str = "sgm_uniform"
+    engine: str = "sdxl"  # sdxl (fast) or zimage (quality)
 
 
 @app.get("/health")
@@ -136,7 +140,25 @@ def generate_image(i: ImgIn):
 
     seed = i.seed or int(time.time() * 1000) % 2**31
     prefix = f"cf_{bid}_{uuid.uuid4().hex[:8]}"
-    wf = {
+    if i.engine == "zimage":
+        wf = {
+            "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": Z_UNET}},
+            "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": Z_CLIP, "type": "lumina2"}},
+            "3": {"class_type": "VAELoader", "inputs": {"vae_name": Z_VAE}},
+            "4": {"class_type": "CLIPTextEncode", "inputs": {"text": i.prompt, "clip": ["2", 0]}},
+            "5": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}},
+            "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": i.width, "height": i.height, "batch_size": 1}},
+            "7": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3.0}},
+            "8": {"class_type": "KSampler", "inputs": {
+                "model": ["7", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0],
+                "seed": seed, "steps": max(i.steps, 8), "cfg": 1.0,
+                "sampler_name": "res_multistep", "scheduler": "simple", "denoise": 1.0}},
+            "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
+            "10": {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}},
+        }
+        out_node = "10"
+    else:
+        wf = {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": CKPT}},
         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": i.prompt, "clip": ["1", 1]}},
         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, low quality, watermark, text", "clip": ["1", 1]}},
@@ -148,6 +170,7 @@ def generate_image(i: ImgIn):
         "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
         "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": prefix}},
     }
+        out_node = "7"
     try:
         r = httpx.post(f"{COMFY}/prompt", json={"prompt": wf, "client_id": "factory"}, timeout=30)
         r.raise_for_status()
@@ -155,12 +178,13 @@ def generate_image(i: ImgIn):
     except Exception as e:
         raise HTTPException(502, f"comfy queue: {e}")
 
-    deadline = time.time() + 300
+    t0 = time.time()
+    deadline = t0 + (900 if i.engine == "zimage" else 300)
     while time.time() < deadline:
-        time.sleep(2)
+        time.sleep(3)
         h = httpx.get(f"{COMFY}/history/{pid}", timeout=30).json()
         if h:
-            imgs = h[pid].get("outputs", {}).get("7", {}).get("images", [])
+            imgs = h[pid].get("outputs", {}).get(out_node, {}).get("images", [])
             if not imgs:
                 raise HTTPException(502, "comfy produced no image")
             name = imgs[0]["filename"]
@@ -178,7 +202,7 @@ def generate_image(i: ImgIn):
                     (bid, i.prompt, dst.name, i.width, i.height, i.steps))
         aid = cur.fetchone()[0]
         c.commit()
-    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "seconds": round(300 - (deadline - time.time()), 1)}
+    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "seconds": round(time.time() - t0, 1)}
 
 
 @app.get("/media/{name}")

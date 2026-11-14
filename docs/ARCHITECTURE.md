@@ -88,7 +88,9 @@ Capacity 200 GB (layout v2), data on `D:\lab-data\objects`. Key/secret: `docker 
 
 ## Heavy stack
 
-ComfyUI (ai-dock, CUDA 12.1) on demand at `comfy.lab.internal`, `--lowvram`, SD1.5/SDXL.
+ComfyUI (ai-dock base) upgraded at container start to v0.3.77 + ComfyUI-GGUF node. Port 18188.
+Engines: SDXL Lightning (36-56 s) and Z-Image Turbo 6B Q4_K_M (~3 min, much higher quality).
+Encoder qwen_3_4b (7.5 GB) is CPU-offloaded on 6 GB VRAM; that is the speed cost.
 Checkpoint: RealVisXL V5.0 Lightning fp16 (SDXL, openrail++), 5 steps, dpmpp_sde+sgm_uniform, cfg 1.5.
 Measured 768x768: 38 s warm, 93 s cold. Models mount at `/opt/ComfyUI/models`.
 RealVisXL V5.0 Lightning installed; generates in ~38 s warm (768px).
