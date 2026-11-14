@@ -16,7 +16,7 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 - Everything else uses `expose:` and joins `core_edge` / `core_data` networks.
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`.
 - Hostnames live in `C:\Windows\System32\drivers\etc\hosts` (needs admin to edit; script exists:
-  `C:\lab\scripts\hosts-admin.ps1`). Current: kuma, vault, llm, n8n, comfy, factory, postiz.
+  `C:\lab\scripts\hosts-admin.ps1`). Current: lab, kuma, vault, llm, n8n, comfy, factory, postiz.
 
 ## Running stacks (13 containers, all healthy)
 - `compose/core`: caddy, postgres, redis, uptime-kuma, vaultwarden, garage
@@ -25,7 +25,13 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 - `compose/apps/content-factory`: FastAPI app
 - `compose/apps/postiz`: postiz + temporal (dev server, sqlite)
 
-Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth), postiz 307.
+Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth), postiz 307, lab 200.
+
+## Monitoring and UX
+- `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
+- Uptime Kuma admin created; 6 monitors use INTERNAL container names (`http://n8n:5678` etc.)
+  because the container cannot resolve `*.lab.internal` from the Windows hosts file.
+- Monitors are silent: no notification channel configured yet.
 
 ## Data
 - Postgres 17, one container, one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
@@ -38,7 +44,7 @@ Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth),
 ## Secrets (never commit, never print)
 - `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
 - `config/garage/garage.toml` (gitignored)
-- Account credentials: `D:\lab-data\exports\postiz-admin.txt`, `D:\lab-data\exports\vault-account.txt`
+- Account credentials: `D:\lab-data\exports\postiz-admin.txt`, `D:\lab-data\exports\vault-account.txt`, `D:\lab-data\exports\kuma-admin.txt`
 - DeepSeek + Gemini keys: NOT set yet. Add to `compose/work/.env`, then restart `litellm`.
 
 ## API surface (content-factory)
@@ -89,15 +95,18 @@ docker compose --project-directory C:\lab\compose\apps\<app> up -d --build
 ## Done
 Host hardening, core stack, AI stack, local models, ComfyUI (2 engines), n8n, Garage,
 backups + verified restore, content factory API + approval workflow + review UI,
-Postiz + Temporal, admin accounts created, registrations locked.
+Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monitors, landing page.
 
 ## Next, in order
-1. **Playwright container** on `core_edge`, driven from n8n, for post-publish verification
+1. **Alerts**: add a Kuma notification channel (Telegram bot token or SMTP) so monitors act.
+2. **Multi-device access**: services resolve only on this PC (hosts file). Fix with a local DNS +
+   Tailscale split DNS, or `tailscale serve`. Needs the user's Tailscale admin console.
+3. **Playwright container** on `core_edge`, driven from n8n, for post-publish verification
    (screenshot + DOM assert that a post is live). Needs no platform keys.
-2. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
-3. **Research pipeline**: Crawlee scrape -> text -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
-4. **Offsite backup**: restic to a rotated USB drive (currently local-only, one disk = total loss).
-5. **Mobile (only if an API-less flow appears)**: Maestro on Windows + AVD, never in Docker.
+4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
+5. **Research pipeline**: Crawlee scrape -> text -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
+6. **Offsite backup**: restic to a rotated USB drive (currently local-only, one disk = total loss).
+7. **Mobile (only if an API-less flow appears)**: Maestro on Windows + AVD, never in Docker.
 
 ## User-owned blockers (do not attempt)
 - Platform developer apps (Meta, X, LinkedIn, TikTok, YouTube) -> Postiz channel connect.
