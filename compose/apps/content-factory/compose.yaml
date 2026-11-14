@@ -23,7 +23,12 @@ services:
       LITELLM_URL: http://litellm:4000
       LITELLM_KEY: ${LITELLM_KEY}
       TZ: Asia/Riyadh
+      COMFY_URL: http://comfyui:18188
+      MEDIA_DIR: /media
     networks: [edge, data]
+    volumes:
+      - D:/lab-data/media/content-factory:/media
+      - D:/lab-data/media/comfyui:/comfy-output:ro
     expose: ["8000"]
     logging:
       driver: json-file

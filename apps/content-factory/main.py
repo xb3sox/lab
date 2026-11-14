@@ -1,13 +1,17 @@
-import os, time, json
+import os, time, json, uuid, pathlib
 import psycopg
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import httpx
 
 DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
 KEY = os.environ["LITELLM_KEY"]
-app = FastAPI(title="content-factory", version="0.1.0")
+COMFY = os.environ.get("COMFY_URL", "http://comfyui:18188")
+CKPT = os.environ.get("COMFY_CKPT", "RealVisXL_V5.0_Lightning_fp16.safetensors")
+MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
+app = FastAPI(title="content-factory", version="0.2.0")
 
 
 def db():
@@ -16,6 +20,7 @@ def db():
 
 @app.on_event("startup")
 def init_db():
+    MEDIA.mkdir(parents=True, exist_ok=True)
     for attempt in range(20):
         try:
             with db() as c, c.cursor() as cur:
@@ -30,6 +35,13 @@ def init_db():
                     prompt text not null,
                     body text not null,
                     model text,
+                    created_at timestamptz default now())""")
+                cur.execute("""create table if not exists asset (
+                    id serial primary key,
+                    brand_id int references brand(id) on delete cascade,
+                    prompt text not null,
+                    file text not null,
+                    width int, height int, steps int,
                     created_at timestamptz default now())""")
                 c.commit()
             return
@@ -47,6 +59,15 @@ class GenIn(BaseModel):
     brand: str
     brief: str
     model: str = "local-fast"
+
+
+class ImgIn(BaseModel):
+    brand: str
+    prompt: str
+    width: int = 768
+    height: int = 768
+    steps: int = 5
+    seed: int = 0
 
 
 @app.get("/health")
@@ -99,3 +120,67 @@ def generate(g: GenIn):
         did = cur.fetchone()[0]
         c.commit()
     return {"draft_id": did, "brand": g.brand, "body": body}
+
+
+@app.post("/generate-image")
+def generate_image(i: ImgIn):
+    with db() as c, c.cursor() as cur:
+        cur.execute("select id from brand where name=%s", (i.brand,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "unknown brand")
+    bid = row[0]
+
+    seed = i.seed or int(time.time() * 1000) % 2**31
+    prefix = f"cf_{bid}_{uuid.uuid4().hex[:8]}"
+    wf = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": CKPT}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": i.prompt, "clip": ["1", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, low quality, watermark, text", "clip": ["1", 1]}},
+        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": i.width, "height": i.height, "batch_size": 1}},
+        "5": {"class_type": "KSampler", "inputs": {
+            "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
+            "seed": seed, "steps": i.steps, "cfg": 1.5,
+            "sampler_name": "dpmpp_sde", "scheduler": "sgm_uniform", "denoise": 1.0}},
+        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+        "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": prefix}},
+    }
+    try:
+        r = httpx.post(f"{COMFY}/prompt", json={"prompt": wf, "client_id": "factory"}, timeout=30)
+        r.raise_for_status()
+        pid = r.json()["prompt_id"]
+    except Exception as e:
+        raise HTTPException(502, f"comfy queue: {e}")
+
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        time.sleep(2)
+        h = httpx.get(f"{COMFY}/history/{pid}", timeout=30).json()
+        if h:
+            imgs = h[pid].get("outputs", {}).get("7", {}).get("images", [])
+            if not imgs:
+                raise HTTPException(502, "comfy produced no image")
+            name = imgs[0]["filename"]
+            src = pathlib.Path("/comfy-output") / name
+            break
+    else:
+        raise HTTPException(504, "comfy timeout")
+
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    dst = MEDIA / f"{prefix}.png"
+    import shutil
+    shutil.copyfile(src, dst)
+    with db() as c, c.cursor() as cur:
+        cur.execute("insert into asset(brand_id,prompt,file,width,height,steps) values(%s,%s,%s,%s,%s,%s) returning id",
+                    (bid, i.prompt, dst.name, i.width, i.height, i.steps))
+        aid = cur.fetchone()[0]
+        c.commit()
+    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "seconds": round(300 - (deadline - time.time()), 1)}
+
+
+@app.get("/media/{name}")
+def media(name: str):
+    p = MEDIA / name
+    if not p.is_file() or "/" in name or ".." in name:
+        raise HTTPException(404)
+    return FileResponse(p)
