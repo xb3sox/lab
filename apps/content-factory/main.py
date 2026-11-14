@@ -46,6 +46,10 @@ def init_db():
                     file text not null,
                     width int, height int, steps int,
                     created_at timestamptz default now())""")
+                for tbl in ("draft", "asset"):
+                    cur.execute(f"alter table {tbl} add column if not exists status text not null default 'pending'")
+                    cur.execute(f"alter table {tbl} add column if not exists review_note text")
+                    cur.execute(f"alter table {tbl} add column if not exists reviewed_at timestamptz")
                 c.commit()
             return
         except Exception:
@@ -211,3 +215,50 @@ def media(name: str):
     if not p.is_file() or "/" in name or ".." in name:
         raise HTTPException(404)
     return FileResponse(p)
+
+
+class ReviewIn(BaseModel):
+    status: str
+    note: str = ""
+
+
+@app.get("/drafts")
+def list_drafts(status: str = "pending"):
+    with db() as c, c.cursor() as cur:
+        cur.execute("""select d.id, b.name, d.prompt, d.body, d.status
+                       from draft d join brand b on b.id=d.brand_id
+                       where d.status=%s order by d.id desc""", (status,))
+        return [{"id": r[0], "brand": r[1], "prompt": r[2], "body": r[3], "status": r[4]}
+                for r in cur.fetchall()]
+
+
+@app.get("/assets")
+def list_assets(status: str = "pending"):
+    with db() as c, c.cursor() as cur:
+        cur.execute("""select a.id, b.name, a.prompt, a.file, a.status
+                       from asset a join brand b on b.id=a.brand_id
+                       where a.status=%s order by a.id desc""", (status,))
+        return [{"id": r[0], "brand": r[1], "prompt": r[2], "file": r[3],
+                 "url": f"/media/{r[3]}", "status": r[4]} for r in cur.fetchall()]
+
+
+def _review(table: str, rid: int, r: ReviewIn):
+    if r.status not in ("approved", "rejected", "pending"):
+        raise HTTPException(400, "status must be approved, rejected or pending")
+    with db() as c, c.cursor() as cur:
+        cur.execute(f"update {table} set status=%s, review_note=%s, reviewed_at=now() where id=%s returning id",
+                    (r.status, r.note, rid))
+        if not cur.fetchone():
+            raise HTTPException(404, "not found")
+        c.commit()
+    return {"id": rid, "status": r.status}
+
+
+@app.post("/drafts/{rid}/review")
+def review_draft(rid: int, r: ReviewIn):
+    return _review("draft", rid, r)
+
+
+@app.post("/assets/{rid}/review")
+def review_asset(rid: int, r: ReviewIn):
+    return _review("asset", rid, r)
