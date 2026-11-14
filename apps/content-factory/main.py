@@ -21,10 +21,24 @@ app = FastAPI(title="content-factory", version="0.4.0")
 TOKEN = os.environ.get("API_TOKEN", "")
 
 
+# health/comfy: Kuma cannot reach ComfyUI after the core_gpu isolation, so the app that *is* allowed
+# to reach it reports its state. Unauthenticated like /health (needed by the monitor).
+@app.get("/health/comfy")
+def health_comfy():
+    try:
+        r = httpx.get(f"{COMFY.rstrip('/')}/system_stats", timeout=15)
+        if r.status_code != 200:
+            return JSONResponse({"comfyui": "down", "status": r.status_code}, status_code=503)
+        d = r.json()
+        return {"comfyui": "up", "version": d.get("system", {}).get("comfyui_version")}
+    except Exception as e:
+        return JSONResponse({"comfyui": "down", "error": type(e).__name__}, status_code=503)
+
+
 @app.middleware("http")
 async def auth(request: Request, call_next):
     p = request.url.path
-    if p == "/health":
+    if p == "/health" or p.startswith("/health/"):
         return await call_next(request)
     if TOKEN:
         supplied = (request.headers.get("x-api-key")

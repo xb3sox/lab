@@ -37,7 +37,9 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 ## Monitoring and UX
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
 - Uptime Kuma admin created; 8 monitors use INTERNAL container names (`http://n8n:5678` etc.)
-  because the container cannot resolve `*.lab.internal` from the Windows hosts file.
+  because the container cannot resolve *.lab.internal from the Windows hosts file.
+  comfyui-health monitors http://content-factory:8000/health/comfy (not ComfyUI directly): ComfyUI sits on
+  core_gpu, and the app that may reach it reports its state. A 503 there means ComfyUI is down.
 - Alerts live: Kuma channel `telegram` (bot @besohermesbot), isDefault, linked to all monitors.
   Token file: `D:\lab-data\exports\telegram-bot.txt`. Channel: `scripts/kuma-alert.cjs`
   (node, env KUMA_URL/KUMA_USER/KUMA_PASS/TG_TOKEN, NODE_EXTRA_CA_CERTS=exports\root.crt).

@@ -13,9 +13,11 @@ const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 const desired = [
   { name: 'ollama', type: 'http', url: 'http://ollama:11434/api/tags' },
   { name: 'garage', type: 'port', hostname: 'garage', port: 3900 },
+  // ComfyUI lives on the isolated core_gpu network; the app that may reach it reports health.
+  { name: 'comfyui-health', type: 'http', url: 'http://content-factory:8000/health/comfy' },
 ];
 // Monitors that would be permanently false-DOWN by design; remove them if a previous run created them.
-const doomed = ['browserless', 'temporal'];
+const doomed = ['browserless', 'temporal', 'comfyui'];
 
 const base = (m) => ({
   parent: null,

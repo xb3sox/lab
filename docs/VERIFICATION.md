@@ -41,7 +41,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 ## Monitoring and alerts
 | Phase | Command | Expected |
 |---|---|---|
-| Monitors (8) | `node C:\lab\scripts\kuma-monitors.cjs` (KUMA_URL/USER/PASS + `NODE_EXTRA_CA_CERTS=exports\root.crt`) | idempotent add; prints `beat <name>: UP` for ollama+garage and `all monitored services up` |
+| Monitors (8) | `node C:\lab\scripts\kuma-monitors.cjs` (KUMA_URL/USER/PASS + `NODE_EXTRA_CA_CERTS=exports\root.crt`) | idempotent add/remove; prints `beat <name>: UP` for ollama, garage, comfyui-health and `all monitored services up` |
 | Not monitored on purpose | — | `browserless` (isolated on `core_render`, no DNS from Kuma) and `temporal` (internal to the Postiz stack): a monitor there would be a permanent false DOWN. Renderer health is covered by `/verify` + the rag-daily workflow. |
 | Telegram channel | `node C:\lab\scripts\kuma-alert.cjs` (env in script header) | updates channel in place, never duplicates |
 | Self-watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1 -SimulateFail` then without `-SimulateFail` | one alert per episode, then `recovered` |

@@ -30,7 +30,7 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 
 ai-dock's registry only has CUDA 12.1.1 / Ubuntu 22.04 builds (`v2-*` tags, last at v0.2.7), so there is no
 drop-in patched base. Replacing it means a different image layout (our entrypoint upgrades ComfyUI, installs
-ComfyUI-GGUF, disables cloudflared) plus Pascal-GPU verification. Compensating controls in place: no published
+ComfyUI-GGUF, disables cloudflared) plus Pascal-GPU verification. Compensating controls in place: `core_gpu` network (only caddy + content-factory + itself), no published
 ports, `core_edge` only, behind Caddy basic auth, `cap_drop: ALL`, no Docker socket. Migration to a maintained
 image is a project of its own, not a security patch.
 
