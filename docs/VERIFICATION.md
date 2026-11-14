@@ -1,0 +1,64 @@
+# Verification ledger — how to prove each phase still works
+
+Run these after any change. Every line was executed on 2026-11-14 unless marked USER (needs you).
+`docker compose --project-directory C:\lab\compose\<stack> config --quiet` must exit 0 before any restart.
+
+## Stack and routing
+| Phase | Command | Expected |
+|---|---|---|
+| 13/14 containers up | `docker ps -q \| Measure-Object` | `14` |
+| No unhealthy | `docker ps --filter health=unhealthy -q` | empty |
+| Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
+| Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
+| Services | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `postiz` 307, `llm`/`comfy` 401 (basic auth) | as listed |
+
+## Monitoring and alerts
+| Phase | Command | Expected |
+|---|---|---|
+| Monitors | Kuma UI `https://kuma.lab.internal` | 6 monitors UP |
+| Telegram channel | `node C:\lab\scripts\kuma-alert.cjs` (env in script header) | updates channel in place, never duplicates |
+| Self-watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1 -SimulateFail` then without `-SimulateFail` | one alert per episode, then `recovered` |
+| Scheduled | `Get-ScheduledTask lab-kuma-watchdog,lab-dns \| Select TaskName,State` | `Ready`/`Running` |
+
+## Data and backups
+| Phase | Command | Expected |
+|---|---|---|
+| Postgres image | `docker inspect postgres --format '{{.Config.Image}}'` | pinned `pgvector/pgvector@sha256:b513…` |
+| pgvector | `docker exec postgres psql -U postgres -d factory -tAc "select extversion from pg_extension where extname='vector'"` | `0.8.7` |
+| RAG schema | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | vector(1024) + HNSW index |
+| Nightly dump | newest `D:\lab-data\backups\staging\pg-*.sql.gz` | contains `CREATE EXTENSION IF NOT EXISTS vector` |
+| Restore drill | `pwsh -File C:\lab\scripts\restore-drill.ps1` | `RESTORE DRILL PASSED`, counts equal live |
+
+## RAG pipeline
+| Phase | Command | Expected |
+|---|---|---|
+| Ingest (public only) | `POST /ingest {"url":"https://example.com"}` with `x-api-key` | `chunks >= 1` |
+| Internal target refused | same with `http://vaultwarden/` | `400 internal host refused` |
+| Junk page refused | same with a JS-only/error page | `422 too little text` |
+| Search | `POST /search {"query":"..."}` | hits with `sim` |
+| Ask (single-flight) | two parallel `POST /rag/ask` | one `200`, the other `429` |
+| Daily crawl | `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC` | `success`; Telegram only if a source failed |
+| Renderer isolation | `docker exec browserless sh -c 'getent hosts vaultwarden'` | no answer (only `core_render`) |
+
+## Post-publish verification
+| Phase | Command | Expected |
+|---|---|---|
+| CLI | `C:\lab\scripts\verify-live.ps1 -Url https://example.com -Expect "Example Domain"` | `PASS`, exit 0 |
+| CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
+| Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` |
+| Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo` |
+
+## Multi-device access
+| Phase | Command | Expected |
+|---|---|---|
+| Split DNS | `tailscale dns status` | `lab.internal -> 100.83.176.115` |
+| Name resolves | `Resolve-DnsName anything.lab.internal` | `100.83.176.115` |
+| DNS task | `Get-Content C:\lab\scripts\lab-dns.log -Tail 3` | recent queries answered |
+| WARP | `warp-cli status` | **Disconnected** (WARP + tailscaled conflict) |
+
+## USER — still open (cannot be done from this shell)
+- `pwsh -File C:\lab\scripts\windows-rdp-harden.ps1` (admin): NLA/TLS/lockout/BitLocker checks.
+- `pwsh -File C:\lab\scripts\rdp-lockdown.ps1` (admin): `-Mode TailnetOnly` (default) or `-Mode Disable`.
+- Tailscale console: Access controls ACLs (`tcp:3389` only to `tag:win`) + device approval, IdP MFA.
+- Offsite backup: rotated USB drives for restic (currently local-only = one disk failure loses everything).
+- Postiz channel connect (needs platform developer apps) and DeepSeek/Gemini keys in `compose/work/.env`.

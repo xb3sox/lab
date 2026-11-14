@@ -1,6 +1,8 @@
 # Handoff — self-hosted AI content factory (Windows 11)
 
 ## Your job
+Phase-by-phase verification commands + expected results: `docs/VERIFICATION.md`. Run it after changes.
+
 Continue building the platform. It is running and healthy. Do not rebuild it, do not
 re-architect. Add capability, keep it clean, keep one tool per job.
 
