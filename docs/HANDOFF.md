@@ -130,15 +130,16 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      Constraints, so enrolling it grants machine-wide HTTPS interception power, and the CA private
      key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`.
    - Still open: `scripts/rdp-lockdown.ps1` (elevated) — RDP is reachable from the Private profile.
-3. **Playwright / browser automation** on `core_edge`, driven from n8n. The service is already
-   declared in `compose/work/compose.yaml` as `browserless` (`ghcr.io/browserless/chromium:v2.63.1`,
-   shm_size 1g, no ports, edge only) — it just needs its first pull to finish and `up -d browserless`.
-   Use it from n8n with an HTTP Request node (internal, no key):
-   `POST http://browserless:3000/content`, body `{"url":"<public post url>","gotoOptions":{"waitUntil":"networkidle2"}}`
-   for DOM/HTML assert, or `POST /screenshot` with the same body for a PNG.
-   Public post URLs only: internal `*.lab.internal` pages use Caddy's internal CA, which Chromium does
-   not trust (use `/function` with `ignoreHTTPSErrors` if you ever need an internal page).
-   Keep one web-automation tool: do not add a second Playwright/Chrome container.
+3. ~~**Playwright / browser automation**~~ DONE: `browserless` is up on `core_edge`
+   (`ghcr.io/browserless/chromium:v2.63.1`, shm_size 1g, no ports, cap_drop ALL).
+   Verified: `/content` returns the rendered DOM and `/screenshot` returns a PNG.
+   - CLI check: `C:\lab\scripts\verify-live.ps1 -Url <public url> -Expect "<text>" [-Screenshot D:\lab-data\media\verify\x.png]`
+     prints PASS/FAIL, exits 0/1, optional PNG. Runs inside the n8n container because browserless
+     publishes no ports.
+   - From n8n: HTTP Request node `POST http://browserless:3000/content` with body
+     `{"url":"<public post url>","gotoOptions":{"waitUntil":"networkidle2"}}` then assert on the body,
+     or `POST /screenshot` for the image.
+   - Public URLs only: internal `*.lab.internal` uses Caddy's internal CA that Chromium does not trust.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
 5. **Research pipeline**: Crawlee scrape -> text -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
 6. **Offsite backup**: restic to a rotated USB drive (currently local-only, one disk = total loss).
