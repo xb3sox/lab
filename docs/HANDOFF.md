@@ -34,7 +34,7 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 
 ## Monitoring and UX
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
-- Uptime Kuma admin created; 6 monitors use INTERNAL container names (`http://n8n:5678` etc.)
+- Uptime Kuma admin created; 8 monitors use INTERNAL container names (`http://n8n:5678` etc.)
   because the container cannot resolve `*.lab.internal` from the Windows hosts file.
 - Alerts live: Kuma channel `telegram` (bot @besohermesbot), isDefault, linked to all monitors.
   Token file: `D:\lab-data\exports\telegram-bot.txt`. Channel: `scripts/kuma-alert.cjs`
@@ -156,7 +156,7 @@ docker compose --project-directory C:\lab\compose\apps\<app> up -d --build
 ## Done
 Host hardening, core stack, AI stack, local models, ComfyUI (2 engines), n8n, Garage,
 backups + verified restore, content factory API + approval workflow + review UI,
-Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monitors, landing page.
+Postiz + Temporal, admin accounts created, registrations locked, 8 uptime monitors, landing page.
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
