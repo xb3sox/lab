@@ -1,0 +1,53 @@
+name: postiz
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+services:
+  temporal:
+    image: temporalio/temporal:latest
+    container_name: temporal
+    restart: unless-stopped
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    volumes:
+      - D:/lab-data/temporal:/data
+    networks: [data]
+    expose: ["7233"]
+
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app@sha256:2ddef321724f303f679f8610e4b09dd0fd77fbd5f4e5a77f012a36f9f8d43395
+    container_name: postiz
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      MAIN_URL: https://postiz.lab.internal
+      FRONTEND_URL: https://postiz.lab.internal
+      NEXT_PUBLIC_BACKEND_URL: https://postiz.lab.internal/api
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://postiz:${DB_PASSWORD}@postgres:5432/postiz
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      IS_GENERAL: "true"
+      DISABLE_REGISTRATION: "false"
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      API_LIMIT: "30"
+      TEMPORAL_ADDRESS: temporal:7233
+      TZ: Asia/Riyadh
+    volumes:
+      - D:/lab-data/media/postiz:/uploads
+    networks: [edge, data]
+    expose: ["5000"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+
+

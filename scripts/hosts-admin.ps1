@@ -7,6 +7,7 @@ $names = @(
     'n8n.lab.internal',
     'comfy.lab.internal'
     'factory.lab.internal'
+    'postiz.lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $current = Get-Content $hosts -Raw

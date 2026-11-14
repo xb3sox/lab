@@ -51,3 +51,8 @@ factory.lab.internal {
 	import local
 	reverse_proxy content-factory:8000
 }
+
+postiz.lab.internal {
+	import local
+	reverse_proxy postiz:5000
+}
