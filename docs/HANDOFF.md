@@ -75,8 +75,11 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; re-ingest replaces the URL) ·
 `POST /search {query,k?}` · `GET /rag/stats`.
 
-`/ingest` refuses internal targets (`*.internal`, bare service names, private/loopback IP literals) because
-the renderer can reach every container on `core_edge`; it also rejects pages over 500 chunks.
+`/ingest` refuses internal targets: literal host rules (`*.internal`, bare names, private/loopback IPs)
+plus a resolved-address check, so `vaultwarden.` (trailing dot) and `127.0.0.1.nip.io` are both refused.
+Residual risk: the renderer follows redirects, so a public URL that 302s to an internal address is not
+caught by the URL check; the endpoint requires `API_TOKEN`, which is what makes that acceptable here.
+Pages over 500 chunks are rejected.
 
 All except `/health` require `x-api-key`, `?token=` or the `cf_token` cookie (`API_TOKEN` in .env).
 Status values are constrained to pending|approved|rejected by DB CHECK constraints.

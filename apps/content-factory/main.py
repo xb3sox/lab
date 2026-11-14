@@ -433,21 +433,33 @@ class SearchIn(BaseModel):
 
 
 def assert_public_url(url: str) -> None:
-    """Refuse container-internal targets: the renderer can reach every service on core_edge."""
+    """Refuse container-internal targets: the renderer can reach every service on core_edge.
+
+    Checks the literal host AND its resolved addresses, so wildcard-DNS tricks such as
+    `127.0.0.1.nip.io` or a trailing-dot service name (`vaultwarden.`) are refused too.
+    """
     from urllib.parse import urlparse
-    import ipaddress
+    import ipaddress, socket
     u = urlparse(url)
-    host = (u.hostname or "").lower()
+    host = (u.hostname or "").lower().rstrip(".")
     if not host:
         raise HTTPException(400, "url has no host")
-    if host in ("localhost",) or host.endswith(".internal") or "." not in host:
+    if host == "localhost" or host.endswith(".internal") or "." not in host:
         raise HTTPException(400, "internal host refused")
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            raise HTTPException(400, "private address refused")
     except ValueError:
-        pass  # not an IP literal
+        ip = None
+    if ip and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved):
+        raise HTTPException(400, "private address refused")
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        raise HTTPException(400, "host does not resolve")
+    for *_, sockaddr in infos:
+        addr = ipaddress.ip_address(sockaddr[0])
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+            raise HTTPException(400, "host resolves to a private address")
 
 
 @app.post("/ingest")
