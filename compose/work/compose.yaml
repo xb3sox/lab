@@ -76,7 +76,7 @@ services:
 
   n8n:
     <<: *hard
-    image: n8nio/n8n:1.123.96@sha256:20c9f06f5b610c4a00fe216555335ae3f7c3c2c02bafa20a4d6760b106a4ac24
+    image: n8nio/n8n:2.47.7@sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8ea
     container_name: n8n
     environment:
       DB_TYPE: postgresdb
@@ -96,6 +96,10 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
       CF_API_TOKEN: ${CF_API_TOKEN}
       VERIFY_WEBHOOK_KEY: ${VERIFY_WEBHOOK_KEY}
+      # n8n 2.0 flips this default to true, which blocks $env in expressions; both workflows
+      # read CF_API_TOKEN / TELEGRAM_* / VERIFY_WEBHOOK_KEY through expressions. Keeping it false
+      # preserves 1.x behaviour (single-user instance, no untrusted workflow authors).
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       GENERIC_TIMEZONE: Asia/Riyadh
       TZ: Asia/Riyadh
     volumes:

@@ -24,8 +24,11 @@ foreach ($w in $workflows) {
   docker cp $local 'n8n:/tmp/n8n-sync.json' | Out-Null
   docker exec n8n n8n import:workflow --input=/tmp/n8n-sync.json | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "import failed for $($w.Name)" }
-  docker exec n8n n8n update:workflow --id=$($w.Id) --active=true | Out-Null
-  Write-Host "imported + activated: $($w.Name) ($($w.Id))"
+  # n8n 2.x replaced active/inactive with publish/unpublish; update:workflow is deprecated and
+  # publishing validates node params, so a bad workflow fails here instead of going silently inactive.
+  docker exec n8n n8n publish:workflow --id=$($w.Id) | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "publish failed for $($w.Name) (run: docker exec n8n n8n publish:workflow --id=$($w.Id))" }
+  Write-Host "imported + published: $($w.Name) ($($w.Id))"
 }
 
 docker restart n8n | Out-Null
