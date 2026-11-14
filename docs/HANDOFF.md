@@ -133,9 +133,11 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
 3. ~~**Playwright / browser automation**~~ DONE: `browserless` is up on `core_edge`
    (`ghcr.io/browserless/chromium:v2.63.1`, shm_size 1g, no ports, cap_drop ALL).
    Verified: `/content` returns the rendered DOM and `/screenshot` returns a PNG.
-   - CLI check: `C:\lab\scripts\verify-live.ps1 -Url <public url> -Expect "<text>" [-Screenshot D:\lab-data\media\verify\x.png]`
-     prints PASS/FAIL, exits 0/1, optional PNG. Runs inside the n8n container because browserless
-     publishes no ports.
+   - CLI check: `C:\lab\scripts\verify-live.ps1 -Url <public url> -Expect "<text>" [-Screenshot <path>]`
+     prints PASS/FAIL and exits 0/1. `-Expect` is mandatory (no assertion = no check). It verifies the
+     real HTTP status first (a 404 page must not pass), then the rendered DOM, then optionally writes
+     the PNG; a requested screenshot that cannot be produced fails the run. Runs inside the `n8n`
+     container because browserless publishes no ports; temp files are unique and self-cleaning.
    - From n8n: HTTP Request node `POST http://browserless:3000/content` with body
      `{"url":"<public post url>","gotoOptions":{"waitUntil":"networkidle2"}}` then assert on the body,
      or `POST /screenshot` for the image.
