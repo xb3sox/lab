@@ -714,8 +714,12 @@ def search(body: SearchIn):
 
 @app.get("/rag/stats")
 def rag_stats():
+    """chunk_sources = distinct URLs that have chunks; tracked_sources = rows in rag_sources."""
     with db() as c, c.cursor() as cur:
         cur.execute("select count(*), count(distinct source_url) from rag_chunks")
-        chunks, sources = cur.fetchone()
-    return {"chunks": chunks, "sources": sources}
+        chunks, chunk_sources = cur.fetchone()
+        cur.execute("select count(*), count(*) filter (where enabled) from rag_sources")
+        tracked, enabled = cur.fetchone()
+    return {"chunks": chunks, "chunk_sources": chunk_sources,
+            "tracked_sources": tracked, "enabled_sources": enabled}
 

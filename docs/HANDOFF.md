@@ -89,7 +89,8 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 `GET /drafts?status=` · `GET /assets?status=` · `POST /drafts/{id}/review` ·
 `POST /assets/{id}/review` · `GET /review` (HTML approval UI) · `GET /media/{file}` · `GET /health` ·
 RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; re-ingest replaces the URL) ·
-`POST /search {query,k?}` · `GET /rag/stats` · `GET /rag/sources` · `POST /rag/sources {url}` ·
+`POST /search {query,k?}` · `GET /rag/stats` (chunks, chunk_sources, tracked_sources, enabled_sources) ·
+`GET /rag/sources` · `POST /rag/sources {url}` ·
 `POST /rag/ingest-due {limit?}` (crawl enabled sources, one failure never aborts the batch) ·
 `POST /rag/ask {question,k?,model?}` (retrieve top-k, answer with the local LLM, cite `[n]`) ·
 `POST /verify {url,expect}` (post-publish check: redirect-validated status probe + rendered DOM assert,
