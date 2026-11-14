@@ -10,6 +10,9 @@ networks:
   render:
     external: true
     name: core_render
+  gpu:
+    external: true
+    name: core_gpu
 
 services:
   content-factory:
@@ -31,7 +34,7 @@ services:
       BROWSERLESS_URL: http://browserless:3000
       EMBED_MODEL: embed
       MEDIA_DIR: /media
-    networks: [edge, data, render]
+    networks: [edge, data, render, gpu]
     volumes:
       - D:/lab-data/media/content-factory:/media
       - D:/lab-data/media/comfyui:/comfy-output:ro

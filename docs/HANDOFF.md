@@ -15,7 +15,9 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 
 ## Routing
 - Caddy is the ONLY published port: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443` (Tailscale).
-- Everything else uses `expose:` and joins `core_edge` / `core_data` networks. One exception:
+- Everything else uses xpose: and joins core_edge / core_data networks. Two exceptions:
+  comfyui sits on **core_gpu** (members: comfyui, caddy, content-factory) so its stale ai-dock base is
+  not reachable from n8n/postgres/etc; and
   `browserless` (Chromium renderer) sits on its **own** `core_render` network with `content-factory` only,
   so a rendered page cannot resolve or reach vaultwarden/n8n/postgres/… Tempting but wrong: putting it
   back on `core_edge` re-opens SSRF from any scraped page.
@@ -132,7 +134,9 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
 ## Gotchas learned the hard way
 - PowerShell `-replace` with single quotes inserts literal `` `r`n `` -> corrupts YAML/Python.
   Use the editor tool for multi-line edits, or verify with `docker compose config` / `python -c ast.parse`.
-- ai-dock ComfyUI runs from `/opt/ComfyUI`, not `/workspace/ComfyUI`. Port is 18188, not 8188.
+- ai-dock ComfyUI runs from /opt/ComfyUI, not /workspace/ComfyUI. Port is 18188, not 8188.
+- ComfyUI boot check must read comfyui_version.py; git describe fails on a shallow clone and that made every
+  boot reinstall all requirements (15+ min). The entrypoint now greps the version file.
 - ai-dock ships 4 Cloudflare quick tunnels that expose the UI publicly. They are disabled by
   `chmod -x /usr/bin/cloudflared` in the entrypoint. Never remove that.
 - ComfyUI is upgraded to v0.3.77 + ComfyUI-GGUF at container start (entrypoint). First boot takes ~1 min.

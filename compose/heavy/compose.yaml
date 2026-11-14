@@ -7,6 +7,9 @@ networks:
   data:
     external: true
     name: core_data
+  gpu:
+    external: true
+    name: core_gpu
 
 x-hard: &hard
   restart: unless-stopped
@@ -24,7 +27,10 @@ services:
     image: ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04
     container_name: comfyui
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs
-    entrypoint: ["/bin/bash", "-c", "chmod -x /usr/bin/cloudflared 2>/dev/null; cd /opt/ComfyUI; git describe --tags 2>/dev/null | grep -q v0.3.77 || (git fetch -q --depth 1 origin tag v0.3.77 && git checkout -q v0.3.77 && /opt/environments/python/comfyui/bin/pip install -q -r requirements.txt); [ -d custom_nodes/ComfyUI-GGUF ] || (git clone -q --depth 1 https://github.com/city96/ComfyUI-GGUF custom_nodes/ComfyUI-GGUF && /opt/environments/python/comfyui/bin/pip install -q -r custom_nodes/ComfyUI-GGUF/requirements.txt); exec init.sh"]
+    # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs.
+    # The version check reads comfyui_version.py: `git describe` fails on a shallow clone and that made
+    # every boot reinstall all requirements (15+ minutes). Keep the boot idempotent and fast.
+    entrypoint: ["/bin/bash", "-c", "chmod -x /usr/bin/cloudflared 2>/dev/null; cd /opt/ComfyUI; grep -q '0.3.77' comfyui_version.py 2>/dev/null || (git fetch -q --depth 1 origin tag v0.3.77 && git checkout -q v0.3.77 && /opt/environments/python/comfyui/bin/pip install -q -r requirements.txt); [ -d custom_nodes/ComfyUI-GGUF ] || (git clone -q --depth 1 https://github.com/city96/ComfyUI-GGUF custom_nodes/ComfyUI-GGUF && /opt/environments/python/comfyui/bin/pip install -q -r custom_nodes/ComfyUI-GGUF/requirements.txt); exec init.sh"]
     environment:
       AUTO_UPDATE: "false"
       SUPERVISOR_NO_AUTOSTART: "cloudflared,jupyter,syncthing,sshd,caddy,serviceportal"
@@ -36,7 +42,7 @@ services:
       - D:/lab-data/models/comfyui:/opt/ComfyUI/models
       - D:/lab-data/media/comfyui:/opt/ComfyUI/output
       - comfyuser:/workspace/storage
-    networks: [edge]
+    networks: [gpu]
     expose: ["18188"]
     deploy:
       resources:
