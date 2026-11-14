@@ -10,8 +10,8 @@ archive because registry pulls for ghcr hang here. Raw JSON per image:
 | Image | CRITICAL | of which fixable | HIGH | Note |
 |---|---:|---:|---:|---|
 | `n8nio/n8n:1.120.4` | 46 | 46 | 390 | **fixed in round 11**: now `1.123.96` → 10 crit / 66 high |
-| `ghcr.io/berriai/litellm:v1.74.9-stable` | 20 | 20 | 177 | stale `-stable` tag |
-| `louislam/uptime-kuma:1.23.16` | 17 | 14 | 201 | 1.x line, 2.x exists |
+| `ghcr.io/berriai/litellm:v1.74.9-stable` | 20 | 20 | 177 | **fixed in round 12**: now `v1.109.1` → 0 crit / 3 high |
+| `louislam/uptime-kuma:1.23.16` | 17 | 14 | 201 | **fixed in round 12**: now `1.23.17-alpine` → 9 crit / 122 high. Kuma 2.5.11 measured too (15 crit / 652 high) and rejected: no real CVE win for a schema migration |
 | `caddy:2.10-alpine` | 6 | 6 | 100 | **fixed in round 11**: now `2.11.9-alpine` → 0 crit / 2 high |
 | `vaultwarden/server:1.37.5` | 4 | **0** | 168 | no fixed version published yet |
 | `content-factory:0.1.0` (our build) | 0 | 0 | 55 | python base image |
@@ -40,4 +40,6 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 | 2026-11-14 | n8n | 1.120.4 → 1.123.96@sha256:20c9f06f… | 46 crit/390 high → 10 crit/66 high; DB dump + n8ndata volume backed up first; both workflows auto-activated; 
 8n-sync.ps1 says live == committed; verified webhook 200/500; ag-daily executed success and re-ingested |
 
-Remaining: kuma (17 → patch bump or 2.x migration), litellm (20), vaultwarden (4, no upstream fix), content-factory base image.
+Remaining: vaultwarden (4 crit, no upstream fix yet), content-factory base image (55 high, no crit), comfyui/pgvector/postiz unscanned (see above).
+| 2026-11-14 | uptime-kuma | 1.23.16 → 1.23.17-alpine@sha256:9842072171… | 17 crit/201 high → 9 crit/122 high; DB auto-migrated (Database Patch 2.0 Process); admin login 302; all 8 monitors present and beats UP; Telegram channel intact |
+| 2026-11-14 | litellm | 1.74.9-stable → 1.109.1@sha256:11175975… | 20 crit/177 high → 0 crit/3 high; /health/liveliness 200 internally, mbed returns 1024 dims, /rag/ask answered with a citation, Kuma reports litellm live beat: 1 200 - OK |

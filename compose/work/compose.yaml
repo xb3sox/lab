@@ -49,7 +49,7 @@ services:
 
   litellm:
     <<: *hard
-    image: ghcr.io/berriai/litellm:v1.74.9-stable
+    image: ghcr.io/berriai/litellm@sha256:11175975a3093e05e92faee2fe2fe3412a3ae2fcaa849eb0fe25d5f0d8bcb2e9
     container_name: litellm
     command: ["--config", "/app/config.yaml", "--host", "0.0.0.0", "--port", "4000"]
     environment:
