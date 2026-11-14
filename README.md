@@ -45,6 +45,14 @@ Import-Certificate -FilePath C:\lab\caddy-root.crt -CertStoreLocation Cert:\Curr
 
 Object storage: Garage v2 at `http://garage:3900`, bucket `apps`. MinIO was dropped (stopped publishing images 23 Oct 2025).
 
+## Tenant apps
+
+| App | URL | DB |
+|---|---|---|
+| content-factory | factory.lab.internal | factory |
+
+Copy `compose/apps/_template` for the next one. See its README.
+
 ## Rules
 
 - Only Caddy publishes ports: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443`. Everything else: `expose:` only.

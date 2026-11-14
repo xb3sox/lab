@@ -47,3 +47,7 @@ comfy.lab.internal {
 	reverse_proxy comfyui:18188
 }
 
+factory.lab.internal {
+	import local
+	reverse_proxy content-factory:8000
+}

@@ -1,0 +1,30 @@
+name: content-factory
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+services:
+  content-factory:
+    image: content-factory:0.1.0
+    build:
+      context: ../../../apps/content-factory
+    container_name: content-factory
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      DATABASE_URL: postgresql://factory:${DB_PASSWORD}@postgres:5432/factory
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_KEY}
+      TZ: Asia/Riyadh
+    networks: [edge, data]
+    expose: ["8000"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

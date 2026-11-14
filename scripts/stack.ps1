@@ -10,7 +10,11 @@ $dir = "C:\lab\compose\$Mode"
 if (-not (Test-Path $dir)) { throw "no stack at $dir" }
 
 switch ($Action) {
-  'up'      { docker compose --project-directory $dir up -d --remove-orphans }
+  'up'      {
+    docker compose --project-directory $dir config --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'compose config invalid - not starting' }
+    docker compose --project-directory $dir up -d --remove-orphans
+  }
   'down'    { docker compose --project-directory $dir down }
   'restart' { docker compose --project-directory $dir restart }
   'pull'    { docker compose --project-directory $dir pull }

@@ -1,0 +1,30 @@
+name: TEMPLATE
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+services:
+  app:
+    image: TEMPLATE:latest
+    build:
+      context: ../../../apps/TEMPLATE
+    container_name: TEMPLATE
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      DATABASE_URL: postgresql://TEMPLATE:${DB_PASSWORD}@postgres:5432/TEMPLATE
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_KEY}
+      TZ: Asia/Riyadh
+    networks: [edge, data]
+    expose: ["8000"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
