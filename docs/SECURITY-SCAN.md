@@ -8,35 +8,40 @@ Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min abor
 `context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
 check the JSON is non-empty before trusting a "0 findings").
 
-## Current state (latest scan per image, 2026-11-14)
+## Current state (all 14 images scanned, 2026-11-14)
 
-| Image | CRITICAL | fixable | HIGH | fixable |
-|---|---:|---:|---:|---:|
-| `n8nio/n8n:1.123.96` | 10 | 10 | 66 | 66 |
-| `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 119 |
-| `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 25 |
-| `content-factory:0.1.0` | 0 | 0 | 47 | 0 |
-| `ghcr.io/berriai/litellm:v1.109.1` | 0 | 0 | 3 | 3 |
-| `ollama/ollama:0.40.16` | 0 | 0 | 3 | 3 |
-| `caddy:2.11.9-alpine` | 0 | 0 | 2 | 1 |
-| `vaultwarden/server:1.37.5-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | 0 |
-| `ghcr.io/gitroomhq/postiz-app` | unscanned | — | — | 4.9 GB archive: Trivy's layer post-analysis hits `context deadline exceeded` even with `--timeout 30m`, and `docker scout` hangs on the registry here. Scan from CI/a registry runner. Its app surface is Postiz's own image with no local findings possible to verify |
-| `ghcr.io/ai-dock/comfyui` (8.9 GB) | unscanned | — | — | — |
+Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
+seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
 
-**Totals: 23 CRITICAL (20 fixable somewhere), 383 HIGH (217 fixable) — down from 93 CRITICAL at the start
-of round 11.**
+| Image | CRITICAL | fixable | HIGH | note |
+|---|---:|---:|---:|---|
+| `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | **106** | 90 | 1972 | ai-dock has no newer base (all 48 tags = CUDA 12.1.1 / Ubuntu 22.04); dominates the total |
+| `n8nio/n8n:1.123.96` | 10 | 10 | 66 | newest 1.x; fixes only in 2.x/3.x |
+| `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 1.23 is EOL; 2.5.11 measured worse (15/652) |
+| `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | scanned by image id; the 4.9 GB tar scan aborts |
+| `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 3 OS criticals have no Debian 12 fix; 1 is Go stdlib in the image |
+| `content-factory:0.1.0` | 0 | 0 | 47 | all remaining HIGH have no upstream fix |
+| `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
+| `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 
-## Decisions needed (the remaining fixable criticals need major upgrades, not patches)
+**Platform total: 135 CRITICAL (113 fixable) / 2721 HIGH. Without ComfyUI: 29 critical (23 fixable).**
 
-| Image | Why it stays for now |
+## ComfyUI: why it stays, and the compensating controls
+
+ai-dock's registry only has CUDA 12.1.1 / Ubuntu 22.04 builds (`v2-*` tags, last at v0.2.7), so there is no
+drop-in patched base. Replacing it means a different image layout (our entrypoint upgrades ComfyUI, installs
+ComfyUI-GGUF, disables cloudflared) plus Pascal-GPU verification. Compensating controls in place: no published
+ports, `core_edge` only, behind Caddy basic auth, `cap_drop: ALL`, no Docker socket. Migration to a maintained
+image is a project of its own, not a security patch.
+
+## Decisions needed (migrations, not patches)
+
+| Image | Why it waits |
 |---|---|
-| `n8n` 10 fixable | fixed only in the 2.x/3.x line; current 1.123.96 is the newest 1.x. Migration touches every workflow and the DB schema — needs a planned window with a restore drill. |
-| `uptime-kuma` 9 fixable | the 1.23 line is effectively EOL; 2.5.11 measured 15 crit / 652 high, so it is *not* a smaller-bug target, and it migrates the monitor DB. |
-| `pgvector` 1 fixable | a Go `stdlib` bug inside the published image (`1.24.6` → fixed `1.24.13+`); only an upstream rebuild helps. The other 3 criticals have no Debian 12 fix. |
-| `comfyui` unscanned | 8.9 GB ai-dock image; a tar scan exceeds practical time. Scan from a registry/CI runner, or bump the base image when ComfyUI is next touched. |
-
-Do not bump these casually: each one is a migration, and the platform currently runs clean of *app-level*
-findings (content-factory, litellm, caddy, vaultwarden, browserless, garage, redis, temporal).
+| `n8n` 10 fixable | fixed only in 2.x/3.x; 1.123.96 is the newest 1.x. Needs a migration window + restore drill. |
+| `uptime-kuma` 9 fixable | 1.23 is EOL and 2.x measures worse; migrating the monitor DB buys nothing yet. |
+| `pgvector` 1 fixable | Go stdlib inside the published image; only an upstream rebuild helps. |
+| `comfyui` 106 | see above. |
 
 ## History — original scan before any patch
 
@@ -72,11 +77,14 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 |---|---|---|---|
 | 2026-11-14 | caddy | 2.10-alpine → 2.11.9-alpine@sha256:003a9780… | 6 crit/100 high → 0 crit/2 high; all 8 vhosts 200/302/401/307 as before; tailnet route 302; signed verify webhook 200; lint: clean |
 | 2026-11-14 | n8n | 1.120.4 → 1.123.96@sha256:20c9f06f… | 46 crit/390 high → 10 crit/66 high; DB dump + n8ndata volume backed up first; both workflows auto-activated; 
-8n-sync.ps1 says live == committed; verified webhook 200/500; ag-daily executed success and re-ingested |
+8n-sync.ps1 says live == committed; verified webhook 200/500; 
+ag-daily executed success and re-ingested |
 
 Remaining: vaultwarden (4 crit, no upstream fix yet), content-factory base image (55 high, no crit), comfyui/pgvector/postiz unscanned (see above).
 | 2026-11-14 | uptime-kuma | 1.23.16 → 1.23.17-alpine@sha256:9842072171… | 17 crit/201 high → 9 crit/122 high; DB auto-migrated (Database Patch 2.0 Process); admin login 302; all 8 monitors present and beats UP; Telegram channel intact |
 | 2026-11-14 | litellm | 1.74.9-stable → 1.109.1@sha256:11175975… | 20 crit/177 high → 0 crit/3 high; /health/liveliness 200 internally, mbed returns 1024 dims, /rag/ask answered with a citation, Kuma reports litellm live beat: 1 200 - OK |
-| 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, pt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full ag-regression.py 6/6 PASS |
-| 2026-11-14 | vaultwarden | 1.37.5 (Debian) → 1.37.5-alpine@sha256:bbe684a0… | 4 crit/168 high → **0 crit/0 high**; same /data volume, /alive 200, /admin 200, db.sqlite3 + sa_key.pem intact |
+| 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, pt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full 
+ag-regression.py 6/6 PASS |
+| 2026-11-14 | vaultwarden | 1.37.5 (Debian) → 1.37.5-alpine@sha256:bbe684a0… | 4 crit/168 high → **0 crit/0 high**; same /data volume, /alive 200, /admin 200, db.sqlite3 + 
+sa_key.pem intact |
 | 2026-11-14 | scan coverage | pgvector + postiz scanned from docker save archives | pgvector: 4 crit (3 no-fix OS, 1 Go stdlib), 140 high (25 fixable); postiz: 0/0. Only comfyui remains unscanned (8.9 GB) |
