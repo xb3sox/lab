@@ -27,21 +27,17 @@ services:
     entrypoint: ["/bin/bash", "-c", "chmod -x /usr/bin/cloudflared 2>/dev/null; exec init.sh"]
     environment:
       AUTO_UPDATE: "false"
-      WEB_USER: admin
-      WEB_PASSWORD: "TBtEkZjB8NaWM7gBqqqnBW23"
       SUPERVISOR_NO_AUTOSTART: "cloudflared,jupyter,syncthing,sshd,caddy,serviceportal"
       CF_QUICK_TUNNELS_COUNT: "0"
-      WEB_ENABLE_AUTH: "false"
-      WEB_ENABLE_HTTPS: "false"
       DIRECTORY: /workspace
-      COMFYUI_ARGS: "--listen 0.0.0.0 --port 8188 --lowvram --preview-method none"
+      COMFYUI_ARGS: "--listen 0.0.0.0 --lowvram --preview-method none"
       TZ: Asia/Riyadh
     volumes:
       - D:/lab-data/models/comfyui:/opt/ComfyUI/models
       - D:/lab-data/media/comfyui:/opt/ComfyUI/output
       - comfyuser:/workspace/storage
     networks: [edge]
-    expose: ["8188"]
+    expose: ["18188"]
     deploy:
       resources:
         reservations:

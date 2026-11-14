@@ -20,7 +20,7 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source |
-| `scripts` | stack.ps1, hosts-admin.ps1, backup.ps1, new-tenant.ps1 |
+| `scripts` | stack.ps1, hosts-admin.ps1 (5 hostnames) |
 | `docs` | architecture and runbooks |
 
 ## Core stack
@@ -33,7 +33,7 @@ C:\lab\scripts\stack.ps1 status
 Then, once, as admin:
 
 ```powershell
-C:\lab\scripts\hosts-admin.ps1          # kuma.lab.internal, vault.lab.internal -> 127.0.0.1
+C:\lab\scripts\hosts-admin.ps1 (5 hostnames) |
 ```
 
 Install Caddy's local root CA on each client so `*.lab.internal` is trusted:
@@ -52,3 +52,4 @@ Object storage: Garage v2 at `http://garage:3900`, bucket `apps`. MinIO was drop
 - Databases use named volumes. Only models, media and backups live on `D:\lab-data`.
 - Pin image tags. Never `:latest` — Pascal kernels break silently on upgrade.
 - Core auto-starts. Work and heavy are started on demand.
+

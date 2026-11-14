@@ -29,7 +29,7 @@ LAN ─────────────────────────�
 |---|---|---|---|
 | core | always | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden | ~0.4 GB actual |
 | work | on demand | n8n, LiteLLM, Ollama, tenant apps | +3 GB |
-| heavy | on demand, GPU | ComfyUI, Paperless-ngx, Forgejo, Actual | +3–8 GB |
+| heavy | on demand, GPU | ComfyUI | +3–8 GB |
 
 Separate compose files per stack, driven by `scripts/stack.ps1 up core|work|heavy`.
 Only `core` auto-starts at login. Work and heavy never auto-start: they take RAM
@@ -83,7 +83,7 @@ Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on
 
 ## Object storage
 
-Garage v2 single node, S3 API http://garage:3900, region garage, bucket pps.
+Garage v2 single node. S3 API at `garage:3900`, region `garage`, bucket `apps`.
 Capacity 200 GB (layout v2), data on `D:\lab-data\objects`. Key/secret: `docker exec garage /garage key info --show-secret app-key`.
 
 ## Heavy stack
@@ -91,7 +91,7 @@ Capacity 200 GB (layout v2), data on `D:\lab-data\objects`. Key/secret: `docker 
 ComfyUI (ai-dock, CUDA 12.1) on demand at `comfy.lab.internal`, `--lowvram`, SD1.5/SDXL.
 Checkpoint: RealVisXL V5.0 Lightning fp16 (SDXL, openrail++), 5 steps, dpmpp_sde+sgm_uniform, cfg 1.5.
 Measured 768x768: 38 s warm, 93 s cold. Models mount at `/opt/ComfyUI/models`.
-No checkpoint installed yet.
+RealVisXL V5.0 Lightning installed; generates in ~38 s warm (768px).
 
 ## Local models (Ollama 0.40.16, CUDA compute 6.1 kept)
 
