@@ -42,7 +42,16 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
   Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
-- Postgres 17, one container, one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
+- Postgres 17 on the **pgvector image** (`pgvector/pgvector@sha256:b513c485…`, pinned), one container,
+  one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
+  GOTCHA: that image is Debian (uid 999), the old `postgres:17-alpine` was uid 70. If the volume is ever
+  restored/recreated from an alpine-era backup, run
+  `docker run --rm -v core_pgdata:/d alpine:3.21 chown -R 999:999 /d` before starting it, or postgres
+  fails with permission errors.
+- Vector store: pgvector 0.8.7 in the `factory` DB. Schema is reproducible from `config/postgres/rag.sql`
+  (`rag_chunks` with `embedding vector(1024)`, HNSW cosine index, grants for role `factory`).
+  Verified end to end: LiteLLM model `embed` (qwen3-embedding:0.6b) -> insert -> nearest-neighbour query
+  returned the correct chunk (cosine 0.73).
 - Garage v2.5.0 S3 at `garage:3900`, region `garage`, bucket `apps`, key `app-key`.
 - Models on `D:\lab-data\models\comfyui` (SDXL Lightning checkpoint, Z-Image GGUF + encoder + VAE).
 - Ollama models on `D:\lab-data\models\ollama` (qwen3.5:4b, qwen3:4b-instruct, qwen2.5:3b/0.5b, qwen3-embedding:0.6b).
