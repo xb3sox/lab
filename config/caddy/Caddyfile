@@ -25,11 +25,6 @@ vault.lab.internal {
 	reverse_proxy vaultwarden:80
 }
 
-llm.lab.internal {
-	import local
-	reverse_proxy litellm:4000
-}
-
 n8n.lab.internal {
 	import local
 	reverse_proxy n8n:5678
@@ -42,10 +37,7 @@ n8n.lab.internal {
 # 	reverse_proxy <container>:<port>
 # }
 
-comfy.lab.internal {
-	import local
-	reverse_proxy comfyui:18188
-}
+# comfy + llm site blocks live in auth.caddyfile (gitignored: they carry bcrypt hashes)
 
 factory.lab.internal {
 	import local
@@ -61,3 +53,5 @@ lab.internal {
 	root * /srv
 	file_server
 }
+
+import auth.caddyfile

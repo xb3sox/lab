@@ -23,6 +23,7 @@ services:
       - "100.83.176.115:443:443"
     volumes:
       - ../../config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../config/caddy/auth.caddyfile:/etc/caddy/auth.caddyfile:ro
       - ../../config/caddy/index.html:/srv/index.html:ro
       - caddy_data:/data
       - caddy_config:/config

@@ -25,7 +25,7 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 - `compose/apps/content-factory`: FastAPI app
 - `compose/apps/postiz`: postiz + temporal (dev server, sqlite)
 
-Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth), postiz 307, lab 200.
+Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200, llm 401 and comfy 401 (HTTP basic auth, creds in D:\lab-data\exports\app-basic-auth.txt).
 
 ## Monitoring and UX
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
@@ -51,6 +51,10 @@ Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth),
 
 ## Secrets (never commit, never print)
 - `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
+- `config/caddy/auth.caddyfile` (gitignored): bcrypt hashes for the gated `comfy` and `llm` vhosts.
+  Command-line creds: `D:\lab-data\exports\app-basic-auth.txt`. Regenerate: `docker exec caddy caddy
+  hash-password --plaintext '<pass>'` and paste the hash in literally. Do not move hashes into `.env`:
+  compose interpolates `$` there and mangles bcrypt.
 - `config/garage/garage.toml` (gitignored)
 - Account credentials: `D:\lab-data\exports\postiz-admin.txt`, `D:\lab-data\exports\vault-account.txt`, `D:\lab-data\exports\kuma-admin.txt`
 - DeepSeek + Gemini keys: NOT set yet. Add to `compose/work/.env`, then restart `litellm`.
@@ -114,11 +118,17 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      Verified: `Resolve-DnsName kuma.lab.internal -Server 100.83.176.115` -> 100.83.176.115.
      Why not in Docker: Docker Desktop on this host cannot publish UDP on the Tailscale IP
      (verified: mapped port never answers, even on 5353), and Docker's ICS DNS holds 0.0.0.0:53.
-   - USER (elevated): run `scripts/tailnet-firewall.ps1` so peers may reach 443/53 on the tailnet
-     interface (Tailscale interface is Private profile; existing Node/Docker allows are Public).
+   - USER (elevated): run `scripts/tailnet-firewall.ps1`. It allows exactly UDP/53 and TCP/443 from
+     `100.64.0.0/10` on the Tailscale interface. Never use -Protocol Any: that also opens SMB 445/139
+     and they are currently blocked.
    - USER (Tailscale admin console): DNS -> Split DNS -> add `lab.internal` -> nameserver
      `100.83.176.115`. MagicDNS suffix `tail3858aa.ts.net`.
-   - Devices: install `D:\lab-data\exports\root.crt` (Caddy internal CA) or accept the warning.
+   - Devices: do NOT install `D:\lab-data\exports\root.crt` on phones. The internal CA has no Name
+     Constraints, so enrolling it grants machine-wide HTTPS interception power, and the CA private
+     key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`
+     for a real cert on `beso-cloud.tail3858aa.ts.net` if warnings must go away.
+   - USER (elevated, security): `scripts/rdp-lockdown.ps1` (default disables RDP). RDP is already
+     enabled for the Private profile, and the Tailscale interface is Private, so it is tailnet-reachable.
    - Tailnet health still reports "Unable to connect to the coordination server", but MagicDNS
      resolves, `tailscale debug netmap` fetches, and TCP to `beso-cloud.tail3858aa.ts.net:443`
      works — treat the warning as daemon-level, revisit if a peer stops connecting.
