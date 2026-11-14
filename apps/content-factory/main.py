@@ -68,6 +68,9 @@ class ImgIn(BaseModel):
     height: int = 768
     steps: int = 5
     seed: int = 0
+    cfg: float = 1.5
+    sampler: str = "dpmpp_sde"
+    scheduler: str = "sgm_uniform"
 
 
 @app.get("/health")
@@ -141,7 +144,7 @@ def generate_image(i: ImgIn):
         "5": {"class_type": "KSampler", "inputs": {
             "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
             "seed": seed, "steps": i.steps, "cfg": 1.5,
-            "sampler_name": "dpmpp_sde", "scheduler": "sgm_uniform", "denoise": 1.0}},
+            "sampler_name": i.sampler, "scheduler": i.scheduler, "denoise": 1.0}},
         "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
         "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": prefix}},
     }
