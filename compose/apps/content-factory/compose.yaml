@@ -23,6 +23,7 @@ services:
       LITELLM_URL: http://litellm:4000
       LITELLM_KEY: ${LITELLM_KEY}
       TZ: Asia/Riyadh
+      API_TOKEN: ${API_TOKEN}
       COMFY_URL: http://comfyui:18188
       MEDIA_DIR: /media
     networks: [edge, data]
@@ -33,3 +34,4 @@ services:
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
+

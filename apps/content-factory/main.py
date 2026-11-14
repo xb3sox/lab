@@ -1,7 +1,7 @@
 import os, time, json, uuid, pathlib
 import psycopg
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel
 import httpx
 
@@ -14,7 +14,22 @@ Z_UNET = os.environ.get("Z_UNET", "z-image-turbo-Q4_K_M.gguf")
 Z_CLIP = os.environ.get("Z_CLIP", "qwen_3_4b.safetensors")
 Z_VAE = os.environ.get("Z_VAE", "ae.safetensors")
 MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
-app = FastAPI(title="content-factory", version="0.2.0")
+app = FastAPI(title="content-factory", version="0.3.0")
+TOKEN = os.environ.get("API_TOKEN", "")
+
+
+@app.middleware("http")
+async def auth(request: Request, call_next):
+    p = request.url.path
+    if p == "/health":
+        return await call_next(request)
+    if TOKEN:
+        supplied = (request.headers.get("x-api-key")
+                    or request.query_params.get("token")
+                    or request.cookies.get("cf_token"))
+        if supplied != TOKEN:
+            return JSONResponse({"detail": "unauthorized"}, status_code=401)
+    return await call_next(request)
 
 
 def db():
@@ -50,6 +65,9 @@ def init_db():
                     cur.execute(f"alter table {tbl} add column if not exists status text not null default 'pending'")
                     cur.execute(f"alter table {tbl} add column if not exists review_note text")
                     cur.execute(f"alter table {tbl} add column if not exists reviewed_at timestamptz")
+                for tbl in ("draft", "asset"):
+                    cur.execute(f"alter table {tbl} drop constraint if exists {tbl}_status_chk")
+                    cur.execute(f"alter table {tbl} add constraint {tbl}_status_chk check (status in ('pending','approved','rejected'))")
                 c.commit()
             return
         except Exception:
@@ -121,9 +139,12 @@ def generate(g: GenIn):
     payload = {"model": g.model, "messages": [
         {"role": "system", "content": sys},
         {"role": "user", "content": g.brief}], "max_tokens": 300}
-    r = httpx.post(f"{LLM}/v1/chat/completions", json=payload,
-                   headers={"Authorization": f"Bearer {KEY}"}, timeout=180)
-    r.raise_for_status()
+    try:
+        r = httpx.post(f"{LLM}/v1/chat/completions", json=payload,
+                       headers={"Authorization": f"Bearer {KEY}"}, timeout=180)
+        r.raise_for_status()
+    except Exception as e:
+        raise HTTPException(502, f"llm: {e}")
     body = r.json()["choices"][0]["message"]["content"].strip()
     with db() as c, c.cursor() as cur:
         cur.execute("insert into draft(brand_id,prompt,body,model) values(%s,%s,%s,%s) returning id",
@@ -211,9 +232,12 @@ def generate_image(i: ImgIn):
 
 @app.get("/media/{name}")
 def media(name: str):
-    p = MEDIA / name
-    if not p.is_file() or "/" in name or ".." in name:
+    if "/" in name or "\\" in name or ".." in name or not name:
         raise HTTPException(404)
+    p = (MEDIA / name).resolve()
+    if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p)
     return FileResponse(p)
 
 
@@ -254,11 +278,72 @@ def _review(table: str, rid: int, r: ReviewIn):
     return {"id": rid, "status": r.status}
 
 
+async def _payload(request: Request) -> dict:
+    ct = request.headers.get("content-type", "")
+    if "application/json" in ct:
+        return await request.json()
+    form = await request.form()
+    return dict(form)
+
+
+def _is_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("content-type", "")
+
+
 @app.post("/drafts/{rid}/review")
-def review_draft(rid: int, r: ReviewIn):
-    return _review("draft", rid, r)
+async def review_draft(rid: int, request: Request):
+    d = await _payload(request)
+    res = _review("draft", rid, ReviewIn(status=str(d.get("status", "")), note=str(d.get("note", ""))))
+    return res if _is_json(request) else RedirectResponse("/review", status_code=303)
 
 
 @app.post("/assets/{rid}/review")
-def review_asset(rid: int, r: ReviewIn):
-    return _review("asset", rid, r)
+async def review_asset(rid: int, request: Request):
+    d = await _payload(request)
+    res = _review("asset", rid, ReviewIn(status=str(d.get("status", "")), note=str(d.get("note", ""))))
+    return res if _is_json(request) else RedirectResponse("/review", status_code=303)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_page(request: Request):
+    with db() as c, c.cursor() as cur:
+        cur.execute("""select d.id, b.name, d.body, d.prompt from draft d
+                       join brand b on b.id=d.brand_id where d.status='pending' order by d.id desc""")
+        drafts = cur.fetchall()
+        cur.execute("""select a.id, b.name, a.file, a.prompt from asset a
+                       join brand b on b.id=a.brand_id where a.status='pending' order by a.id desc""")
+        assets = cur.fetchall()
+    cards = []
+    for i, brand, body, prompt in drafts:
+        cards.append(f"""<div class=card><div class=meta>{brand} · draft #{i}</div>
+        <p class=body>{body}</p><div class=prompt>{prompt}</div>
+        <form method=post action="/drafts/{i}/review"><input type=hidden name=status value=approved>
+        <button class=ok>Approve</button></form>
+        <form method=post action="/drafts/{i}/review"><input type=hidden name=status value=rejected>
+        <button class=no>Reject</button></form></div>""")
+    for i, brand, file, prompt in assets:
+        cards.append(f"""<div class=card><div class=meta>{brand} · image #{i}</div>
+        <img src="/media/{file}"><div class=prompt>{prompt}</div>
+        <form method=post action="/assets/{i}/review"><input type=hidden name=status value=approved>
+        <button class=ok>Approve</button></form>
+        <form method=post action="/assets/{i}/review"><input type=hidden name=status value=rejected>
+        <button class=no>Reject</button></form></div>""")
+    token = request.query_params.get("token")
+    resp_html = f"""<!doctype html><meta charset=utf-8><title>Review queue</title>
+<style>body{{font:15px system-ui;background:#111;color:#eee;margin:0;padding:24px}}
+h1{{font-size:18px;font-weight:600;margin:0 0 20px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}}
+.card{{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:10px;padding:14px}}
+.meta{{font-size:12px;color:#8e8e93;margin-bottom:8px}}
+.body{{line-height:1.45;margin:0 0 10px}}.prompt{{font-size:12px;color:#636366;margin-bottom:10px}}
+img{{width:100%;border-radius:8px;margin-bottom:10px}}
+form{{display:inline}}button{{font:13px system-ui;padding:7px 14px;border-radius:7px;border:0;margin-right:6px;cursor:pointer}}
+.ok{{background:#30d158;color:#000}}.no{{background:#2c2c2e;color:#eee}}
+.empty{{color:#8e8e93}}</style>
+<h1>Review queue · {len(cards)} pending</h1>
+<div class=grid>{"".join(cards) or "<p class=empty>Nothing pending.</p>"}</div>"""
+    resp = HTMLResponse(resp_html)
+    if token:
+        resp.set_cookie("cf_token", token, httponly=True, samesite="lax", max_age=86400 * 30)
+    return resp
+
