@@ -9,10 +9,10 @@ archive because registry pulls for ghcr hang here. Raw JSON per image:
 
 | Image | CRITICAL | of which fixable | HIGH | Note |
 |---|---:|---:|---:|---|
-| `n8nio/n8n:1.120.4` | 46 | 46 | 390 | worst offender; old patch level |
+| `n8nio/n8n:1.120.4` | 46 | 46 | 390 | **fixed in round 11**: now `1.123.96` → 10 crit / 66 high |
 | `ghcr.io/berriai/litellm:v1.74.9-stable` | 20 | 20 | 177 | stale `-stable` tag |
 | `louislam/uptime-kuma:1.23.16` | 17 | 14 | 201 | 1.x line, 2.x exists |
-| `caddy:2.10-alpine` | 6 | 6 | 100 | mutable tag, patched upstream |
+| `caddy:2.10-alpine` | 6 | 6 | 100 | **fixed in round 11**: now `2.11.9-alpine` → 0 crit / 2 high |
 | `vaultwarden/server:1.37.5` | 4 | **0** | 168 | no fixed version published yet |
 | `content-factory:0.1.0` (our build) | 0 | 0 | 55 | python base image |
 | `ghcr.io/browserless/chromium:v2.63.1` | 0 | 0 | 0 | clean |
@@ -31,3 +31,13 @@ archive because registry pulls for ghcr hang here. Raw JSON per image:
 6. `content-factory` — rebuild on a newer slim base when next touched (55 HIGH are base-image packages).
 
 Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest, then update the ledger.
+
+## Applied so far (each verified after the change)
+
+| Date | Image | From → To | Evidence |
+|---|---|---|---|
+| 2026-11-14 | caddy | 2.10-alpine → 2.11.9-alpine@sha256:003a9780… | 6 crit/100 high → 0 crit/2 high; all 8 vhosts 200/302/401/307 as before; tailnet route 302; signed verify webhook 200; lint: clean |
+| 2026-11-14 | n8n | 1.120.4 → 1.123.96@sha256:20c9f06f… | 46 crit/390 high → 10 crit/66 high; DB dump + n8ndata volume backed up first; both workflows auto-activated; 
+8n-sync.ps1 says live == committed; verified webhook 200/500; ag-daily executed success and re-ingested |
+
+Remaining: kuma (17 → patch bump or 2.x migration), litellm (20), vaultwarden (4, no upstream fix), content-factory base image.

@@ -76,7 +76,7 @@ services:
 
   n8n:
     <<: *hard
-    image: n8nio/n8n:1.120.4
+    image: n8nio/n8n:1.123.96@sha256:20c9f06f5b610c4a00fe216555335ae3f7c3c2c02bafa20a4d6760b106a4ac24
     container_name: n8n
     environment:
       DB_TYPE: postgresdb
