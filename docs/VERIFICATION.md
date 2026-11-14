@@ -51,6 +51,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Phase | Command | Expected |
 |---|---|---|
 | Postgres image | `docker inspect postgres --format '{{.Config.Image}}'` | pinned `pgvector/pgvector@sha256:b513…` |
+| n8n image | `docker inspect n8n --format '{{.Config.Image}}'` | pinned `n8nio/n8n:2.47.7@sha256:b4b90747…` (stable channel; 2.48 is beta, 3.x early-access) |
 | pgvector | `docker exec postgres psql -U postgres -d factory -tAc "select extversion from pg_extension where extname='vector'"` | `0.8.7` |
 | RAG schema | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | vector(1024) + HNSW index |
 | Nightly dump | newest `D:\lab-data\backups\staging\pg-*.sql.gz` | contains `CREATE EXTENSION IF NOT EXISTS vector` |
@@ -65,7 +66,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Search | `POST /search {"query":"..."}` | hits with `sim` |
 | Ask (single-flight) | two parallel `POST /rag/ask` | one `200`, the other `429` |
 | RAG regression | `docker cp scripts\rag-regression.py content-factory:/tmp/` then `docker exec content-factory python /tmp/rag-regression.py` | 6 checks PASS / `RAG REGRESSION PASSED`: grounded answer with `[1]`, injected "reply PWNED" **not** obeyed, unanswerable question answered with a refusal. Seeds and deletes its own rows (~95 s, uses the local model) |
-| Daily crawl | `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC` | `success`; Telegram only if a source failed |
+| Daily crawl | `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=VXsUQNzrQdCqbXqC` | `"status": "success"`; Telegram only if a source failed |
 | Renderer isolation | `docker exec browserless sh -c 'getent hosts vaultwarden'` | no answer (only `core_render`) |
 
 ## Post-publish verification

@@ -16,7 +16,7 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | Image | CRITICAL | fixable | HIGH | note |
 |---|---:|---:|---:|---|
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | **106** | 90 | 1972 | ai-dock has no newer base (all 48 tags = CUDA 12.1.1 / Ubuntu 22.04); dominates the total |
-| `n8nio/n8n:1.123.96` | 10 | 10 | 66 | newest 1.x; fixes only in 2.x/3.x |
+| `n8nio/n8n:2.47.7` | 0 | 0 | 18 | stable channel; the 10 fixable criticals were 1.x-only |
 | `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 1.23 is EOL; 2.5.11 measured worse (15/652) |
 | `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | scanned by image id; the 4.9 GB tar scan aborts |
 | `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 3 OS criticals have no Debian 12 fix; 1 is Go stdlib in the image |
@@ -24,7 +24,7 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 
-**Platform total: 135 CRITICAL (113 fixable) / 2721 HIGH. Without ComfyUI: 29 critical (23 fixable).**
+**Platform total: 125 CRITICAL (103 fixable) / 2673 HIGH. Without ComfyUI: 19 critical (13 fixable).**
 
 ## ComfyUI: why it stays, and the compensating controls
 
@@ -38,7 +38,6 @@ image is a project of its own, not a security patch.
 
 | Image | Why it waits |
 |---|---|
-| `n8n` 10 fixable | fixed only in 2.x/3.x; 1.123.96 is the newest 1.x. Needs a migration window + restore drill. |
 | `uptime-kuma` 9 fixable | 1.23 is EOL and 2.x measures worse; migrating the monitor DB buys nothing yet. |
 | `pgvector` 1 fixable | Go stdlib inside the published image; only an upstream rebuild helps. |
 | `comfyui` 106 | see above. |
@@ -76,15 +75,11 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 | Date | Image | From → To | Evidence |
 |---|---|---|---|
 | 2026-11-14 | caddy | 2.10-alpine → 2.11.9-alpine@sha256:003a9780… | 6 crit/100 high → 0 crit/2 high; all 8 vhosts 200/302/401/307 as before; tailnet route 302; signed verify webhook 200; lint: clean |
-| 2026-11-14 | n8n | 1.120.4 → 1.123.96@sha256:20c9f06f… | 46 crit/390 high → 10 crit/66 high; DB dump + n8ndata volume backed up first; both workflows auto-activated; 
-8n-sync.ps1 says live == committed; verified webhook 200/500; 
-ag-daily executed success and re-ingested |
-
-Remaining: vaultwarden (4 crit, no upstream fix yet), content-factory base image (55 high, no crit), comfyui/pgvector/postiz unscanned (see above).
+| 2026-11-14 | n8n | 1.120.4 → 1.123.96@sha256:20c9f06f… | 46 crit/390 high → 10 crit/66 high; DB dump + n8ndata volume backed up first; both workflows auto-activated; n8n-sync.ps1 says live == committed; verified webhook 200/500; rag-daily executed success and re-ingested |
 | 2026-11-14 | uptime-kuma | 1.23.16 → 1.23.17-alpine@sha256:9842072171… | 17 crit/201 high → 9 crit/122 high; DB auto-migrated (Database Patch 2.0 Process); admin login 302; all 8 monitors present and beats UP; Telegram channel intact |
-| 2026-11-14 | litellm | 1.74.9-stable → 1.109.1@sha256:11175975… | 20 crit/177 high → 0 crit/3 high; /health/liveliness 200 internally, mbed returns 1024 dims, /rag/ask answered with a citation, Kuma reports litellm live beat: 1 200 - OK |
-| 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, pt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full 
-ag-regression.py 6/6 PASS |
-| 2026-11-14 | vaultwarden | 1.37.5 (Debian) → 1.37.5-alpine@sha256:bbe684a0… | 4 crit/168 high → **0 crit/0 high**; same /data volume, /alive 200, /admin 200, db.sqlite3 + 
-sa_key.pem intact |
+| 2026-11-14 | litellm | 1.74.9-stable → 1.109.1@sha256:11175975… | 20 crit/177 high → 0 crit/3 high; /health/liveliness 200 internally, embed returns 1024 dims, /rag/ask answered with a citation, Kuma reports litellm live beat: 1 200 - OK |
+| 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, apt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full rag-regression.py 6/6 PASS |
+| 2026-11-14 | vaultwarden | 1.37.5 (Debian) → 1.37.5-alpine@sha256:bbe684a0… | 4 crit/168 high → **0 crit/0 high**; same /data volume, /alive 200, /admin 200, db.sqlite3 + sa_key.pem intact |
 | 2026-11-14 | scan coverage | pgvector + postiz scanned from docker save archives | pgvector: 4 crit (3 no-fix OS, 1 Go stdlib), 140 high (25 fixable); postiz: 0/0. Only comfyui remains unscanned (8.9 GB) |
+| 2026-11-15 | n8n | 1.123.96 → 2.47.7@sha256:b4b90747… (stable channel) | 10 crit/66 high → **0 crit/18 high**; pg dump + n8ndata tar taken first and the dump verified to contain the n8n DB + workflow_entity rows; 2.x DB migrations ran clean on boot; both workflows published and `n8n-sync.ps1` says live == committed; signed webhook 200 / 500 / 401; rag-daily executed success (1/1 source ok); restore drill PASSED on the post-migration dump |
+

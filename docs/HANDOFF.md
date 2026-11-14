@@ -100,7 +100,9 @@ always 200 with an `ok` flag so n8n branches on data) ·
 Scheduled crawl: n8n workflow `rag-daily` (id `VXsUQNzrQdCqbXqC`, active) runs daily 04:00:
 `POST http://content-factory:8000/rag/ingest-due` with `x-api-key: $CF_API_TOKEN`, summarises the run in a
 Code node and Telegrams **only when a source failed** (Telegram runs on the IF true branch, with 3 retries).
-Manual run: `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC` (starts at the Execute Workflow Trigger node).
+Manual run: `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=VXsUQNzrQdCqbXqC`
+(starts at the Execute Workflow Trigger node; the port override keeps the CLI's task broker off 5679,
+which the live instance already holds).
 `ingest-due` clamps limit to 1..50, and a failed source does NOT advance `last_ingested`, so it is retried.
 Accepted residual: scraped text can try prompt injection against `/rag/ask`; answers are text-only with no
 tools, and the system prompt declares the context untrusted, so the impact is a misleading answer, not action.
@@ -150,6 +152,15 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
   always pass `--ignore-https-errors`. It also hangs without that flag.
 - Vaultwarden ADMIN_TOKEN is plaintext (acceptable: tailnet only). Signups are disabled.
 - Postiz needs Temporal; it is a `temporal server start-dev` single container pinned by digest.
+- n8n is pinned to `2.47.7`, the Docker Hub `stable`/`latest` channel (`2.48.x` is `beta`, `3.x` is still
+  early-access). 2.x replaced activate/inactivate with publish: `docker exec n8n n8n publish:workflow --id=<id>`
+  also validates every node, which is how the missing `inputSource` on the Execute Workflow Trigger was caught.
+- n8n 2.x flips `N8N_BLOCK_ENV_ACCESS_IN_NODE` to true, and that blanks every `$env` expression. `compose/work`
+  sets it back to false on purpose: both workflows read `CF_API_TOKEN` / `TELEGRAM_*` / `VERIFY_WEBHOOK_KEY`
+  through expressions, and there are no untrusted workflow authors here.
+- n8n 2.x runs task runners by default (JS runner internal; the Python runner is absent and unused). Only one
+  process can hold the task broker port 5679, so CLI executions inside the container need
+  `-e N8N_RUNNERS_BROKER_PORT=5699`.
 - Docker builds are sandbox-blocked for contexts outside the compose dir; run ComfyUI upgrades
   through the entrypoint instead of a Dockerfile.
 
@@ -166,6 +177,7 @@ docker compose --project-directory C:\lab\compose\apps\<app> up -d --build
 Host hardening, core stack, AI stack, local models, ComfyUI (2 engines), n8n, Garage,
 backups + verified restore, content factory API + approval workflow + review UI,
 Postiz + Temporal, admin accounts created, registrations locked, 8 uptime monitors, landing page.
+n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workflows re-verified).
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
@@ -202,7 +214,8 @@ Postiz + Temporal, admin accounts created, registrations locked, 8 uptime monito
   `{ok:true,url,title,bytes}` when the post is live, 500 with a reason (`http=404` / `expect not found`)
   otherwise, and Telegrams the failure. No shell node, so webhook input cannot inject commands.
 - WORKFLOW RULE: workflows are code. Edit `apps/verify/workflow-*.json` (keep the `id` field), COMMIT, then
-  run `C:\lab\scripts\n8n-sync.ps1`. It imports the committed JSON (`git show HEAD:<path>`), re-activates,
+  run `C:\lab\scripts\n8n-sync.ps1`. It imports the committed JSON (`git show HEAD:<path>`), publishes it
+  (n8n 2.x replaced the active toggle with `n8n publish:workflow`, which also validates every node's params),
   restarts, and fails unless exactly one active row exists AND the node parameters + connections read back
   from Postgres match the file (`scripts/n8n-diff.cjs`). Never edit workflows in the n8n UI — that is exactly
   how the live `rag-daily` alert branch ended up inverted.
