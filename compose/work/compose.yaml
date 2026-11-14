@@ -7,6 +7,9 @@ networks:
   data:
     external: true
     name: core_data
+  render:
+    external: true
+    name: core_render
 
 x-hard: &hard
   restart: unless-stopped
@@ -60,7 +63,7 @@ services:
     depends_on: [ollama]
 
   # Playwright-driven headless Chromium, driven by n8n for post-publish verification.
-  # No UI, no Caddy block: reachable only from core_edge at http://browserless:3000.
+  # No UI, no Caddy block: reachable only from core_render at http://browserless:3000 (content-factory is the only client).
   browserless:
     <<: *hard
     image: ghcr.io/browserless/chromium:v2.63.1
@@ -69,7 +72,7 @@ services:
       TIMEOUT: "60000"
       CONCURRENT_TIMEOUT: "60000"
     shm_size: "1g"
-    networks: [edge]
+    networks: [render]
 
   n8n:
     <<: *hard

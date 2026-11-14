@@ -13,7 +13,10 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 
 ## Routing
 - Caddy is the ONLY published port: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443` (Tailscale).
-- Everything else uses `expose:` and joins `core_edge` / `core_data` networks.
+- Everything else uses `expose:` and joins `core_edge` / `core_data` networks. One exception:
+  `browserless` (Chromium renderer) sits on its **own** `core_render` network with `content-factory` only,
+  so a rendered page cannot resolve or reach vaultwarden/n8n/postgres/… Tempting but wrong: putting it
+  back on `core_edge` re-opens SSRF from any scraped page.
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`.
 - Hostnames live in `C:\Windows\System32\drivers\etc\hosts` (needs admin to edit; script exists:
   `C:\lab\scripts\hosts-admin.ps1`). Current: lab, kuma, vault, llm, n8n, comfy, factory, postiz.
@@ -79,13 +82,17 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; re-ingest replaces the URL) ·
 `POST /search {query,k?}` · `GET /rag/stats` · `GET /rag/sources` · `POST /rag/sources {url}` ·
 `POST /rag/ingest-due {limit?}` (crawl enabled sources, one failure never aborts the batch) ·
-`POST /rag/ask {question,k?,model?}` (retrieve top-k, answer with the local LLM, cite `[n]`).
+`POST /rag/ask {question,k?,model?}` (retrieve top-k, answer with the local LLM, cite `[n]`) ·
+`POST /verify {url,expect}` (post-publish check: redirect-validated status probe + rendered DOM assert,
+always 200 with an `ok` flag so n8n branches on data).
 
 Scheduled crawl: n8n workflow `rag-daily` (id `VXsUQNzrQdCqbXqC`, active) runs daily 04:00:
 `POST http://content-factory:8000/rag/ingest-due` with `x-api-key: $CF_API_TOKEN`, summarises the run in a
-Code node and Telegrams only when a source failed. Manual run: `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC`
-(it starts from the workflow's Execute Workflow Trigger node). Rebuild/import like `verify-live`, and keep the
-workflow `id` in the JSON or the import creates a duplicate.
+Code node and Telegrams **only when a source failed** (Telegram runs on the IF true branch, with 3 retries).
+Manual run: `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC` (starts at the Execute Workflow Trigger node).
+`ingest-due` clamps limit to 1..50, and a failed source does NOT advance `last_ingested`, so it is retried.
+Accepted residual: scraped text can try prompt injection against `/rag/ask`; answers are text-only with no
+tools, and the system prompt declares the context untrusted, so the impact is a misleading answer, not action.
 
 `/ingest` refuses internal targets: literal host rules (`*.internal`, bare names, private/loopback IPs)
 plus a resolved-address check, so `vaultwarden.` (trailing dot) and `127.0.0.1.nip.io` are both refused.
@@ -175,13 +182,13 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      the PNG; a requested screenshot that cannot be produced fails the run. Runs inside the `n8n`
      container because browserless publishes no ports; temp files are unique and self-cleaning.
    - From n8n (DONE): workflow `verify-live` (id `vIsSWirr6zZe0s8d`, active) exposes
-     `POST https://n8n.lab.internal/webhook/verify` with body `{"url":"<public post url>","expect":"<text>"}`.
-     Returns 200 `{ok:true,url,title,bytes,expect}` when the post is live, 500 with a reason
-     (`http=404` / `expect not found`) otherwise, and sends a Telegram alert on failure.
-     No shell/Execute Command node: HTTP Request + Code nodes only, so webhook input cannot inject
-     commands. To rebuild it: `docker cp apps/verify/workflow-verify-live.json n8n:/tmp/wf.json`,
-     `docker exec n8n n8n import:workflow --input=/tmp/wf.json`,
-     `docker exec n8n n8n update:workflow --id=vIsSWirr6zZe0s8d --active=true`, then restart n8n.
+  `POST https://n8n.lab.internal/webhook/verify` with body `{"url":"<public post url>","expect":"<text>"}`.
+  It calls content-factory `/verify` (n8n is deliberately NOT on `core_render`), returns 200
+  `{ok:true,url,title,bytes}` when the post is live, 500 with a reason (`http=404` / `expect not found`)
+  otherwise, and Telegrams the failure. No shell node, so webhook input cannot inject commands.
+- WORKFLOW RULE: workflows are code. Edit `apps/verify/workflow-*.json` (keep the `id` field) and run
+  `C:\lab\scripts\n8n-sync.ps1`, which imports by id, re-activates, restarts and fails on drift/duplicates.
+  Never edit workflows in the n8n UI — that is exactly how the live `rag-daily` alert branch ended up inverted.
      Telegram comes from `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in `compose/work/.env` (read via `$env`).
    - Public URLs only: internal `*.lab.internal` uses Caddy's internal CA that Chromium does not trust.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.

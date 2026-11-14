@@ -117,7 +117,10 @@
       "position": [
         740,
         420
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {},
@@ -167,14 +170,14 @@
     },
     "Any Failed": {
       "main": [
-        [],
         [
           {
             "node": "Telegram Alert",
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Manual Trigger": {

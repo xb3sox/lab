@@ -462,7 +462,7 @@ def assert_public_url(url: str) -> None:
             raise HTTPException(400, "host resolves to a private address")
 
 
-def resolve_final_url(url: str, max_hops: int = 6) -> str:
+def resolve_final_url(url: str, max_hops: int = 6, chain: list | None = None) -> str:
     """Validate every redirect hop before rendering, so a public URL cannot 302 into the lab.
 
     Only headers are read (the stream is closed immediately); the final URL is what gets rendered.
@@ -471,6 +471,8 @@ def resolve_final_url(url: str, max_hops: int = 6) -> str:
     cur = url
     for _ in range(max_hops):
         assert_public_url(cur)
+        if chain is not None:
+            chain.append(cur)
         with httpx.Client(follow_redirects=False, timeout=20) as cl:
             try:
                 with cl.stream("GET", cur, headers={"user-agent": "lab-content-factory"}) as resp:
@@ -494,7 +496,8 @@ def ingest(body: IngestIn):
 
 
 def _do_ingest(url: str, limit: int = 1200) -> dict:
-    final_url = resolve_final_url(url)
+    chain: list[str] = []
+    final_url = resolve_final_url(url, chain=chain)
     r = httpx.post(f"{BROWSERLESS}/content",
                    json={"url": final_url, "gotoOptions": {"waitUntil": "networkidle2"}}, timeout=120)
     if r.status_code != 200:
@@ -509,8 +512,9 @@ def _do_ingest(url: str, limit: int = 1200) -> dict:
     if len(vectors) != len(chunks):
         raise HTTPException(502, f"embedding count mismatch: {len(vectors)} != {len(chunks)}")
     with db() as c, c.cursor() as cur:
-        # re-ingest replaces both the requested and the resolved URL rows
-        cur.execute("delete from rag_chunks where source_url = any(%s)", ([url, final_url],))
+        # every URL we walked through (plus the request) is replaced, so a source whose redirect target
+        # changes cannot leave orphan chunks behind
+        cur.execute("delete from rag_chunks where source_url = any(%s)", (list(set(chain + [url, final_url])),))
         for ch, v in zip(chunks, vectors):
             cur.execute("insert into rag_chunks (source_url, content, embedding) values (%s,%s,%s::vector)",
                         (final_url, ch, vec(v)))
@@ -561,17 +565,62 @@ def rag_ingest_due(body: DueIn):
         try:
             out = _do_ingest(url)
             status = f"ok {out['chunks']} chunks"
+            with db() as c, c.cursor() as cur:            # success is the only thing that advances the clock
+                cur.execute("update rag_sources set last_ingested = now(), last_status = %s where id = %s",
+                            (status[:200], sid))
+                c.commit()
         except HTTPException as e:
             out, status = {"source_url": url, "error": e.detail}, f"error {e.status_code}: {e.detail}"
-        except Exception as e:                       # keep the batch alive
+            with db() as c, c.cursor() as cur:            # keep last_ingested so it is retried next run
+                cur.execute("update rag_sources set last_status = %s where id = %s", (status[:200], sid))
+                c.commit()
+        except Exception as e:                            # keep the batch alive
             out, status = {"source_url": url, "error": type(e).__name__}, f"error {type(e).__name__}"
-        with db() as c, c.cursor() as cur:
-            cur.execute("update rag_sources set last_ingested = now(), last_status = %s where id = %s",
-                        (status[:200], sid))
-            c.commit()
+            with db() as c, c.cursor() as cur:
+                cur.execute("update rag_sources set last_status = %s where id = %s", (status[:200], sid))
+                c.commit()
         results.append({"id": sid, "url": url, "status": status, "result": out})
     return {"processed": len(results), "ok": sum(1 for r in results if r["status"].startswith("ok")),
             "results": results}
+
+
+class VerifyIn(BaseModel):
+    url: str
+    expect: str
+
+
+@app.post("/verify")
+def verify_live(body: VerifyIn):
+    """Post-publish check used by the n8n `verify-live` workflow (keeps n8n off the renderer network).
+
+    Always answers 200 with an `ok` flag so the workflow branches on data, not on HTTP status.
+    """
+    if not re.match(r"^https?://", body.url):
+        return {"ok": False, "url": body.url, "reason": "url must be http(s)"}
+    if not body.expect:
+        return {"ok": False, "url": body.url, "reason": "expect is required"}
+    try:
+        final_url = resolve_final_url(body.url)
+    except HTTPException as e:
+        return {"ok": False, "url": body.url, "reason": str(e.detail)}
+    try:
+        probe = httpx.get(final_url, follow_redirects=False, timeout=30)
+    except httpx.HTTPError as e:
+        return {"ok": False, "url": body.url, "reason": f"unreachable: {e.__class__.__name__}"}
+    if probe.status_code != 200:
+        return {"ok": False, "url": body.url, "final_url": final_url, "reason": f"http={probe.status_code}"}
+    r = httpx.post(f"{BROWSERLESS}/content",
+                   json={"url": final_url, "gotoOptions": {"waitUntil": "networkidle2"}}, timeout=120)
+    if r.status_code != 200:
+        return {"ok": False, "url": body.url, "reason": f"render failed: {r.status_code}"}
+    html = r.text
+    if len(html) < 50:
+        return {"ok": False, "url": body.url, "reason": "empty rendered body"}
+    title = (re.search(r"<title[^>]*>([^<]*)<", html, re.I) or [None, ""])[1].strip()
+    if body.expect not in html:
+        return {"ok": False, "url": body.url, "final_url": final_url,
+                "reason": "expect not found", "title": title, "bytes": len(html)}
+    return {"ok": True, "url": body.url, "final_url": final_url, "title": title, "bytes": len(html)}
 
 
 class AskIn(BaseModel):
