@@ -9,6 +9,11 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 |---|---|---|
 | Compiled invariants | `pwsh -File C:\lab\scripts\lint.ps1` | `lint: clean`; checks only-caddy-publishes, cap_drop ALL + no-new-privileges, pinned images, no docker.sock/privileged, Caddy sites vs hosts list, no tracked secrets. `stack.ps1 up` refuses to start a stack when this fails. |
 
+## Invariants (run first)
+| Phase | Command | Expected |
+|---|---|---|
+| Image CVEs | `pwsh -File C:\lab\scripts\scan-images.ps1` | per-image CRITICAL/HIGH table, JSON under `D:\lab-data\reports\trivy\`; findings + triage in `docs/SECURITY-SCAN.md` |
+
 ## Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
