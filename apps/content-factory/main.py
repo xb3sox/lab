@@ -347,7 +347,7 @@ form{{display:inline}}button{{font:13px system-ui;padding:7px 14px;border-radius
 <div class=grid>{"".join(cards) or "<p class=empty>Nothing pending.</p>"}</div>"""
     resp = HTMLResponse(resp_html)
     if token:
-        resp.set_cookie("cf_token", token, httponly=True, samesite="lax", max_age=86400 * 30)
+        resp.set_cookie("cf_token", token, httponly=True, secure=True, samesite="lax", max_age=86400 * 30)
     return resp
 
 
@@ -462,13 +462,37 @@ def assert_public_url(url: str) -> None:
             raise HTTPException(400, "host resolves to a private address")
 
 
+def resolve_final_url(url: str, max_hops: int = 6) -> str:
+    """Validate every redirect hop before rendering, so a public URL cannot 302 into the lab.
+
+    Only headers are read (the stream is closed immediately); the final URL is what gets rendered.
+    """
+    from urllib.parse import urljoin
+    cur = url
+    for _ in range(max_hops):
+        assert_public_url(cur)
+        with httpx.Client(follow_redirects=False, timeout=20) as cl:
+            try:
+                with cl.stream("GET", cur, headers={"user-agent": "lab-content-factory"}) as resp:
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        loc = resp.headers.get("location")
+                        if not loc:
+                            raise HTTPException(400, "redirect without location")
+                        cur = urljoin(cur, loc)
+                        continue
+                    return cur
+            except httpx.HTTPError as e:
+                raise HTTPException(502, f"cannot reach url: {e.__class__.__name__}")
+    raise HTTPException(400, "too many redirects")
+
+
 @app.post("/ingest")
 def ingest(body: IngestIn):
     if not re.match(r"^https?://", body.url):
         raise HTTPException(400, "url must be http(s)")
-    assert_public_url(body.url)
+    final_url = resolve_final_url(body.url)
     r = httpx.post(f"{BROWSERLESS}/content",
-                   json={"url": body.url, "gotoOptions": {"waitUntil": "networkidle2"}}, timeout=120)
+                   json={"url": final_url, "gotoOptions": {"waitUntil": "networkidle2"}}, timeout=120)
     if r.status_code != 200:
         raise HTTPException(502, f"render failed: {r.status_code}")
     text = html_to_text(r.text)
@@ -478,13 +502,16 @@ def ingest(body: IngestIn):
     if len(chunks) > 500:
         raise HTTPException(413, f"page too large: {len(chunks)} chunks (max 500)")
     vectors = embed(chunks)
+    if len(vectors) != len(chunks):
+        raise HTTPException(502, f"embedding count mismatch: {len(vectors)} != {len(chunks)}")
     with db() as c, c.cursor() as cur:
-        cur.execute("delete from rag_chunks where source_url = %s", (body.url,))  # re-ingest is idempotent
+        # re-ingest replaces both the requested and the resolved URL rows
+        cur.execute("delete from rag_chunks where source_url = any(%s)", ([body.url, final_url],))
         for ch, v in zip(chunks, vectors):
             cur.execute("insert into rag_chunks (source_url, content, embedding) values (%s,%s,%s::vector)",
-                        (body.url, ch, vec(v)))
+                        (final_url, ch, vec(v)))
         c.commit()
-    return {"source_url": body.url, "chars": len(text), "chunks": len(chunks)}
+    return {"source_url": final_url, "requested_url": body.url, "chars": len(text), "chunks": len(chunks)}
 
 
 @app.post("/search")

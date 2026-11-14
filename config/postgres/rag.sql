@@ -14,5 +14,5 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
 CREATE INDEX IF NOT EXISTS rag_chunks_emb_idx ON rag_chunks USING hnsw (embedding vector_cosine_ops);
 
 -- The application role needs its own grants: objects created by postgres are not writable by factory.
-GRANT SELECT, INSERT, UPDATE, DELETE ON rag_chunks TO factory;
+GRANT SELECT, INSERT, DELETE ON rag_chunks TO factory;  -- no UPDATE: re-ingest is delete+insert
 GRANT USAGE, SELECT ON SEQUENCE rag_chunks_id_seq TO factory;

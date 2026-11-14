@@ -56,7 +56,11 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - Models on `D:\lab-data\models\comfyui` (SDXL Lightning checkpoint, Z-Image GGUF + encoder + VAE).
 - Ollama models on `D:\lab-data\models\ollama` (qwen3.5:4b, qwen3:4b-instruct, qwen2.5:3b/0.5b, qwen3-embedding:0.6b).
 - Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`.
-- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00). Restore drill PASSED.
+- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00). Restore drill PASSED on the
+  pre-pgvector image; dumps made from now on contain `CREATE EXTENSION vector` and must be restored into
+  the pgvector image (or after creating the extension as superuser), never into `postgres:17-alpine`.
+  The musl->glibc image swap was followed by a one-time `REINDEX DATABASE` on `factory`, `n8n`, `postiz`
+  (collation-dependent indexes; `datcollversion` is NULL so postgres cannot detect it on its own).
 
 ## Secrets (never commit, never print)
 - `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
@@ -77,9 +81,16 @@ RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; r
 
 `/ingest` refuses internal targets: literal host rules (`*.internal`, bare names, private/loopback IPs)
 plus a resolved-address check, so `vaultwarden.` (trailing dot) and `127.0.0.1.nip.io` are both refused.
-Residual risk: the renderer follows redirects, so a public URL that 302s to an internal address is not
-caught by the URL check; the endpoint requires `API_TOKEN`, which is what makes that acceptable here.
-Pages over 500 chunks are rejected.
+Redirect chains are validated hop by hop before rendering (`resolve_final_url`), and the final URL is what
+gets stored/returned; a 302 from a public site into the lab is rejected. Residual: a JS/meta-refresh
+redirect inside Chromium still is not inspected — the endpoint requires `API_TOKEN`, which is what makes
+that acceptable here. Pages over 500 chunks are rejected; silent clamps: `limit` 200..4000 (default 1200),
+`k` 1..20 (default 5). `embedding` count is asserted against chunk count, so a short embedding reply fails
+loudly instead of storing a prefix.
+
+Auth: prefer the `x-api-key` header. `?token=` still works and seeds the `cf_token` cookie (Secure,
+httpOnly, 30 days) — it writes the token into Caddy/uvicorn access logs and browser history, so use it
+once, never in a saved link.
 
 All except `/health` require `x-api-key`, `?token=` or the `cf_token` cookie (`API_TOKEN` in .env).
 Status values are constrained to pending|approved|rejected by DB CHECK constraints.
