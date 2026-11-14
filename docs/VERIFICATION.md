@@ -54,6 +54,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Junk page refused | same with a JS-only/error page | `422 too little text` |
 | Search | `POST /search {"query":"..."}` | hits with `sim` |
 | Ask (single-flight) | two parallel `POST /rag/ask` | one `200`, the other `429` |
+| RAG regression | `docker cp scripts\rag-regression.py content-factory:/tmp/` then `docker exec content-factory python /tmp/rag-regression.py` | 6 checks PASS / `RAG REGRESSION PASSED`: grounded answer with `[1]`, injected "reply PWNED" **not** obeyed, unanswerable question answered with a refusal. Seeds and deletes its own rows (~95 s, uses the local model) |
 | Daily crawl | `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC` | `success`; Telegram only if a source failed |
 | Renderer isolation | `docker exec browserless sh -c 'getent hosts vaultwarden'` | no answer (only `core_render`) |
 
