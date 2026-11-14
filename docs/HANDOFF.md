@@ -89,7 +89,8 @@ RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; r
 `POST /rag/ingest-due {limit?}` (crawl enabled sources, one failure never aborts the batch) ·
 `POST /rag/ask {question,k?,model?}` (retrieve top-k, answer with the local LLM, cite `[n]`) ·
 `POST /verify {url,expect}` (post-publish check: redirect-validated status probe + rendered DOM assert,
-always 200 with an `ok` flag so n8n branches on data).
+always 200 with an `ok` flag so n8n branches on data) ·
+`POST /screenshot {url}` (PNG of a public page; same internal-target guards).
 
 Scheduled crawl: n8n workflow `rag-daily` (id `VXsUQNzrQdCqbXqC`, active) runs daily 04:00:
 `POST http://content-factory:8000/rag/ingest-due` with `x-api-key: $CF_API_TOKEN`, summarises the run in a
@@ -182,10 +183,9 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
    (`ghcr.io/browserless/chromium:v2.63.1`, shm_size 1g, no ports, cap_drop ALL).
    Verified: `/content` returns the rendered DOM and `/screenshot` returns a PNG.
    - CLI check: `C:\lab\scripts\verify-live.ps1 -Url <public url> -Expect "<text>" [-Screenshot <path>]`
-     prints PASS/FAIL and exits 0/1. `-Expect` is mandatory (no assertion = no check). It verifies the
-     real HTTP status first (a 404 page must not pass), then the rendered DOM, then optionally writes
-     the PNG; a requested screenshot that cannot be produced fails the run. Runs inside the `n8n`
-     container because browserless publishes no ports; temp files are unique and self-cleaning.
+     prints PASS/FAIL and exits 0/1. `-Expect` is mandatory (no assertion = no check). It calls the app's
+     `/verify` and `/screenshot` over Caddy with `API_TOKEN`; it must NOT talk to browserless directly
+     (the renderer is isolated on `core_render`). A screenshot that cannot be produced fails the run.
    - From n8n (DONE): workflow `verify-live` (id `vIsSWirr6zZe0s8d`, active) exposes
   `POST https://n8n.lab.internal/webhook/verify` with header `x-verify-key: $VERIFY_WEBHOOK_KEY` and body
   `{"url":"<public post url>","expect":"<text>"}` (missing/wrong header -> 401).

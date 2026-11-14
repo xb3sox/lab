@@ -1,7 +1,7 @@
 import os, time, json, uuid, pathlib, re, threading
 from html.parser import HTMLParser
 import psycopg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel
 import httpx
@@ -623,6 +623,24 @@ def verify_live(body: VerifyIn):
         return {"ok": False, "url": body.url, "final_url": final_url,
                 "reason": "expect not found", "title": title, "bytes": len(html)}
     return {"ok": True, "url": body.url, "final_url": final_url, "title": title, "bytes": len(html)}
+
+
+class ShotIn(BaseModel):
+    url: str
+
+
+@app.post("/screenshot")
+def screenshot(body: ShotIn):
+    """PNG of a public page, rendered by browserless (proof artifact for a published post)."""
+    if not re.match(r"^https?://", body.url):
+        raise HTTPException(400, "url must be http(s)")
+    final_url = resolve_final_url(body.url)
+    r = httpx.post(f"{BROWSERLESS}/screenshot", json={"url": final_url}, timeout=120)
+    if r.status_code != 200:
+        raise HTTPException(502, f"render failed: {r.status_code}")
+    if not r.content.startswith(b"\x89PNG"):
+        raise HTTPException(502, "renderer did not return a PNG")
+    return Response(content=r.content, media_type="image/png")
 
 
 class AskIn(BaseModel):
