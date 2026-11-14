@@ -77,7 +77,15 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 `GET /drafts?status=` · `GET /assets?status=` · `POST /drafts/{id}/review` ·
 `POST /assets/{id}/review` · `GET /review` (HTML approval UI) · `GET /media/{file}` · `GET /health` ·
 RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; re-ingest replaces the URL) ·
-`POST /search {query,k?}` · `GET /rag/stats`.
+`POST /search {query,k?}` · `GET /rag/stats` · `GET /rag/sources` · `POST /rag/sources {url}` ·
+`POST /rag/ingest-due {limit?}` (crawl enabled sources, one failure never aborts the batch) ·
+`POST /rag/ask {question,k?,model?}` (retrieve top-k, answer with the local LLM, cite `[n]`).
+
+Scheduled crawl: n8n workflow `rag-daily` (id `VXsUQNzrQdCqbXqC`, active) runs daily 04:00:
+`POST http://content-factory:8000/rag/ingest-due` with `x-api-key: $CF_API_TOKEN`, summarises the run in a
+Code node and Telegrams only when a source failed. Manual run: `docker exec n8n n8n execute --id=VXsUQNzrQdCqbXqC`
+(it starts from the workflow's Execute Workflow Trigger node). Rebuild/import like `verify-live`, and keep the
+workflow `id` in the JSON or the import creates a duplicate.
 
 `/ingest` refuses internal targets: literal host rules (`*.internal`, bare names, private/loopback IPs)
 plus a resolved-address check, so `vaultwarden.` (trailing dot) and `127.0.0.1.nip.io` are both refused.

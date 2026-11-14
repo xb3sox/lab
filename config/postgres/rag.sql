@@ -16,3 +16,16 @@ CREATE INDEX IF NOT EXISTS rag_chunks_emb_idx ON rag_chunks USING hnsw (embeddin
 -- The application role needs its own grants: objects created by postgres are not writable by factory.
 GRANT SELECT, INSERT, DELETE ON rag_chunks TO factory;  -- no UPDATE: re-ingest is delete+insert
 GRANT USAGE, SELECT ON SEQUENCE rag_chunks_id_seq TO factory;
+
+-- Sources the daily crawl ingests (driven by the n8n workflow `rag-daily`).
+CREATE TABLE IF NOT EXISTS rag_sources (
+  id            SERIAL PRIMARY KEY,
+  url           TEXT UNIQUE NOT NULL,
+  enabled       BOOLEAN NOT NULL DEFAULT true,
+  last_ingested TIMESTAMPTZ,
+  last_status   TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON rag_sources TO factory;
+GRANT USAGE, SELECT ON SEQUENCE rag_sources_id_seq TO factory;
