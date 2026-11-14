@@ -59,6 +59,18 @@ services:
     networks: [edge]
     depends_on: [ollama]
 
+  # Playwright-driven headless Chromium, driven by n8n for post-publish verification.
+  # No UI, no Caddy block: reachable only from core_edge at http://browserless:3000.
+  browserless:
+    <<: *hard
+    image: ghcr.io/browserless/chromium:v2.63.1
+    container_name: browserless
+    environment:
+      TIMEOUT: "60000"
+      CONCURRENT_TIMEOUT: "60000"
+    shm_size: "1g"
+    networks: [edge]
+
   n8n:
     <<: *hard
     image: n8nio/n8n:1.120.4
