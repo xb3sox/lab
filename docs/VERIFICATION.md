@@ -1,16 +1,30 @@
 # Verification ledger — how to prove each phase still works
 
 Run these after any change. Every line was executed on 2026-11-14 unless marked USER (needs you).
+Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 `docker compose --project-directory C:\lab\compose\<stack> config --quiet` must exit 0 before any restart.
 
 ## Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
-| 13/14 containers up | `docker ps -q \| Measure-Object` | `14` |
+| 14 containers up | `docker ps -q \| Measure-Object` | `14` |
 | No unhealthy | `docker ps --filter health=unhealthy -q` | empty |
 | Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
 | Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
 | Services | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `postiz` 307, `llm`/`comfy` 401 (basic auth) | as listed |
+
+## Content factory, generation and storage
+| Phase | Command | Expected |
+|---|---|---|
+| Brand + draft | `POST /brands {"name":"x"}` then `POST /generate {"brand":"x","brief":"…","model":"local-fast"}` | `draft_id`, body text (measured 1 s) |
+| Image (SDXL) | `POST /generate-image {"brand":"x","prompt":"…","engine":"sdxl"}` | `asset_id`, PNG. Cold first inference ~133 s (loads the 6.5 GB checkpoint); warm ~42 s (measured twice, 2026-11-14) |
+| Review flow | `POST /drafts/{id}/review {"status":"approved"}` | `{"status":"approved"}`; `{"status":"banana"}` → `400 status must be approved, rejected or pending` |
+| Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
+| Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
+| Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps` |
+| ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
+| Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
+| Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
 
 ## Monitoring and alerts
 | Phase | Command | Expected |
