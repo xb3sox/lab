@@ -107,12 +107,21 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
-2. **Multi-device access**: services resolve only on this PC (hosts file). Needs Tailscale admin
-   console for split DNS (`lab.internal` -> 100.83.176.115) or `tailscale serve`. BLOCKED: tailnet
-   currently offline ("Unable to connect to the Tailscale coordination server") - user must log in
-   to Tailscale on beso-cloud. MagicDNS suffix: `tail3858aa.ts.net`.
-   Cheap LAN-only alternative: local DNS container on `edge` serving `*.lab.internal` -> host LAN
-   IP, then Caddy needs a LAN publish (127.0.0.1 + tailscale IP today). Clients/DHCP must use it.
+2. **Multi-device access**: DNS half is BUILT, two admin actions remain.
+   - `*.lab.internal` authoritative DNS runs on the host: `scripts/lab-dns.js` (no deps, UDP 53 on
+     100.83.176.115, A records for the zone, REFUSED for everything else), under scheduled task
+     `lab-dns` (1-min repetition, IgnoreNew, log `scripts/lab-dns.log`).
+     Verified: `Resolve-DnsName kuma.lab.internal -Server 100.83.176.115` -> 100.83.176.115.
+     Why not in Docker: Docker Desktop on this host cannot publish UDP on the Tailscale IP
+     (verified: mapped port never answers, even on 5353), and Docker's ICS DNS holds 0.0.0.0:53.
+   - USER (elevated): run `scripts/tailnet-firewall.ps1` so peers may reach 443/53 on the tailnet
+     interface (Tailscale interface is Private profile; existing Node/Docker allows are Public).
+   - USER (Tailscale admin console): DNS -> Split DNS -> add `lab.internal` -> nameserver
+     `100.83.176.115`. MagicDNS suffix `tail3858aa.ts.net`.
+   - Devices: install `D:\lab-data\exports\root.crt` (Caddy internal CA) or accept the warning.
+   - Tailnet health still reports "Unable to connect to the coordination server", but MagicDNS
+     resolves, `tailscale debug netmap` fetches, and TCP to `beso-cloud.tail3858aa.ts.net:443`
+     works — treat the warning as daemon-level, revisit if a peer stops connecting.
 3. **Playwright container** on `core_edge`, driven from n8n, for post-publish verification
    (screenshot + DOM assert that a post is live). Needs no platform keys.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
