@@ -101,7 +101,7 @@ services:
     container_name: vaultwarden
     environment:
       DOMAIN: https://vault.lab.internal
-      SIGNUPS_ALLOWED: "true"
+      SIGNUPS_ALLOWED: "false"
       ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN}
       ROCKET_PORT: "80"
       IP_HEADER: X-Forwarded-For
@@ -128,4 +128,5 @@ volumes:
   redisdata:
   kumadata:
   vaultdata:
+
 
