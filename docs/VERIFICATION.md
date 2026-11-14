@@ -21,7 +21,9 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Review flow | `POST /drafts/{id}/review {"status":"approved"}` | `{"status":"approved"}`; `{"status":"banana"}` → `400 status must be approved, rejected or pending` |
 | Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
-| Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps` |
+| Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps`, key `app-key`. Anonymous `GET http://garage:3900/` → `403 AccessDenied` (listener alive). **No app writes to S3 yet**; write path still unexercised |
+| Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | one leaf per vhost (8/8: lab, kuma, vault, llm, n8n, comfy, factory, postiz), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically |
+| Postiz ↔ Temporal | `docker exec postiz printenv TEMPORAL_ADDRESS` + TCP `temporal:7233` from the postiz container | `temporal:7233`, `tcp ok`; `temporal operator namespace list` → namespace `default` `Registered` |
 | ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
 | Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
 | Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
