@@ -111,27 +111,25 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
-2. **Multi-device access**: DNS half is BUILT, two admin actions remain.
+2. ~~**Multi-device access**~~ DONE (tailnet split DNS live, verified 2026-11-14).
    - `*.lab.internal` authoritative DNS runs on the host: `scripts/lab-dns.js` (no deps, UDP 53 on
-     100.83.176.115, A records for the zone, REFUSED for everything else), under scheduled task
-     `lab-dns` (1-min repetition, IgnoreNew, log `scripts/lab-dns.log`).
-     Verified: `Resolve-DnsName kuma.lab.internal -Server 100.83.176.115` -> 100.83.176.115.
-     Why not in Docker: Docker Desktop on this host cannot publish UDP on the Tailscale IP
-     (verified: mapped port never answers, even on 5353), and Docker's ICS DNS holds 0.0.0.0:53.
-   - USER (elevated): run `scripts/tailnet-firewall.ps1`. It allows exactly UDP/53 and TCP/443 from
-     `100.64.0.0/10` on the Tailscale interface. Never use -Protocol Any: that also opens SMB 445/139
-     and they are currently blocked.
-   - USER (Tailscale admin console): DNS -> Split DNS -> add `lab.internal` -> nameserver
-     `100.83.176.115`. MagicDNS suffix `tail3858aa.ts.net`.
+     100.83.176.115, A records for the zone, REFUSED for everything else, hardened against malformed
+     packets), under scheduled task `lab-dns` (1-min repetition, IgnoreNew, log `scripts/lab-dns.log`).
+     Why not Docker: Docker Desktop on this host cannot publish UDP on the Tailscale IP, and Docker's
+     ICS DNS holds 0.0.0.0:53.
+   - Firewall: task-created rules `lab-tailnet-dns` (UDP/53) and `lab-tailnet-https` (TCP/443), Private
+     profile, remote `100.64.0.0/10`, via `scripts/tailnet-firewall.ps1`. Never use -Protocol Any
+     (would open SMB 445/139).
+   - Tailscale console: nameserver `100.83.176.115` restricted to `lab.internal` + search domain
+     `lab.internal`. Verified end to end: `tailscale dns status` shows the route and
+     `Resolve-DnsName anything.lab.internal` returns 100.83.176.115.
+   - **Cloudflare WARP must stay off on this host**: with WARP connected, tailscaled's control dial to
+     controlplane over IPv6 fails WSAEACCES and the daemon never syncs ("You are logged out",
+     BackendState NoState). `warp-cli disconnect` + service restart fixed it instantly.
    - Devices: do NOT install `D:\lab-data\exports\root.crt` on phones. The internal CA has no Name
      Constraints, so enrolling it grants machine-wide HTTPS interception power, and the CA private
-     key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`
-     for a real cert on `beso-cloud.tail3858aa.ts.net` if warnings must go away.
-   - USER (elevated, security): `scripts/rdp-lockdown.ps1` (default disables RDP). RDP is already
-     enabled for the Private profile, and the Tailscale interface is Private, so it is tailnet-reachable.
-   - Tailnet health still reports "Unable to connect to the coordination server", but MagicDNS
-     resolves, `tailscale debug netmap` fetches, and TCP to `beso-cloud.tail3858aa.ts.net:443`
-     works — treat the warning as daemon-level, revisit if a peer stops connecting.
+     key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`.
+   - Still open: `scripts/rdp-lockdown.ps1` (elevated) — RDP is reachable from the Private profile.
 3. **Playwright container** on `core_edge`, driven from n8n, for post-publish verification
    (screenshot + DOM assert that a post is live). Needs no platform keys.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
