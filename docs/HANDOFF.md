@@ -31,7 +31,9 @@ Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth),
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
 - Uptime Kuma admin created; 6 monitors use INTERNAL container names (`http://n8n:5678` etc.)
   because the container cannot resolve `*.lab.internal` from the Windows hosts file.
-- Monitors are silent: no notification channel configured yet.
+- Alerts live: Kuma channel `telegram` (bot @besohermesbot), isDefault, linked to all monitors.
+  Token file: `D:\lab-data\exports\telegram-bot.txt`. Re-create channel: `scripts/kuma-alert.cjs`
+  (node, env KUMA_URL/KUMA_USER/KUMA_PASS/TG_TOKEN, NODE_EXTRA_CA_CERTS=exports\root.crt).
 
 ## Data
 - Postgres 17, one container, one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
@@ -98,9 +100,13 @@ backups + verified restore, content factory API + approval workflow + review UI,
 Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monitors, landing page.
 
 ## Next, in order
-1. **Alerts**: add a Kuma notification channel (Telegram bot token or SMTP) so monitors act.
-2. **Multi-device access**: services resolve only on this PC (hosts file). Fix with a local DNS +
-   Tailscale split DNS, or `tailscale serve`. Needs the user's Tailscale admin console.
+1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
+2. **Multi-device access**: services resolve only on this PC (hosts file). Needs Tailscale admin
+   console for split DNS (`lab.internal` -> 100.83.176.115) or `tailscale serve`. BLOCKED: tailnet
+   currently offline ("Unable to connect to the Tailscale coordination server") - user must log in
+   to Tailscale on beso-cloud. MagicDNS suffix: `tail3858aa.ts.net`.
+   Cheap LAN-only alternative: local DNS container on `edge` serving `*.lab.internal` -> host LAN
+   IP, then Caddy needs a LAN publish (127.0.0.1 + tailscale IP today). Clients/DHCP must use it.
 3. **Playwright container** on `core_edge`, driven from n8n, for post-publish verification
    (screenshot + DOM assert that a post is live). Needs no platform keys.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
