@@ -89,6 +89,8 @@ services:
       N8N_WEBHOOK_URL: https://n8n.lab.internal/
       N8N_PROXY_HOPS: "1"
       N8N_DIAGNOSTICS_ENABLED: "false"
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
       GENERIC_TIMEZONE: Asia/Riyadh
       TZ: Asia/Riyadh
     volumes:

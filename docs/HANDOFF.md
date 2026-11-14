@@ -138,9 +138,15 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      real HTTP status first (a 404 page must not pass), then the rendered DOM, then optionally writes
      the PNG; a requested screenshot that cannot be produced fails the run. Runs inside the `n8n`
      container because browserless publishes no ports; temp files are unique and self-cleaning.
-   - From n8n: HTTP Request node `POST http://browserless:3000/content` with body
-     `{"url":"<public post url>","gotoOptions":{"waitUntil":"networkidle2"}}` then assert on the body,
-     or `POST /screenshot` for the image.
+   - From n8n (DONE): workflow `verify-live` (id `vIsSWirr6zZe0s8d`, active) exposes
+     `POST https://n8n.lab.internal/webhook/verify` with body `{"url":"<public post url>","expect":"<text>"}`.
+     Returns 200 `{ok:true,url,title,bytes,expect}` when the post is live, 500 with a reason
+     (`http=404` / `expect not found`) otherwise, and sends a Telegram alert on failure.
+     No shell/Execute Command node: HTTP Request + Code nodes only, so webhook input cannot inject
+     commands. To rebuild it: `docker cp apps/verify/workflow-verify-live.json n8n:/tmp/wf.json`,
+     `docker exec n8n n8n import:workflow --input=/tmp/wf.json`,
+     `docker exec n8n n8n update:workflow --id=vIsSWirr6zZe0s8d --active=true`, then restart n8n.
+     Telegram comes from `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in `compose/work/.env` (read via `$env`).
    - Public URLs only: internal `*.lab.internal` uses Caddy's internal CA that Chromium does not trust.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.
 5. **Research pipeline**: Crawlee scrape -> text -> `embed` (LiteLLM) -> pgvector -> n8n summarise.

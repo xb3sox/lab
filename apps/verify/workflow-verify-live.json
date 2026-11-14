@@ -1,0 +1,171 @@
+{
+  "id": "vIsSWirr6zZe0s8d",
+  "name": "verify-live",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "verify", "responseMode": "responseNode", "options": {} },
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-260, 300],
+      "webhookId": "verify-live-hook"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.url }}",
+        "options": {
+          "timeout": 60000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      },
+      "id": "b0000000-0000-4000-8000-000000000002",
+      "name": "Check Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-20, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0000000-0000-4000-8000-000000000003",
+      "name": "If Http 200",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://browserless:3000/content",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $('Webhook').first().json.body.url, gotoOptions: { waitUntil: 'networkidle2' } }) }}",
+        "options": { "timeout": 90000, "response": { "response": { "responseFormat": "text" } } }
+      },
+      "id": "b0000000-0000-4000-8000-000000000004",
+      "name": "Render",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hook = $('Webhook').first().json.body || {};\nconst url = hook.url;\nconst expect = String(hook.expect || '');\nconst raw = $input.first().json;\nconst html = typeof raw === 'string' ? raw : (raw.data || '');\nconst title = (String(html).match(/<title[^>]*>([^<]*)</i) || [ , '' ])[1].trim();\nconst ok = String(html).length > 50 && expect.length > 0 && String(html).includes(expect);\nreturn [{ json: { ok, url, title, bytes: String(html).length, expect } }];"
+      },
+      "id": "b0000000-0000-4000-8000-000000000005",
+      "name": "Assert Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0000000-0000-4000-8000-000000000006",
+      "name": "If Verified",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "b0000000-0000-4000-8000-000000000007",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, url: $('Webhook').first().json.body.url, reason: 'http=' + $json.statusCode }) }}",
+        "options": { "responseCode": 500 }
+      },
+      "id": "b0000000-0000-4000-8000-000000000008",
+      "name": "Respond Bad Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: 'lab verify FAILED\\n' + JSON.stringify($json) }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "b0000000-0000-4000-8000-000000000009",
+      "name": "Telegram Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, url: $('Webhook').first().json.body.url, expect: $json.expect, title: $json.title, bytes: $json.bytes, reason: 'expect not found' }) }}",
+        "options": { "responseCode": 500 }
+      },
+      "id": "b0000000-0000-4000-8000-000000000010",
+      "name": "Respond Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1440, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Check Status", "type": "main", "index": 0 }]] },
+    "Check Status": { "main": [[{ "node": "If Http 200", "type": "main", "index": 0 }]] },
+    "If Http 200": {
+      "main": [
+        [{ "node": "Render", "type": "main", "index": 0 }],
+        [{ "node": "Respond Bad Status", "type": "main", "index": 0 }]
+      ]
+    },
+    "Render": { "main": [[{ "node": "Assert Page", "type": "main", "index": 0 }]] },
+    "Assert Page": { "main": [[{ "node": "If Verified", "type": "main", "index": 0 }]] },
+    "If Verified": {
+      "main": [
+        [{ "node": "Respond OK", "type": "main", "index": 0 }],
+        [{ "node": "Telegram Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Telegram Alert": { "main": [[{ "node": "Respond Not Found", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
