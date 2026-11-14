@@ -71,7 +71,12 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 ## API surface (content-factory)
 `POST /brands` · `POST /generate` · `POST /generate-image` (engine: sdxl|zimage) ·
 `GET /drafts?status=` · `GET /assets?status=` · `POST /drafts/{id}/review` ·
-`POST /assets/{id}/review` · `GET /review` (HTML approval UI) · `GET /media/{file}` · `GET /health`
+`POST /assets/{id}/review` · `GET /review` (HTML approval UI) · `GET /media/{file}` · `GET /health` ·
+RAG: `POST /ingest {url,limit?}` (render via browserless, chunk, embed, store; re-ingest replaces the URL) ·
+`POST /search {query,k?}` · `GET /rag/stats`.
+
+`/ingest` refuses internal targets (`*.internal`, bare service names, private/loopback IP literals) because
+the renderer can reach every container on `core_edge`; it also rejects pages over 500 chunks.
 
 All except `/health` require `x-api-key`, `?token=` or the `cf_token` cookie (`API_TOKEN` in .env).
 Status values are constrained to pending|approved|rejected by DB CHECK constraints.

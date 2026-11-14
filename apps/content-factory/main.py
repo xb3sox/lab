@@ -1,4 +1,5 @@
-import os, time, json, uuid, pathlib
+import os, time, json, uuid, pathlib, re
+from html.parser import HTMLParser
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
@@ -14,7 +15,9 @@ Z_UNET = os.environ.get("Z_UNET", "z-image-turbo-Q4_K_M.gguf")
 Z_CLIP = os.environ.get("Z_CLIP", "qwen_3_4b.safetensors")
 Z_VAE = os.environ.get("Z_VAE", "ae.safetensors")
 MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
-app = FastAPI(title="content-factory", version="0.3.0")
+BROWSERLESS = os.environ.get("BROWSERLESS_URL", "http://browserless:3000")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "embed")
+app = FastAPI(title="content-factory", version="0.4.0")
 TOKEN = os.environ.get("API_TOKEN", "")
 
 
@@ -346,4 +349,150 @@ form{{display:inline}}button{{font:13px system-ui;padding:7px 14px;border-radius
     if token:
         resp.set_cookie("cf_token", token, httponly=True, samesite="lax", max_age=86400 * 30)
     return resp
+
+
+# ---- RAG: render -> text -> chunks -> embed -> pgvector --------------------------------
+
+class _Text(HTMLParser):
+    """Minimal HTML-to-text (stdlib only): drops script/style/head, keeps block boundaries."""
+    SKIP = {"script", "style", "noscript", "svg", "template", "head"}
+    BREAK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "tr", "section", "article"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._skip = 0
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag in self.BREAK:
+            self.parts.append("\n\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(html: str) -> str:
+    p = _Text()
+    p.feed(html)
+    text = "".join(p.parts)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def chunk_text(text: str, limit: int = 1200) -> list[str]:
+    chunks, cur = [], ""
+    for para in (re.sub(r"\s+", " ", b).strip() for b in text.split("\n\n")):
+        if not para:
+            continue
+        if len(cur) + len(para) + 1 <= limit:
+            cur = (cur + " " + para).strip()
+            continue
+        if cur:
+            chunks.append(cur)
+        while len(para) > limit:          # one huge block: hard split
+            chunks.append(para[:limit])
+            para = para[limit:]
+        cur = para
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    out = []
+    for i in range(0, len(texts), 16):
+        r = httpx.post(f"{LLM.rstrip('/')}/v1/embeddings",
+                       headers={"authorization": f"Bearer {KEY}"},
+                       json={"model": EMBED_MODEL, "input": texts[i:i + 16]}, timeout=180)
+        if r.status_code != 200:
+            raise HTTPException(502, f"embed failed: {r.status_code} {r.text[:200]}")
+        out += [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
+    return out
+
+
+def vec(v: list[float]) -> str:
+    return "[" + ",".join(f"{x:.7f}" for x in v) + "]"
+
+
+class IngestIn(BaseModel):
+    url: str
+    limit: int = 1200
+
+
+class SearchIn(BaseModel):
+    query: str
+    k: int = 5
+
+
+def assert_public_url(url: str) -> None:
+    """Refuse container-internal targets: the renderer can reach every service on core_edge."""
+    from urllib.parse import urlparse
+    import ipaddress
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    if not host:
+        raise HTTPException(400, "url has no host")
+    if host in ("localhost",) or host.endswith(".internal") or "." not in host:
+        raise HTTPException(400, "internal host refused")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            raise HTTPException(400, "private address refused")
+    except ValueError:
+        pass  # not an IP literal
+
+
+@app.post("/ingest")
+def ingest(body: IngestIn):
+    if not re.match(r"^https?://", body.url):
+        raise HTTPException(400, "url must be http(s)")
+    assert_public_url(body.url)
+    r = httpx.post(f"{BROWSERLESS}/content",
+                   json={"url": body.url, "gotoOptions": {"waitUntil": "networkidle2"}}, timeout=120)
+    if r.status_code != 200:
+        raise HTTPException(502, f"render failed: {r.status_code}")
+    text = html_to_text(r.text)
+    chunks = chunk_text(text, max(200, min(body.limit, 4000)))
+    if not chunks:
+        raise HTTPException(422, "no text extracted")
+    if len(chunks) > 500:
+        raise HTTPException(413, f"page too large: {len(chunks)} chunks (max 500)")
+    vectors = embed(chunks)
+    with db() as c, c.cursor() as cur:
+        cur.execute("delete from rag_chunks where source_url = %s", (body.url,))  # re-ingest is idempotent
+        for ch, v in zip(chunks, vectors):
+            cur.execute("insert into rag_chunks (source_url, content, embedding) values (%s,%s,%s::vector)",
+                        (body.url, ch, vec(v)))
+        c.commit()
+    return {"source_url": body.url, "chars": len(text), "chunks": len(chunks)}
+
+
+@app.post("/search")
+def search(body: SearchIn):
+    if not body.query.strip():
+        raise HTTPException(400, "query required")
+    qv = vec(embed([body.query])[0])
+    with db() as c, c.cursor() as cur:
+        cur.execute("""select id, source_url, content, 1 - (embedding <=> %s::vector) as sim
+                       from rag_chunks order by embedding <=> %s::vector limit %s""",
+                    (qv, qv, max(1, min(body.k, 20))))
+        hits = [{"id": i, "source_url": s, "content": t, "sim": round(float(sim), 4)}
+                for i, s, t, sim in cur.fetchall()]
+    return {"query": body.query, "hits": hits}
+
+
+@app.get("/rag/stats")
+def rag_stats():
+    with db() as c, c.cursor() as cur:
+        cur.execute("select count(*), count(distinct source_url) from rag_chunks")
+        chunks, sources = cur.fetchone()
+    return {"chunks": chunks, "sources": sources}
 

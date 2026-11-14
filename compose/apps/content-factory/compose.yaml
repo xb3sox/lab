@@ -25,6 +25,8 @@ services:
       TZ: Asia/Riyadh
       API_TOKEN: ${API_TOKEN}
       COMFY_URL: http://comfyui:18188
+      BROWSERLESS_URL: http://browserless:3000
+      EMBED_MODEL: embed
       MEDIA_DIR: /media
     networks: [edge, data]
     volumes:
