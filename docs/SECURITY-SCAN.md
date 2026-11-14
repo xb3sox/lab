@@ -14,7 +14,7 @@ archive because registry pulls for ghcr hang here. Raw JSON per image:
 | `louislam/uptime-kuma:1.23.16` | 17 | 14 | 201 | **fixed in round 12**: now `1.23.17-alpine` → 9 crit / 122 high. Kuma 2.5.11 measured too (15 crit / 652 high) and rejected: no real CVE win for a schema migration |
 | `caddy:2.10-alpine` | 6 | 6 | 100 | **fixed in round 11**: now `2.11.9-alpine` → 0 crit / 2 high |
 | `vaultwarden/server:1.37.5` | 4 | **0** | 168 | no fixed version published yet |
-| `content-factory:0.1.0` (our build) | 0 | 0 | 55 | python base image |
+| `content-factory:0.1.0` (our build) | 0 | 0 | 55 → **47** | rebuilt round 13: pinned base digest + `apt-get upgrade` in the image + deps bumped (fastapi 0.163, uvicorn 0.54, psycopg 3.3.9, python-multipart 0.0.33). All remaining 47 HIGH have **no fix available** from Debian yet |
 | `ghcr.io/browserless/chromium:v2.63.1` | 0 | 0 | 0 | clean |
 | `ollama/ollama:0.40.16` | 0 | 0 | 3 | clean |
 | `dxflrs/garage:v2.5.0`, `redis:7.4-alpine`, `temporalio/temporal` | 0 | 0 | 0 | clean |
@@ -43,3 +43,4 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 Remaining: vaultwarden (4 crit, no upstream fix yet), content-factory base image (55 high, no crit), comfyui/pgvector/postiz unscanned (see above).
 | 2026-11-14 | uptime-kuma | 1.23.16 → 1.23.17-alpine@sha256:9842072171… | 17 crit/201 high → 9 crit/122 high; DB auto-migrated (Database Patch 2.0 Process); admin login 302; all 8 monitors present and beats UP; Telegram channel intact |
 | 2026-11-14 | litellm | 1.74.9-stable → 1.109.1@sha256:11175975… | 20 crit/177 high → 0 crit/3 high; /health/liveliness 200 internally, mbed returns 1024 dims, /rag/ask answered with a citation, Kuma reports litellm live beat: 1 200 - OK |
+| 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, pt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full ag-regression.py 6/6 PASS |
