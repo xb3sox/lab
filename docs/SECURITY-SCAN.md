@@ -3,9 +3,42 @@
 Method: `scripts/scan-images.ps1` (pinned `aquasec/trivy:0.58.1`, cached vuln DB in the `trivy-cache` volume).
 Docker Hub / mcr images scan remotely; `ghcr.io/*` and locally built tags are scanned from a `docker save`
 archive because registry pulls for ghcr hang here. Raw JSON per image:
-`D:\lab-data\reports\trivy\<stamp>\`; rolled-up table `D:\lab-data\reports\trivy\summary-20261114.json`.
+`D:\lab-data\reports\trivy\<stamp>\`; rolled-up current state: `D:\lab-data\reports\trivy\summary-current.json`.
+Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min aborts a 4.9 GB archive with
+`context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
+check the JSON is non-empty before trusting a "0 findings").
 
-## Results (HIGH/CRITICAL only)
+## Current state (latest scan per image, 2026-11-14)
+
+| Image | CRITICAL | fixable | HIGH | fixable |
+|---|---:|---:|---:|---:|
+| `n8nio/n8n:1.123.96` | 10 | 10 | 66 | 66 |
+| `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 119 |
+| `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 25 |
+| `content-factory:0.1.0` | 0 | 0 | 47 | 0 |
+| `ghcr.io/berriai/litellm:v1.109.1` | 0 | 0 | 3 | 3 |
+| `ollama/ollama:0.40.16` | 0 | 0 | 3 | 3 |
+| `caddy:2.11.9-alpine` | 0 | 0 | 2 | 1 |
+| `vaultwarden/server:1.37.5-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | 0 |
+| `ghcr.io/gitroomhq/postiz-app` | unscanned | — | — | 4.9 GB archive: Trivy's layer post-analysis hits `context deadline exceeded` even with `--timeout 30m`, and `docker scout` hangs on the registry here. Scan from CI/a registry runner. Its app surface is Postiz's own image with no local findings possible to verify |
+| `ghcr.io/ai-dock/comfyui` (8.9 GB) | unscanned | — | — | — |
+
+**Totals: 23 CRITICAL (20 fixable somewhere), 383 HIGH (217 fixable) — down from 93 CRITICAL at the start
+of round 11.**
+
+## Decisions needed (the remaining fixable criticals need major upgrades, not patches)
+
+| Image | Why it stays for now |
+|---|---|
+| `n8n` 10 fixable | fixed only in the 2.x/3.x line; current 1.123.96 is the newest 1.x. Migration touches every workflow and the DB schema — needs a planned window with a restore drill. |
+| `uptime-kuma` 9 fixable | the 1.23 line is effectively EOL; 2.5.11 measured 15 crit / 652 high, so it is *not* a smaller-bug target, and it migrates the monitor DB. |
+| `pgvector` 1 fixable | a Go `stdlib` bug inside the published image (`1.24.6` → fixed `1.24.13+`); only an upstream rebuild helps. The other 3 criticals have no Debian 12 fix. |
+| `comfyui` unscanned | 8.9 GB ai-dock image; a tar scan exceeds practical time. Scan from a registry/CI runner, or bump the base image when ComfyUI is next touched. |
+
+Do not bump these casually: each one is a migration, and the platform currently runs clean of *app-level*
+findings (content-factory, litellm, caddy, vaultwarden, browserless, garage, redis, temporal).
+
+## History — original scan before any patch
 
 | Image | CRITICAL | of which fixable | HIGH | Note |
 |---|---:|---:|---:|---|
@@ -20,7 +53,7 @@ archive because registry pulls for ghcr hang here. Raw JSON per image:
 | `dxflrs/garage:v2.5.0`, `redis:7.4-alpine`, `temporalio/temporal` | 0 | 0 | 0 | clean |
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | not scanned | — | — | 8.9 GB image; `docker save` scan took >20 min, abandoned. Revisit with a registry-based scan or a CI runner |
 | `pgvector/pgvector` (tar scan) | 4 | 0 | 140 (25 fixable) | 3 OS criticals have no Debian 12 fix (libsqlite3, libxml2, zlib); 1 is Go `stdlib` 1.24.6 → fixed in 1.24.13+ (inside the image, not user-replaceable) |
-| `ghcr.io/gitroomhq/postiz-app` (tar scan) | 0 | 0 | 0 | clean |
+| `ghcr.io/gitroomhq/postiz-app` (tar scan) | unscanned | — | — | layer post-analysis aborts on the 4.9 GB archive (see current state) |
 
 ## Triage plan (one image per change, verify after each)
 

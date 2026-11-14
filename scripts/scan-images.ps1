@@ -29,7 +29,7 @@ foreach ($img in $Images) {
   $needsTar = $img -like 'ghcr.io/*' -or $img -notmatch '[/:]' -or $img -notmatch '\.[a-z]+/'
   if (-not $needsTar) {
     docker run --rm -v trivy-cache:/root/.cache/trivy $TrivyImage image `
-      --severity HIGH,CRITICAL --quiet --no-progress --format json $img 2>$null | Out-File $file -Encoding utf8
+      --timeout 30m --severity HIGH,CRITICAL --quiet --no-progress --format json $img 2>$null | Out-File $file -Encoding utf8
   }
   if ($needsTar -or -not (Test-Path $file) -or (Get-Item $file).Length -lt 10) {
     $tar = Join-Path $tarDir (($img -replace '[^A-Za-z0-9._-]', '_') + '.tar')
@@ -37,7 +37,7 @@ foreach ($img in $Images) {
     docker save $img -o $tar 2>$null
     if ($LASTEXITCODE -eq 0) {
       docker run --rm -v trivy-cache:/root/.cache/trivy -v "${tarDir}:/tars" $TrivyImage image `
-        --severity HIGH,CRITICAL --quiet --no-progress --format json --input "/tars/$(Split-Path $tar -Leaf)" 2>$null |
+        --timeout 30m --severity HIGH,CRITICAL --quiet --no-progress --format json --input "/tars/$(Split-Path $tar -Leaf)" 2>$null |
         Out-File $file -Encoding utf8
     }
     Remove-Item $tar -Force -ErrorAction SilentlyContinue
