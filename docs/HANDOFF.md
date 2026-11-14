@@ -50,7 +50,8 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
   GOTCHA: that image is Debian (uid 999), the old `postgres:17-alpine` was uid 70. If the volume is ever
   restored/recreated from an alpine-era backup, run
   `docker run --rm -v core_pgdata:/d alpine:3.21 chown -R 999:999 /d` before starting it, or postgres
-  fails with permission errors.
+  fails with permission errors. After the musl->glibc swap, run a one-time `REINDEX DATABASE` on
+  `factory`, `n8n`, `postiz` (`datcollversion` is NULL, so postgres cannot detect the collation change).
 - Vector store: pgvector 0.8.7 in the `factory` DB. Schema is reproducible from `config/postgres/rag.sql`
   (`rag_chunks` with `embedding vector(1024)`, HNSW cosine index, grants for role `factory`).
   Verified end to end: LiteLLM model `embed` (qwen3-embedding:0.6b) -> insert -> nearest-neighbour query
@@ -59,11 +60,13 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - Models on `D:\lab-data\models\comfyui` (SDXL Lightning checkpoint, Z-Image GGUF + encoder + VAE).
 - Ollama models on `D:\lab-data\models\ollama` (qwen3.5:4b, qwen3:4b-instruct, qwen2.5:3b/0.5b, qwen3-embedding:0.6b).
 - Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`.
-- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00). Restore drill PASSED on the
-  pre-pgvector image; dumps made from now on contain `CREATE EXTENSION vector` and must be restored into
-  the pgvector image (or after creating the extension as superuser), never into `postgres:17-alpine`.
-  The musl->glibc image swap was followed by a one-time `REINDEX DATABASE` on `factory`, `n8n`, `postiz`
-  (collation-dependent indexes; `datcollversion` is NULL so postgres cannot detect it on its own).
+- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00). `pg_dumpall --clean` +
+  volume tarballs (pgdata excluded on purpose; the dump is the restore path).
+  Restore drill is scripted: `C:\lab\scripts\restore-drill.ps1` loads the newest dump into a throwaway
+  pgvector container, filters the two superuser lines (`DROP ROLE IF EXISTS postgres;` /
+  `CREATE ROLE postgres;`, both impossible in a fresh cluster), restores with `ON_ERROR_STOP`, and
+  compares DB list + `rag_chunks`/`rag_sources`/`workflow_entity` counts with live. PASSED on the
+  pgvector era dump (all 4 DBs, vector 0.8.7, counts equal). Re-run it after any schema change.
 
 ## Secrets (never commit, never print)
 - `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
