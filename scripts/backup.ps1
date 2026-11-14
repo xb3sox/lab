@@ -38,7 +38,16 @@ foreach ($v in $vols) {
     Write-Host "vol -> $out\$name ($([math]::Round((Get-Item "$out\$name").Length/1KB)) KB)"
 }
 
-# 3. prune
+# 3. host directories that are not Docker volumes
+foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz')) {
+    if (Test-Path $dir) {
+        $name = "dir-" + (Split-Path $dir -Leaf) + "-$stamp.tar.gz"
+        & "$env:SystemRoot\System32\tar.exe" -czf "$out\$name" -C (Split-Path $dir -Parent) (Split-Path $dir -Leaf)
+        Assert-Exit "tar $dir"
+        Write-Host "dir -> $out\$name"
+    }
+}
+# 4. prune
 Get-ChildItem $out -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } | Remove-Item -Force
 Write-Host "done: $($vols.Count) volumes + 1 dump, kept $KeepDays days"
 exit 0

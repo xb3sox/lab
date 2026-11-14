@@ -10,7 +10,7 @@ networks:
 
 services:
   temporal:
-    image: temporalio/temporal:latest
+    image: temporalio/temporal@sha256:d04592c0aa475996db03a27247c36497e4952e785278fd91cf30ddb8ddf3f623
     container_name: temporal
     restart: unless-stopped
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
@@ -48,6 +48,7 @@ services:
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
+
 
 
 
