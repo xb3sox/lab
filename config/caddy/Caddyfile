@@ -56,3 +56,8 @@ postiz.lab.internal {
 	import local
 	reverse_proxy postiz:5000
 }
+lab.internal {
+	import local
+	root * /srv
+	file_server
+}

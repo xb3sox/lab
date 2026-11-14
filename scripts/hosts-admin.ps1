@@ -8,6 +8,7 @@ $names = @(
     'comfy.lab.internal'
     'factory.lab.internal'
     'postiz.lab.internal'
+    'lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $current = Get-Content $hosts -Raw
@@ -21,3 +22,4 @@ if (-not $missing) {
     Write-Host ("added: " + ($missing -join ', '))
 }
 Get-Content $hosts | Select-String 'lab.internal'
+

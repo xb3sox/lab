@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lab</title>
+<style>
+  :root { color-scheme: dark }
+  body { font: 15px/1.5 system-ui; background:#0d0d0f; color:#e8e8ea; margin:0; padding:40px 24px 60px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  p.sub { color:#8a8a8f; margin: 0 0 28px; font-size: 13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; max-width:1080px; }
+  a.card { display:block; text-decoration:none; color:inherit; background:#17171a; border:1px solid #26262b;
+           border-radius:12px; padding:16px; transition:border-color .12s, transform .12s; }
+  a.card:hover { border-color:#3a3a42; transform:translateY(-1px); }
+  .name { font-weight:600; margin-bottom:2px; }
+  .what { color:#8a8a8f; font-size:12.5px; }
+  footer { color:#5c5c62; font-size:12px; margin-top:32px; }
+</style>
+<h1>lab</h1>
+<p class="sub">self-hosted · tailscale only</p>
+<div class="grid">
+  <a class="card" href="https://n8n.lab.internal"><div class="name">n8n</div><div class="what">automation</div></a>
+  <a class="card" href="https://llm.lab.internal"><div class="name">LiteLLM</div><div class="what">model gateway</div></a>
+  <a class="card" href="https://comfy.lab.internal"><div class="name">ComfyUI</div><div class="what">image generation</div></a>
+  <a class="card" href="https://factory.lab.internal/review"><div class="name">Factory</div><div class="what">content review queue</div></a>
+  <a class="card" href="https://postiz.lab.internal"><div class="name">Postiz</div><div class="what">scheduling</div></a>
+  <a class="card" href="https://kuma.lab.internal"><div class="name">Uptime</div><div class="what">monitoring</div></a>
+  <a class="card" href="https://vault.lab.internal"><div class="name">Vault</div><div class="what">passwords</div></a>
+</div>
+<footer>13 containers · Postgres · Garage S3 · Ollama</footer>
