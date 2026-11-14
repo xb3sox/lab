@@ -118,7 +118,9 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
 
 ## Invariants — do not break
 1. Only Caddy publishes ports.
-2. No container mounts the Docker socket; `cap_drop: [ALL]` plus only the caps a service proves it needs.
+2. No container mounts the Docker socket; `cap_drop: [ALL]` plus only the caps a service proves it
+   needs. Enforced by `scripts/lint.ps1` (`stack.ps1 up` runs it first). Proven caps: postiz needs
+   CHOWN/DAC_OVERRIDE/FOWNER/SETGID/SETUID (its nginx); postgres/redis need the classic set.
 3. Pin every image (tag or digest). Never `:latest`.
 4. One tool per job: n8n = glue, Temporal = durable jobs (inside Postiz only), Playwright = web,
    Maestro = mobile (host, not Docker), Garage = object storage, pgvector when RAG starts.

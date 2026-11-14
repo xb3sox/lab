@@ -11,6 +11,8 @@ if (-not (Test-Path $dir)) { throw "no stack at $dir" }
 
 switch ($Action) {
   'up'      {
+    & "C:\lab\scripts\lint.ps1" -Quiet
+    if ($LASTEXITCODE -ne 0) { throw 'invariant lint failed - not starting (run C:\lab\scripts\lint.ps1)' }
     docker compose --project-directory $dir config --quiet
     if ($LASTEXITCODE -ne 0) { throw 'compose config invalid - not starting' }
     docker compose --project-directory $dir up -d --remove-orphans

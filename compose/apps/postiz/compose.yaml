@@ -14,9 +14,11 @@ services:
     container_name: temporal
     restart: unless-stopped
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - D:/lab-data/temporal:/data
     networks: [data]
+    cap_drop: [ALL]
     expose: ["7233"]
 
   postiz:
@@ -44,6 +46,9 @@ services:
     volumes:
       - D:/lab-data/media/postiz:/uploads
     networks: [edge, data]
+    cap_drop: [ALL]
+    # nginx inside the image creates its own dirs and drops to its worker user; these are proven needs.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     expose: ["5000"]
     logging:
       driver: json-file

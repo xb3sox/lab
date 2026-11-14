@@ -4,6 +4,11 @@ Run these after any change. Every line was executed on 2026-11-14 unless marked 
 Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 `docker compose --project-directory C:\lab\compose\<stack> config --quiet` must exit 0 before any restart.
 
+## Invariants (run first)
+| Phase | Command | Expected |
+|---|---|---|
+| Compiled invariants | `pwsh -File C:\lab\scripts\lint.ps1` | `lint: clean`; checks only-caddy-publishes, cap_drop ALL + no-new-privileges, pinned images, no docker.sock/privileged, Caddy sites vs hosts list, no tracked secrets. `stack.ps1 up` refuses to start a stack when this fails. |
+
 ## Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
