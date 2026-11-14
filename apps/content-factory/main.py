@@ -503,6 +503,8 @@ def _do_ingest(url: str, limit: int = 1200) -> dict:
     if r.status_code != 200:
         raise HTTPException(502, f"render failed: {r.status_code}")
     text = html_to_text(r.text)
+    if len(text) < 200:
+        raise HTTPException(422, f"rendered page has too little text ({len(text)} chars)")
     chunks = chunk_text(text, max(200, min(limit, 4000)))
     if not chunks:
         raise HTTPException(422, "no text extracted")

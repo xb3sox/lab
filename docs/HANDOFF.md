@@ -173,7 +173,7 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      Constraints, so enrolling it grants machine-wide HTTPS interception power, and the CA private
      key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`.
    - Still open: `scripts/rdp-lockdown.ps1` (elevated) — RDP is reachable from the Private profile.
-3. ~~**Playwright / browser automation**~~ DONE: `browserless` is up on `core_edge`
+3. ~~**Playwright / browser automation**~~ DONE: `browserless` is up on `core_render`
    (`ghcr.io/browserless/chromium:v2.63.1`, shm_size 1g, no ports, cap_drop ALL).
    Verified: `/content` returns the rendered DOM and `/screenshot` returns a PNG.
    - CLI check: `C:\lab\scripts\verify-live.ps1 -Url <public url> -Expect "<text>" [-Screenshot <path>]`
@@ -182,13 +182,16 @@ Postiz + Temporal, admin accounts created, registrations locked, 6 uptime monito
      the PNG; a requested screenshot that cannot be produced fails the run. Runs inside the `n8n`
      container because browserless publishes no ports; temp files are unique and self-cleaning.
    - From n8n (DONE): workflow `verify-live` (id `vIsSWirr6zZe0s8d`, active) exposes
-  `POST https://n8n.lab.internal/webhook/verify` with body `{"url":"<public post url>","expect":"<text>"}`.
+  `POST https://n8n.lab.internal/webhook/verify` with header `x-verify-key: $VERIFY_WEBHOOK_KEY` and body
+  `{"url":"<public post url>","expect":"<text>"}` (missing/wrong header -> 401).
   It calls content-factory `/verify` (n8n is deliberately NOT on `core_render`), returns 200
   `{ok:true,url,title,bytes}` when the post is live, 500 with a reason (`http=404` / `expect not found`)
   otherwise, and Telegrams the failure. No shell node, so webhook input cannot inject commands.
-- WORKFLOW RULE: workflows are code. Edit `apps/verify/workflow-*.json` (keep the `id` field) and run
-  `C:\lab\scripts\n8n-sync.ps1`, which imports by id, re-activates, restarts and fails on drift/duplicates.
-  Never edit workflows in the n8n UI — that is exactly how the live `rag-daily` alert branch ended up inverted.
+- WORKFLOW RULE: workflows are code. Edit `apps/verify/workflow-*.json` (keep the `id` field), COMMIT, then
+  run `C:\lab\scripts\n8n-sync.ps1`. It imports the committed JSON (`git show HEAD:<path>`), re-activates,
+  restarts, and fails unless exactly one active row exists AND the node parameters + connections read back
+  from Postgres match the file (`scripts/n8n-diff.cjs`). Never edit workflows in the n8n UI — that is exactly
+  how the live `rag-daily` alert branch ended up inverted.
      Telegram comes from `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in `compose/work/.env` (read via `$env`).
    - Public URLs only: internal `*.lab.internal` uses Caddy's internal CA that Chromium does not trust.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.

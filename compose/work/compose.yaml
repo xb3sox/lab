@@ -95,6 +95,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
       CF_API_TOKEN: ${CF_API_TOKEN}
+      VERIFY_WEBHOOK_KEY: ${VERIFY_WEBHOOK_KEY}
       GENERIC_TIMEZONE: Asia/Riyadh
       TZ: Asia/Riyadh
     volumes:

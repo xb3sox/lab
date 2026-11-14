@@ -1,19 +1,27 @@
-# Source of truth for n8n workflows is the repo. This imports the committed JSONs into the running
-# instance by id (so an import updates instead of duplicating), re-activates them, restarts n8n and
-# fails if the live row set does not match. Run after ANY change to apps/verify/workflow-*.json.
-# Never edit workflows in the n8n UI: that is how live/committed drift happened on 2026-11-14.
+# Source of truth for n8n workflows is git. Imports the COMMITTED JSON (git show HEAD:<path>) by id,
+# re-activates, restarts n8n, then proves live == committed: one active row per workflow AND the node
+# parameters + connections read back from Postgres must match the committed file (scripts/n8n-diff.cjs).
+# Run after committing any change to apps/verify/workflow-*.json. Never edit workflows in the n8n UI:
+# that is how the live rag-daily alert branch got inverted on 2026-11-14.
 $ErrorActionPreference = 'Stop'
+$repo = 'C:\lab'
 
 $workflows = @(
-  @{ Path = 'C:\lab\apps\verify\workflow-verify-live.json'; Id = 'vIsSWirr6zZe0s8d'; Name = 'verify-live' },
-  @{ Path = 'C:\lab\apps\verify\workflow-rag-daily.json';   Id = 'VXsUQNzrQdCqbXqC'; Name = 'rag-daily'   }
+  @{ Rel = 'apps/verify/workflow-verify-live.json'; Id = 'vIsSWirr6zZe0s8d'; Name = 'verify-live' },
+  @{ Rel = 'apps/verify/workflow-rag-daily.json';   Id = 'VXsUQNzrQdCqbXqC'; Name = 'rag-daily'   }
 )
 
+$tmp = Join-Path $env:TEMP ("n8n-sync-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+
 foreach ($w in $workflows) {
-  if (-not (Test-Path $w.Path)) { throw "missing $($w.Path)" }
-  $json = Get-Content $w.Path -Raw | ConvertFrom-Json
-  if ($json.id -ne $w.Id) { throw "$($w.Path): id must be $($w.Id) or the import creates a duplicate" }
-  docker cp $w.Path 'n8n:/tmp/n8n-sync.json' | Out-Null
+  $committed = & git -C $repo show "HEAD:$($w.Rel)"
+  if ($LASTEXITCODE -ne 0) { throw "git show failed for $($w.Rel) (is it committed?)" }
+  $obj = ($committed -join "`n") | ConvertFrom-Json
+  if ($obj.id -ne $w.Id) { throw "$($w.Rel): id must be $($w.Id) or the import creates a duplicate" }
+  $local = Join-Path $tmp "$($w.Name).json"
+  Set-Content -Path $local -Value $committed -Encoding utf8
+  docker cp $local 'n8n:/tmp/n8n-sync.json' | Out-Null
   docker exec n8n n8n import:workflow --input=/tmp/n8n-sync.json | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "import failed for $($w.Name)" }
   docker exec n8n n8n update:workflow --id=$($w.Id) --active=true | Out-Null
@@ -23,11 +31,21 @@ foreach ($w in $workflows) {
 docker restart n8n | Out-Null
 Start-Sleep -Seconds 20
 
+$failed = $false
 foreach ($w in $workflows) {
   $rows = docker exec postgres psql -U n8n -d n8n -tAc "select id,active from workflow_entity where name='$($w.Name)'" 2>&1
   $lines = @($rows | Where-Object { $_ -match '\|' })
-  if ($lines.Count -ne 1) { throw "$($w.Name): expected 1 live row, found $($lines.Count)" }
-  if ($lines[0] -notmatch "\|t$") { throw "$($w.Name): live row is not active" }
-  Write-Host "verified: $($w.Name) single row, active"
+  if ($lines.Count -ne 1) { Write-Host "FAIL $($w.Name): expected 1 live row, found $($lines.Count)"; $failed = $true; continue }
+  if ($lines[0] -notmatch "\|t$") { Write-Host "FAIL $($w.Name): live row not active"; $failed = $true; continue }
+
+  $committedFile = Join-Path $tmp "$($w.Name).json"
+  $liveRaw = docker exec postgres psql -U n8n -d n8n -tAc "select json_build_object('nodes', nodes, 'connections', connections)::text from workflow_entity where id='$($w.Id)'" 2>&1
+  $liveFile = Join-Path $tmp "$($w.Name).live.json"
+  Set-Content -Path $liveFile -Value ($liveRaw -join "`n") -Encoding utf8
+  $diff = & node 'C:\lab\scripts\n8n-diff.cjs' $committedFile $liveFile 2>&1
+  if ($LASTEXITCODE -ne 0) { Write-Host "FAIL $($w.Name): live workflow differs from committed"; $diff | ForEach-Object { Write-Host "   $_" }; $failed = $true; continue }
+  Write-Host "verified: $($w.Name) single active row, live == committed"
 }
+Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($failed) { throw 'n8n workflows do not match the repo' }
 Write-Host 'n8n workflows match the repo.'

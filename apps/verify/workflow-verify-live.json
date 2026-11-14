@@ -5,12 +5,46 @@
   "nodes": [
     {
       "parameters": { "httpMethod": "POST", "path": "verify", "responseMode": "responseNode", "options": {} },
-      "id": "d0000000-0000-4000-8000-000000000001",
+      "id": "e0000000-0000-4000-8000-000000000001",
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [-260, 300],
+      "position": [-420, 300],
       "webhookId": "verify-live-hook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c0",
+              "leftValue": "={{ $json.headers['x-verify-key'] }}",
+              "rightValue": "={{ $env.VERIFY_WEBHOOK_KEY }}",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e0000000-0000-4000-8000-000000000002",
+      "name": "Auth Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-180, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, reason: 'unauthorized' }) }}",
+        "options": { "responseCode": 401 }
+      },
+      "id": "e0000000-0000-4000-8000-000000000003",
+      "name": "Respond Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [80, 460]
     },
     {
       "parameters": {
@@ -22,17 +56,17 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ url: $json.body.url, expect: $json.body.expect }) }}",
+        "jsonBody": "={{ JSON.stringify({ url: $('Webhook').first().json.body.url, expect: $('Webhook').first().json.body.expect }) }}",
         "options": {
           "timeout": 180000,
           "response": { "response": { "fullResponse": true, "neverError": true } }
         }
       },
-      "id": "d0000000-0000-4000-8000-000000000002",
+      "id": "e0000000-0000-4000-8000-000000000004",
       "name": "Verify",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [0, 300]
+      "position": [80, 300]
     },
     {
       "parameters": {
@@ -50,11 +84,11 @@
         },
         "options": {}
       },
-      "id": "d0000000-0000-4000-8000-000000000003",
+      "id": "e0000000-0000-4000-8000-000000000005",
       "name": "If OK",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [260, 300]
+      "position": [340, 300]
     },
     {
       "parameters": {
@@ -62,11 +96,11 @@
         "responseBody": "={{ JSON.stringify($json.body) }}",
         "options": {}
       },
-      "id": "d0000000-0000-4000-8000-000000000004",
+      "id": "e0000000-0000-4000-8000-000000000006",
       "name": "Respond OK",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [520, 180]
+      "position": [600, 180]
     },
     {
       "parameters": {
@@ -77,11 +111,11 @@
         "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: 'lab verify FAILED\\n' + JSON.stringify($json.body) }) }}",
         "options": { "timeout": 20000 }
       },
-      "id": "d0000000-0000-4000-8000-000000000005",
+      "id": "e0000000-0000-4000-8000-000000000007",
       "name": "Telegram Alert",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [520, 420],
+      "position": [600, 420],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000
@@ -92,15 +126,21 @@
         "responseBody": "={{ JSON.stringify($('Verify').first().json.body) }}",
         "options": { "responseCode": 500 }
       },
-      "id": "d0000000-0000-4000-8000-000000000006",
+      "id": "e0000000-0000-4000-8000-000000000008",
       "name": "Respond FAIL",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [780, 420]
+      "position": [860, 420]
     }
   ],
   "connections": {
-    "Webhook": { "main": [[{ "node": "Verify", "type": "main", "index": 0 }]] },
+    "Webhook": { "main": [[{ "node": "Auth Check", "type": "main", "index": 0 }]] },
+    "Auth Check": {
+      "main": [
+        [{ "node": "Verify", "type": "main", "index": 0 }],
+        [{ "node": "Respond Unauthorized", "type": "main", "index": 0 }]
+      ]
+    },
     "Verify": { "main": [[{ "node": "If OK", "type": "main", "index": 0 }]] },
     "If OK": {
       "main": [
