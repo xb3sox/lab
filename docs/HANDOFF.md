@@ -32,8 +32,14 @@ Endpoints: n8n 200, vault 200, llm 200, kuma 302, comfy 200, factory 401 (auth),
 - Uptime Kuma admin created; 6 monitors use INTERNAL container names (`http://n8n:5678` etc.)
   because the container cannot resolve `*.lab.internal` from the Windows hosts file.
 - Alerts live: Kuma channel `telegram` (bot @besohermesbot), isDefault, linked to all monitors.
-  Token file: `D:\lab-data\exports\telegram-bot.txt`. Re-create channel: `scripts/kuma-alert.cjs`
+  Token file: `D:\lab-data\exports\telegram-bot.txt`. Channel: `scripts/kuma-alert.cjs`
   (node, env KUMA_URL/KUMA_USER/KUMA_PASS/TG_TOKEN, NODE_EXTRA_CA_CERTS=exports\root.crt).
+  The script is idempotent: it updates the existing channel by name. Never add a second one —
+  Kuma does not enforce unique names and duplicates fire every alert twice.
+- Kuma self-watchdog: scheduled task `lab-kuma-watchdog` every 5 min runs
+  `scripts/kuma-watchdog.ps1`; one Telegram message per outage episode + one on recovery.
+  State in `D:\lab-data\exports\kuma-watchdog.state`, chat id cached in `telegram-chat.txt`.
+  Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
 - Postgres 17, one container, one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
