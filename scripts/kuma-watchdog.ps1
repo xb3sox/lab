@@ -1,6 +1,6 @@
 # Watchdog: alert on Telegram when Kuma itself is down (Kuma cannot alert about its own death).
 # One message per outage episode, one "recovered" message. Runs as scheduled task, every 5 min.
-# Token: D:\lab-data\exports\telegram-bot.txt · chat id cached: D:\lab-data\exports\telegram-chat.txt
+# Token: D:\lab-data\exports\telegram-bot.txt - chat id cached: D:\lab-data\exports\telegram-chat.txt
 param(
   [string]$KumaUrl = 'https://kuma.lab.internal',
   [switch]$SimulateFail

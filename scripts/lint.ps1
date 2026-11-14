@@ -7,6 +7,8 @@
 #   5. every *.lab.internal site in the Caddyfile has a hosts entry, and every hosts name has a site
 #   6. no .env / key material is tracked by git
 # Run: C:\lab\scripts\lint.ps1   (add -Quiet for one-line output)
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Quiet',
+    Justification = 'read inside the Fail() helper')]
 param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $repo = 'C:\lab'

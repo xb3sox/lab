@@ -1,3 +1,5 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'Password',
+    Justification = 'generated here and only passed to psql; never prompted, stored or logged')]
 param(
     [Parameter(Mandatory)][string]$Name,
     [string]$Password
