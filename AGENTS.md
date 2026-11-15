@@ -52,9 +52,10 @@ vhosts (`chat` 502 while open-webui's image is pending) · 15 Uptime Kuma monito
 - WARP stays disconnected on this host: connected, tailscaled cannot sync and all tailnet ingress dies.
 - Never re-enable the Cloudflare quick tunnels in the ComfyUI image (`chmod -x /usr/bin/cloudflared`
   in the entrypoint is deliberate).
-- Hosts file: `scripts/hosts-admin.ps1` carries 13 names and needs admin. The live file has 12 (all
-  but the bare `lab.internal`; the script's substring check hides it) plus a stale
-  `ask.lab.internal` line from the removed Vane. Do not add any other name by hand.
+- Hosts file: `scripts/hosts-admin.ps1` carries 13 names and needs admin. It now matches names exactly,
+  removes stale `*.lab.internal` entries (e.g. the removed Vane's `ask`) and adds the bare
+  `lab.internal`; the live file still holds the pre-fix state (12 names + stale `ask`) until the script
+  is re-run elevated. Do not add any other name by hand.
 
 ## Secrets — never print, commit, or move
 

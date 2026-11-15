@@ -89,10 +89,10 @@ Do **not** install that CA on phones (the CA has no Name Constraints; see `AGENT
 accept the browser warning or use `tailscale cert`. On this host, import it into
 `Cert:\CurrentUser\Root` (per-user, as above), not as a machine-wide anchor.
 
-Hostname resolution: `scripts/hosts-admin.ps1` (admin) carries 13 names for this host. The live hosts
-file has 12 of them (bare `lab.internal` is skipped by the script's substring check) plus a stale
-`ask.lab.internal` line from the removed Vane; `curl --resolve` and the tailnet DNS server work
-regardless, and the first `hosts-admin.ps1` run as admin fixes the rest.
+Hostname resolution: `scripts/hosts-admin.ps1` (admin) carries 13 names for this host. The script
+matches names exactly, adds the bare `lab.internal` and removes stale entries (the live file still has
+the pre-fix state — 12 names plus a stale `ask.lab.internal` — until it is re-run elevated).
+`curl --resolve` and the tailnet DNS server work regardless.
 
 ## Tenant apps
 
@@ -122,7 +122,7 @@ Ordered, nothing here is started (see `AGENTS.md` "Blockers" for what needs the 
 4. Research pipeline: Crawlee scrape -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
 5. Offsite backup: restic to a rotated USB drive (user-owned; local-only today = one disk = total loss).
 6. Mobile (only if an API-less flow appears): Maestro on Windows + AVD, never in Docker.
-7. Hosts file: `pwsh -File C:\lab\scripts\hosts-admin.ps1` as admin (12/13 names present).
+7. Hosts file: `pwsh -File C:\lab\scripts\hosts-admin.ps1` as admin (adds bare `lab.internal`, drops stale names).
 
 ## Rules
 

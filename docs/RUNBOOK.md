@@ -137,7 +137,7 @@ must list **12** names: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `post
 `search`, `chat`, `stats`, `watch` (`.lab.internal`) — the script carries those 12 plus the bare
 `lab.internal`.
 
-> **Trap** the script's idempotency check is a substring match, so the bare name `lab.internal` can
+> **Note** the script matches names exactly and removes stale entries; if it still reports "already
 > be considered "present" because `kuma.lab.internal` contains it. On the current build the bare
 > entry is in fact missing (12 of 13 names landed). Add it by hand if `Resolve-DnsName lab.internal` fails:
 > `Add-Content C:\Windows\System32\drivers\etc\hosts '127.0.0.1 lab.internal'` (as admin).
@@ -754,7 +754,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 6 | **WARP connected** | `tailscaled` cannot reach control plane over IPv6 (WSAEACCES), daemon shows "logged out", tailnet ingress vanishes | keep WARP disconnected; `warp-cli disconnect` then restart the service |
 | 7 | **Hand-made `core_data`** | is not `internal: true` and has no compose labels — DB network becomes reachable and compose may refuse the stack | let `compose/core` create `core_edge`/`core_data`; only `core_gpu`/`core_render` are created by hand |
 | 8 | **Missing secret file** | Docker silently creates a *directory* at the bind-mount path; Caddy `import auth.caddyfile` / Garage `-v garage.toml:ro` then crash-loop | restore the 6 secrets **before** the first `up` (Step 2.2) |
-| 9 | **Bare `lab.internal` hosts entry** | `hosts-admin.ps1` uses a substring test, so `lab.internal` looks present because `kuma.lab.internal` contains it (live file has 12 of the 13 names, plus a stale `ask.lab.internal` from the removed Vane) | add `127.0.0.1 lab.internal` by hand if it does not resolve; delete the `ask` line |
+| 9 | **Bare `lab.internal` hosts entry** | the pre-2026-11-15 `hosts-admin.ps1` compared substrings, so `lab.internal` looked present and the stale `ask.lab.internal` was never removed | the script now matches exactly and prunes stale names — just re-run it elevated |
 | 10 | **Tailscale IP is literal** | `compose/core` publishes `100.83.176.115:443` and `lab-dns.js` defaults to that IP | a new tailnet IP means editing both before Step 6 |
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
 | 12 | **`stack.ps1` covers 3 stacks only** | `ValidateSet('core','work','heavy')` — there is no `stack.ps1 up apps` | use `docker compose --project-directory C:\lab\compose\apps\<app> up -d` |

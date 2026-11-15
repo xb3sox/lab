@@ -68,8 +68,9 @@ Deliberately internal-only, no vhost: `whisper-asr:9000` and `phoenix:6006`.
 - Only Caddy publishes ports: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443` (Tailscale).
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`; leaves are ~12 h and
   renewed automatically. `admin off` — a Caddyfile/auth change needs `docker restart caddy`.
-- Hostnames: `scripts/hosts-admin.ps1` (13 names, admin) writes the Windows hosts file; the live file
-  has 12 (bare `lab.internal` is skipped by the script's substring check) plus a stale
+- Hostnames: `scripts/hosts-admin.ps1` (13 names, admin) writes the Windows hosts file; it matches
+  exactly, adds the bare `lab.internal` and drops stale names (the live file still has the pre-fix
+  state — 12 names plus a stale `ask.lab.internal` — until re-run).
   `ask.lab.internal` from the removed Vane. `curl --resolve` and the tailnet DNS server work anyway.
 
 ## Networks
