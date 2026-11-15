@@ -90,10 +90,12 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Name resolves | `Resolve-DnsName anything.lab.internal` | `100.83.176.115` |
 | DNS task | `Get-Content C:\lab\scripts\lab-dns.log -Tail 3` | recent queries answered |
 | WARP | `warp-cli status` | **Disconnected** (WARP + tailscaled conflict) |
+| RDP scope | `Get-NetFirewallRule -Group '@FirewallAPI.dll,-28752' \| Get-NetFirewallAddressFilter` and `(Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server').fDenyTSConnections` | every rule `100.64.0.0/10` (shows as `100.64.0.0/255.192.0.0`), `fDenyTSConnections=0`; established session remote starts `100.` |
 
 ## USER — still open (cannot be done from this shell)
 - `pwsh -File C:\lab\scripts\windows-rdp-harden.ps1` (admin): NLA/TLS/lockout/BitLocker checks.
-- `pwsh -File C:\lab\scripts\rdp-lockdown.ps1` (admin): `-Mode TailnetOnly` (default) or `-Mode Disable`.
+- ~~`pwsh -File C:\lab\scripts\rdp-lockdown.ps1` (admin): `-Mode TailnetOnly` (default) or `-Mode Disable`.~~
+  DONE 2026-11-15: `-Mode TailnetOnly` applied, RDP scoped to the tailnet (see the RDP scope row).
 - Tailscale console: Access controls ACLs (`tcp:3389` only to `tag:win`) + device approval, IdP MFA.
 - Offsite backup: rotated USB drives for restic (currently local-only = one disk failure loses everything).
 - Postiz channel connect (needs platform developer apps) and DeepSeek/Gemini keys in `compose/work/.env`.

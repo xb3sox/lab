@@ -222,7 +222,7 @@ n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workfl
    - Devices: do NOT install `D:\lab-data\exports\root.crt` on phones. The internal CA has no Name
      Constraints, so enrolling it grants machine-wide HTTPS interception power, and the CA private
      key sits in the `core_caddy_data` volume. Accept the browser warning, or use `tailscale cert`.
-   - Still open: `scripts/rdp-lockdown.ps1` (elevated) — RDP is reachable from the Private profile.
+   - DONE 2026-11-15: `scripts/rdp-lockdown.ps1` `-Mode TailnetOnly` — RDP rules scoped to `100.64.0.0/10`, session verified over the tailnet.
 3. ~~**Playwright / browser automation**~~ DONE: `browserless` is up on `core_render`
    (`ghcr.io/browserless/chromium:v2.63.1`, shm_size 1g, no ports, cap_drop ALL).
    Verified: `/content` returns the rendered DOM and `/screenshot` returns a PNG.
