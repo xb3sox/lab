@@ -41,7 +41,13 @@
         "specifyBody": "json",
         "jsonBody": "={ \"limit\": 10 }",
         "options": {
-          "timeout": 600000
+          "timeout": 600000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
         }
       },
       "id": "c0000000-0000-4000-8000-000000000002",
@@ -55,7 +61,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const d = $input.first().json || {};\nconst bad = (d.results || []).filter(r => !String(r.status || '').startsWith('ok'));\nreturn [{ json: { processed: d.processed || 0, ok: d.ok || 0, failed: bad.length, bad: bad.map(r => r.url + ' -> ' + r.status), summary: 'rag-daily: ' + (d.ok || 0) + '/' + (d.processed || 0) + ' ok' } }];"
+        "jsCode": "const j = $input.first().json;\nconst d = (j.body ?? j) || {};\nconst http = j.statusCode || 200;\nconst rows = d.results || [];\nconst hardFail = http >= 400;\nconst bad = rows.filter(r => !String(r.status || '').startsWith('ok'));\nconst failed = hardFail ? (d.processed || rows.length) : bad.length;\nconst ok = hardFail ? 0 : (d.ok || 0);\nreturn [{ json: { processed: d.processed || 0, ok, failed, bad: (hardFail ? rows : bad).map(r => r.url + ' -> ' + (hardFail ? 'HTTP ' + http : r.status)), summary: 'rag-daily: ' + ok + '/' + (d.processed || 0) + ' ok' + (hardFail ? ' (HTTP ' + http + ')' : '') } }];"
       },
       "id": "c0000000-0000-4000-8000-000000000003",
       "name": "Summarise Run",
@@ -195,7 +201,8 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "e9h8NdLr7Qa2Xb4Z"
   },
   "pinData": {},
   "id": "VXsUQNzrQdCqbXqC"

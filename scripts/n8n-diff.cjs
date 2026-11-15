@@ -1,8 +1,11 @@
-// Compares a live n8n workflow (nodes+connections read from Postgres) with the committed JSON.
-// Only stable essentials are compared: per-node {name,type,typeVersion,parameters} and the connections
-// graph. Cosmetic defaults n8n adds to the DB row (positions, ids, settings it filled in) are ignored,
-// but any behavioural edit (a moved connection, a changed parameter) fails.
-// Usage: node n8n-diff.cjs <committed.json> <live.json>   live.json = {"nodes": [...], "connections": {...}}
+// Compares a live n8n workflow (nodes+connections+settings+pinData read from Postgres) with the
+// committed JSON. Compared: per-node {name,type,typeVersion,parameters,disabled,onError,credentials
+// (name+id only)}, the connections graph, settings and pinData. Cosmetic defaults n8n adds to the DB
+// row (positions, node ids) are ignored, but any behavioural edit (a moved connection, a changed
+// parameter, a changed error workflow, a newly disabled node) fails. `active` is NOT compared here:
+// n8n-sync.ps1 already asserts exactly one active row per workflow via SQL.
+// Usage: node n8n-diff.cjs <committed.json> <live.json>
+//        live.json = {"nodes":[...],"connections":{},"settings":{},"pinData":{}}
 const fs = require('fs');
 
 const canon = (v) => {
@@ -15,11 +18,29 @@ const canon = (v) => {
   return v;
 };
 
+// Credentials are referenced by id+name; the secret itself never lives in the workflow JSON.
+const creds = (c) => {
+  if (!c || typeof c !== 'object') return null;
+  const o = {};
+  for (const k of Object.keys(c).sort()) o[k] = { id: (c[k] && c[k].id) ?? null, name: (c[k] && c[k].name) ?? null };
+  return o;
+};
+
 const project = (wf) => ({
   nodes: (wf.nodes || [])
-    .map((n) => ({ name: n.name, type: n.type, typeVersion: n.typeVersion, parameters: n.parameters || {} }))
+    .map((n) => ({
+      name: n.name,
+      type: n.type,
+      typeVersion: n.typeVersion,
+      parameters: n.parameters || {},
+      disabled: n.disabled ?? false,
+      onError: n.onError ?? null,
+      credentials: creds(n.credentials),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name)),
   connections: canon(wf.connections || {}),
+  settings: canon(wf.settings || {}),
+  pinData: canon(wf.pinData || {}),
 });
 
 const [committedPath, livePath] = process.argv.slice(2);
@@ -42,4 +63,8 @@ for (const n of committed.nodes) {
 }
 for (const n of live.nodes) if (!committed.nodes.find((x) => x.name === n.name)) console.log('  extra live node: ' + n.name);
 if (JSON.stringify(committed.connections) !== JSON.stringify(live.connections)) console.log('  connections differ');
+if (JSON.stringify(committed.settings) !== JSON.stringify(live.settings)) {
+  console.log('  settings differ (committed ' + JSON.stringify(committed.settings) + ' vs live ' + JSON.stringify(live.settings) + ')');
+}
+if (JSON.stringify(committed.pinData) !== JSON.stringify(live.pinData)) console.log('  pinData differs');
 process.exit(1);

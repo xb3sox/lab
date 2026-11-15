@@ -7,8 +7,10 @@ $ErrorActionPreference = 'Stop'
 $repo = 'C:\lab'
 
 $workflows = @(
-  @{ Rel = 'apps/verify/workflow-verify-live.json'; Id = 'vIsSWirr6zZe0s8d'; Name = 'verify-live' },
-  @{ Rel = 'apps/verify/workflow-rag-daily.json';   Id = 'VXsUQNzrQdCqbXqC'; Name = 'rag-daily'   }
+  # error-handler first: the other two point their settings.errorWorkflow at it, and publish validates that.
+  @{ Rel = 'apps/verify/workflow-error-handler.json'; Id = 'e9h8NdLr7Qa2Xb4Z'; Name = 'error-handler' },
+  @{ Rel = 'apps/verify/workflow-verify-live.json';   Id = 'vIsSWirr6zZe0s8d'; Name = 'verify-live'   },
+  @{ Rel = 'apps/verify/workflow-rag-daily.json';     Id = 'VXsUQNzrQdCqbXqC'; Name = 'rag-daily'     }
 )
 
 $tmp = Join-Path $env:TEMP ("n8n-sync-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -42,7 +44,9 @@ foreach ($w in $workflows) {
   if ($lines[0] -notmatch "\|t$") { Write-Host "FAIL $($w.Name): live row not active"; $failed = $true; continue }
 
   $committedFile = Join-Path $tmp "$($w.Name).json"
-  $liveRaw = docker exec postgres psql -U n8n -d n8n -tAc "select json_build_object('nodes', nodes, 'connections', connections)::text from workflow_entity where id='$($w.Id)'" 2>&1
+  # settings/pinData come from Postgres too; 'active' is asserted above via SQL, so the diff ignores it.
+  $sql = 'select json_build_object(''nodes'', nodes, ''connections'', connections, ''settings'', settings, ''pinData'', "pinData")::text from workflow_entity where id=''' + $w.Id + ''''
+  $liveRaw = docker exec postgres psql -U n8n -d n8n -tAc $sql 2>&1
   $liveFile = Join-Path $tmp "$($w.Name).live.json"
   Set-Content -Path $liveFile -Value ($liveRaw -join "`n") -Encoding utf8
   $diff = & node 'C:\lab\scripts\n8n-diff.cjs' $committedFile $liveFile 2>&1
