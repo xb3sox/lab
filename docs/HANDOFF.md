@@ -226,9 +226,11 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
   (Phoenix 21 has no 4318 listener; LiteLLM appends `/v1/traces`).
 - open-webui: compose and `.env` exist, Caddy site is configured, but the image pull keeps retrying, so
   there is no container: `chat` is 502 and the Kuma `open-webui` monitor is DOWN by design.
-- CVEs on the new set: `whisper-asr` 62 CRITICAL (42 fixable) is the remaining bulk of the +216 criticals.
+- CVEs on the new set: `whisper-asr` is now the locally built `whisper-cpp:local` (v1.9.5 server on a
+  pinned debian base, model at `D:\lab-data\whisper`): **62 CRITICAL / 1276 HIGH → 1 / 105**, all no-fix.
   `vane` (137 CRITICAL, 128 fixable, 8 GB image, unmaintained) was **removed 2026-11-15** for exactly
-  this reason — see `docs/SECURITY-SCAN.md`.
+  this reason — see `docs/SECURITY-SCAN.md`. ghcr.io blob fetches are throttled from this host, which is
+  why the image is built locally and why open-webui is still pending.
 - The 5 new hostnames are NOT in the Windows hosts file yet (admin); `curl --resolve` and the lab DNS
   server work, plain `https://twenty.lab.internal/` from this host does not until `hosts-admin.ps1` runs.
 
@@ -311,10 +313,10 @@ Vane removed 2026-11-15 (137 CRITICAL, 128 fixable, 8 GB image, last release Apr
    - Umami: log in at `stats.lab.internal` and change the default admin password immediately.
    - open-webui: once the image pulls, create the admin, then disable signups in Settings.
    - changedetection: add the first watch at `watch.lab.internal`.
-9. **Service-expansion follow-ups**: retry the `open-webui` pull (then chat leaves 502 and the 22nd
-   container + its Kuma monitor go green), and decide `whisper-asr` (62 CRITICAL; drop or
-   migrate, see `docs/SECURITY-SCAN.md`). Adding the 5 new vhosts to `kuma-watchdog.ps1` is a small,
-   separate change.
+9. **Service-expansion follow-ups**: retry the `open-webui` pull when ghcr.io behaves again (then chat
+   leaves 502 and the 22nd container + its Kuma monitor go green; ghcr blobs are throttled to ~7 MB/min
+   here, so a local build like whisper's is the alternative). whisper-asr is DONE (local image, 1 crit).
+   Adding the 6 new vhosts to `kuma-watchdog.ps1` is already done except `chat`.
 10. **Hosts file** (admin, USER): `pwsh -File C:\lab\scripts\hosts-admin.ps1` so the new names resolve on
     this host.
 
