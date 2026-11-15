@@ -5,9 +5,9 @@
 # Steps (see docs/VERIFICATION.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
 #   b. every compose stack renders: core, work, heavy, apps/content-factory, apps/postiz
-#   c. exactly 14 containers and none unhealthy
+#   c. at least 22 containers and none unhealthy
 #   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
-#   e. 8 vhosts answer through Caddy with the expected status code
+#   e. 13 live vhosts answer through Caddy (chat is noted while open-webui is pending)
 #   f. content-factory auth: /rag/stats needs x-api-key, and ?token= stays refused
 #   g. RAG similarity floor: an unrelated query returns no hits
 #   h. newest pg dump is fresh (< 26 h) and non-empty (> 1 KB)
@@ -79,10 +79,10 @@ Step 'compose render (5 stacks)' {
 }
 
 # ---- c. container count and health ---------------------------------------------------------
-Step 'containers 14 / none unhealthy' {
+Step 'containers >=22 / none unhealthy' {
     $n = @(docker ps -q).Count
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
-    if ($n -ne 14) { return "expected 14 containers, found $n" }
+    if ($n -lt 22) { return "expected at least 22 containers, found $n" }
     if ($unhealthy.Count) { return "unhealthy: $($unhealthy -join ',')" }
     return $null
 }
@@ -122,13 +122,18 @@ $vhosts = [ordered]@{
     'postiz.lab.internal'  = 307
     'llm.lab.internal'     = 401
     'comfy.lab.internal'   = 401
+    'twenty.lab.internal'  = 200
+    'search.lab.internal'  = 200
+    'stats.lab.internal'   = 307
+    'watch.lab.internal'   = 200
+    'ask.lab.internal'     = 200
 }
 if ($SkipLive) {
-    Skip 'live vhosts (8)'
+    Skip 'live vhosts (13)'
     Skip 'content-factory auth'
     Skip 'RAG similarity floor'
 } else {
-    Step 'live vhosts (8)' {
+    Step 'live vhosts (13)' {
         $bad = @()
         foreach ($h in $vhosts.Keys) {
             $why = Probe $h '/' @() ([string]$vhosts[$h])
