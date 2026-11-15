@@ -73,6 +73,12 @@ $edgeSites = [ordered]@{
   'postiz.lab.internal'  = 307
   'llm.lab.internal'     = 401
   'comfy.lab.internal'   = 401
+  'twenty.lab.internal'  = 200
+  'search.lab.internal'  = 200
+  'stats.lab.internal'   = 307
+  'watch.lab.internal'   = 200
+  'ask.lab.internal'     = 200
+  # chat.lab.internal is intentionally absent while the open-webui image pull is unresolved (502).
 }
 
 function Get-EdgeProblems {
