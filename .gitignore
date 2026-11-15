@@ -19,3 +19,10 @@ __pycache__/
 # garage rpc secret
 config/garage/garage.toml
 config/caddy/auth.caddyfile
+
+# local artifacts: scheduled-task exports, scratch/backup output, exported CA (README command)
+/lab-*.xml
+/caddy-root.crt
+*.bak
+*.tmp
+*.orig

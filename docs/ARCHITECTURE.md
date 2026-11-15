@@ -56,8 +56,8 @@ Template: `compose/apps/_template/`. One Postgres container serves all tenants.
 | Model weights, ComfyUI output | bind `D:\lab-data\models`, `\media` | Sequential reads only, tolerates drvfs |
 | Backups | bind `D:\lab-data\backups` | Grows forever, must not sit on C: |
 
-C: free 206 GB · D: free 539 GB · both on the **same** SATA SSD, so this is capacity
-separation, not redundancy.
+C: free ~153 GB · D: free ~512 GB (measured 2026-11-15) · both on the **same** SATA SSD, so this is
+capacity separation, not redundancy.
 
 ## Isolation
 

@@ -14,14 +14,24 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 
 | Path | Purpose |
 |---|---|
-| `compose/core` | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden (always on) |
-| `compose/work` | n8n, LiteLLM, Ollama |
+| `compose/core` | Caddy, Postgres, Redis, Uptime Kuma, Vaultwarden, Garage (always on) |
+| `compose/work` | n8n, LiteLLM, Ollama, browserless |
 | `compose/heavy` | ComfyUI (on demand, GPU serialized) |
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source |
-| `scripts` | stack.ps1, hosts-admin.ps1 (5 hostnames) |
+| `scripts` | stack.ps1, hosts-admin.ps1 (8 hostnames) |
 | `docs` | architecture and runbooks |
+
+## Docs map
+
+| Doc | Answers |
+|---|---|
+| `AGENTS.md` | read first: hard rules, verify, backups, blockers |
+| `docs/HANDOFF.md` | what exists now, current state, gotchas, next work |
+| `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
+| `docs/ARCHITECTURE.md` | design: layers, modes, tenant model, storage, budget |
+| `docs/SECURITY-SCAN.md` | image CVE state and triage, before any image change |
 
 ## Core stack
 

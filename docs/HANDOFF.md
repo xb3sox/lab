@@ -25,9 +25,9 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 - Hostnames live in `C:\Windows\System32\drivers\etc\hosts` (needs admin to edit; script exists:
   `C:\lab\scripts\hosts-admin.ps1`). Current: lab, kuma, vault, llm, n8n, comfy, factory, postiz.
 
-## Running stacks (13 containers, all healthy)
+## Running stacks (14 containers, all healthy)
 - `compose/core`: caddy, postgres, redis, uptime-kuma, vaultwarden, garage
-- `compose/work`: ollama, litellm, n8n
+- `compose/work`: ollama, litellm, n8n, browserless
 - `compose/heavy`: comfyui
 - `compose/apps/content-factory`: FastAPI app
 - `compose/apps/postiz`: postiz + temporal (dev server, sqlite)
