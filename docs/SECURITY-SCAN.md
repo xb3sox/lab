@@ -8,7 +8,7 @@ Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min abor
 `context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
 check the JSON is non-empty before trusting a "0 findings").
 
-## Current state (21 images scanned: 14 original + 7 of 8 new, 2026-11-15)
+## Current state (21 images scanned: 14 original + 7 of 8 new, 2026-11-15; vane removed from the platform, so 20 images remain)
 
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
@@ -23,7 +23,7 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `content-factory:0.1.0` | 0 | 0 | 47 | all remaining HIGH have no upstream fix |
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
-| `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | service-expansion add; 8 GB image, worst per-GB of the new set |
+| `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
 | `onerahmet/openai-whisper-asr-webservice:v1.10.0` | 62 | 42 | 1276 | old base; internal-only, no vhost |
 | `ghcr.io/umami-software/umami:postgresql-v2.16` | 13 | 13 | 110 | fixable on a newer tag |
 | `dgtlmoon/changedetection.io:0.70.3` | 4 | 0 | 127 | no fix available in this tag |
@@ -31,8 +31,11 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `twentycrm/twenty:v2.58.2` | 0 | 0 | 76 | |
 | `searxng/searxng:2026.11.15-2d500cb6b` | 0 | 0 | 0 | clean |
 
-**Platform total: 341 CRITICAL (286 fixable) / 6461 HIGH. Without ComfyUI: 235 critical (196 fixable).**
-New services added 216 CRITICAL (183 fixable) / 3788 HIGH — vane + whisper alone are 199 of those.
+**Platform total: 204 CRITICAL (158 fixable) / 4351 HIGH. Without ComfyUI: 98 critical (68 fixable).**
+Recomputed after removing vane (341 - 137 = 204 crit, 286 - 128 = 158 fixable, 6461 - 2110 = 4351 HIGH;
+without ComfyUI 235 - 137 = 98 crit, 196 - 128 = 68 fixable).
+New services added 216 CRITICAL (183 fixable) / 3788 HIGH; vane was 137 of those, so the expansion set
+that remains is 79 CRITICAL (55 fixable) / 1678 HIGH — whisper alone is 62 of those.
 
 ## ComfyUI: why it stays, and the compensating controls
 
@@ -46,7 +49,7 @@ image is a project of its own, not a security patch.
 
 | Image | Why it waits |
 |---|---|
-| `vane` 137 crit (128 fixable) | newest published image is this one; the fixable set is base-OS packages, so it needs either an upstream rebuild or replacement. Biggest single CVE adder after ComfyUI — candidate to drop. |
+| `vane` 137 crit (128 fixable) | RESOLVED 2026-11-15: removed from the platform (container, `compose/apps/vane`, `ask` vhost, hosts name, Kuma monitor). Too unmaintained to patch: last release Apr 2026, 8 GB image, fixable set is base-OS packages. |
 | `whisper-asr` 62 crit (42 fixable) | upstream image is stale; alternative ASR servers exist but that is a migration. Internal-only (no vhost). |
 | `uptime-kuma` 9 fixable | 1.23 is EOL and 2.x measures worse; migrating the monitor DB buys nothing yet. |
 | `pgvector` 1 fixable | Go stdlib inside the published image; only an upstream rebuild helps. |

@@ -24,10 +24,10 @@ const desired = [
   { name: 'changedetection', type: 'http', url: 'http://changedetection:5000' },
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
   { name: 'phoenix', type: 'http', url: 'http://phoenix:6006' },
-  { name: 'vane', type: 'http', url: 'http://vane:3000' },
 ];
 // Monitors that would be permanently false-DOWN by design; remove them if a previous run created them.
-const doomed = ['browserless', 'temporal', 'comfyui'];
+// vane was removed from the platform (2026-11-15): no container -> the monitor would be a permanent DOWN.
+const doomed = ['browserless', 'temporal', 'comfyui', 'vane'];
 
 const base = (m) => ({
   parent: null,

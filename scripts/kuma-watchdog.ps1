@@ -77,8 +77,8 @@ $edgeSites = [ordered]@{
   'search.lab.internal'  = 200
   'stats.lab.internal'   = 307
   'watch.lab.internal'   = 200
-  'ask.lab.internal'     = 200
-  # chat.lab.internal is intentionally absent while the open-webui image pull is unresolved (502).
+  # ask.lab.internal was removed with Vane (2026-11-15); chat.lab.internal is intentionally absent while
+  # the open-webui image pull is unresolved (502).
 }
 
 function Get-EdgeProblems {

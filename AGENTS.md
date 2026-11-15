@@ -2,11 +2,11 @@
 
 Self-hosted, local-first lab on a Windows 11 Pro desktop (i7-8700K, 32 GB, GTX 1060 6 GB),
 shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tailscale-only ingress,
-Docker Compose only. 22 containers in 13 stacks: `compose/core` (Caddy, Postgres+pgvector, Redis,
+Docker Compose only. 21 containers in 12 stacks: `compose/core` (Caddy, Postgres+pgvector, Redis,
 Uptime Kuma, Vaultwarden, Garage S3), `compose/work` (n8n, LiteLLM, Ollama, browserless),
 `compose/heavy` (ComfyUI), `compose/apps/<tenant>` (content-factory, postiz+temporal, twenty+worker,
-searxng, umami, changedetection, whisper-asr, phoenix, vane; `open-webui` compose exists, image still
-pulling -> 23rd container). Caddy is the
+searxng, umami, changedetection, whisper-asr, phoenix; `open-webui` compose exists, image still
+pulling -> 22nd container). Caddy is the
 single front door (`tls internal`, `*.lab.internal`); everything else uses `expose:` and `core_edge`/
 `core_data`. Repo `C:\lab` (git, branch main), data `D:\lab-data` (never in git). Workflows are code.
 
@@ -47,7 +47,7 @@ pwsh -File C:\lab\scripts\lint.ps1            # compiled invariants; must print 
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```
 
-Then work through `docs/VERIFICATION.md`. Baseline: `docker ps -q | Measure` = 22 (23 once
+Then work through `docs/VERIFICATION.md`. Baseline: `docker ps -q | Measure` = 21 (22 once
 `open-webui` pulls), no unhealthy, only caddy publishes. Scheduled-task export of the DNS server runs
 `conhost.exe --headless node.exe scripts\lab-dns.js`; the old `lab-dns-run.ps1` wrapper is gone.
 

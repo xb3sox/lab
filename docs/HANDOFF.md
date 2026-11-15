@@ -23,13 +23,13 @@ re-architect. Add capability, keep it clean, keep one tool per job.
   back on `core_edge` re-opens SSRF from any scraped page.
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`.
 - Hostnames live in `C:\Windows\System32\drivers\etc\hosts` (needs admin to edit; script exists:
-  `C:\lab\scripts\hosts-admin.ps1`). The script now carries 14 names: lab, kuma, vault, llm, n8n, comfy,
-  factory, postiz, twenty, search, chat, stats, watch, ask. The REAL hosts file still has only the 7
-  original lines (kuma, vault, llm, n8n, comfy, factory, postiz — not even lab.internal), so the 6 new
+  `C:\lab\scripts\hosts-admin.ps1`). The script now carries 13 names: lab, kuma, vault, llm, n8n, comfy,
+  factory, postiz, twenty, search, chat, stats, watch. The REAL hosts file still has only the 7
+  original lines (kuma, vault, llm, n8n, comfy, factory, postiz — not even lab.internal), so the 5 new
   names resolve only through the lab DNS server / `--resolve`. Run `pwsh -File scripts\hosts-admin.ps1`
   as admin before opening any new UI by name.
 
-## Running stacks (22 containers, all healthy; 23rd `open-webui` pending an image pull)
+## Running stacks (21 containers, all healthy; 22nd `open-webui` pending an image pull)
 - `compose/core`: caddy, postgres, redis, uptime-kuma, vaultwarden, garage
 - `compose/work`: ollama, litellm, n8n, browserless
 - `compose/heavy`: comfyui
@@ -41,18 +41,17 @@ re-architect. Add capability, keep it clean, keep one tool per job.
 - `compose/apps/changedetection`: changedetection watcher (`D:\lab-data\changedetection`)
 - `compose/apps/whisper`: whisper-asr (internal only, `D:\lab-data\whisper`)
 - `compose/apps/phoenix`: phoenix trace collector (internal only, `D:\lab-data\phoenix` mount)
-- `compose/apps/vane`: vane answer/search UI (`D:\lab-data\perplexica`)
 - `compose/apps/open-webui`: compose + `.env` written, image still pulling -> no container yet
 
 Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200, llm 401 and comfy 401 (HTTP basic auth, creds in D:\lab-data\exports\app-basic-auth.txt).
 Service-expansion vhosts: twenty 200, search 200 (SearXNG), stats 307 (Umami), watch 200 (changedetection),
-ask 200 (Vane), chat 502 until open-webui's image pulls. whisper-asr (`http://whisper-asr:9000`) and
+chat 502 until open-webui's image pulls. whisper-asr (`http://whisper-asr:9000`) and
 phoenix (`http://phoenix:6006`) are internal-only on purpose: no vhost.
 
 ## Monitoring and UX
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
-- Uptime Kuma admin created; 16 monitors (8 old + 8 new: twenty, searxng, open-webui, umami,
-  changedetection, whisper, phoenix, vane) use INTERNAL container names (`http://n8n:5678` etc.)
+- Uptime Kuma admin created; 15 monitors (8 old + 7 new: twenty, searxng, open-webui, umami,
+  changedetection, whisper, phoenix) use INTERNAL container names (`http://n8n:5678` etc.)
   because the container cannot resolve *.lab.internal from the Windows hosts file.
   `open-webui` is DOWN by design until its container exists.
   comfyui-health monitors http://content-factory:8000/health/comfy (not ComfyUI directly): ComfyUI sits on
@@ -67,9 +66,9 @@ phoenix (`http://phoenix:6006`) are internal-only on purpose: no vhost.
   State in `D:\lab-data\exports\kuma-watchdog.state`, chat id cached in `telegram-chat.txt`.
   The same script watches backups: stale (`>26 h`), short (`<1 KB`) or failed (`LastTaskResult`)
   `lab-backup` runs raise one alert, state in `kuma-watchdog.backup.state`.
-  It also probes all 8 original vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost
-  outage alerts instead of hiding behind "Kuma down"; state in `kuma-watchdog.edge.state`. Gap: the 6 new
-  vhosts are not in its probe list, so a `chat` 502 or a new-vhost outage does not alert from there.
+  It also probes every live vhost through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost
+  outage alerts instead of hiding behind "Kuma down"; state in `kuma-watchdog.edge.state`. `chat` is
+  deliberately not probed (502 by design until open-webui's image pulls).
   Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
@@ -91,8 +90,9 @@ phoenix (`http://phoenix:6006`) are internal-only on purpose: no vhost.
 - Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`,
   `D:\lab-data\media\twenty` (twenty local storage).
 - Service-expansion host dirs: `D:\lab-data\changedetection` (datastore), `whisper`, `phoenix`,
-  `perplexica` (vane data), `open-webui`, and `D:\lab-data\searxng` (generated settings file).
-  Umami has no host dir (Postgres only).
+  `open-webui`, and `D:\lab-data\searxng` (generated settings file).
+  Umami has no host dir (Postgres only). `D:\lab-data\perplexica` is the leftover vane data (app removed
+  2026-11-15; still in the backup list until the user deletes it).
 - SearXNG secret: `config/searxng/settings.yml` is a TEMPLATE with `server.secret_key: "ultrasecretkey"`.
   The live file is generated on the host at `D:\lab-data\searxng\settings.yml` with the real
   `SEARXNG_SECRET` from `compose/apps/searxng/.env`, mounted writable over `/etc/searxng/settings.yml`,
@@ -226,9 +226,10 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
   (Phoenix 21 has no 4318 listener; LiteLLM appends `/v1/traces`).
 - open-webui: compose and `.env` exist, Caddy site is configured, but the image pull keeps retrying, so
   there is no container: `chat` is 502 and the Kuma `open-webui` monitor is DOWN by design.
-- CVEs on the new set: `vane` 137 CRITICAL (128 fixable) and `whisper-asr` 62 (42 fixable) are the bulk
-  of the +216 criticals and are flagged in `docs/SECURITY-SCAN.md` as drop/migrate candidates.
-- The 6 new hostnames are NOT in the Windows hosts file yet (admin); `curl --resolve` and the lab DNS
+- CVEs on the new set: `whisper-asr` 62 CRITICAL (42 fixable) is the remaining bulk of the +216 criticals.
+  `vane` (137 CRITICAL, 128 fixable, 8 GB image, unmaintained) was **removed 2026-11-15** for exactly
+  this reason — see `docs/SECURITY-SCAN.md`.
+- The 5 new hostnames are NOT in the Windows hosts file yet (admin); `curl --resolve` and the lab DNS
   server work, plain `https://twenty.lab.internal/` from this host does not until `hosts-admin.ps1` runs.
 
 ## Useful commands
@@ -245,9 +246,11 @@ Host hardening, core stack, AI stack, local models, ComfyUI (2 engines), n8n, Ga
 backups + verified restore, content factory API + approval workflow + review UI,
 Postiz + Temporal, admin accounts created, registrations locked, 8 uptime monitors, landing page.
 n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workflows re-verified).
-Service expansion 2026-11-15: 8 new services (twenty+worker, searxng, umami, changedetection,
-whisper-asr, phoenix, vane; open-webui pending) -> 22 containers, 6 new vhosts, 13 live vhosts,
-16 Kuma monitors, LiteLLM -> Phoenix tracing verified (traceCount increments per chat call).
+Service expansion 2026-11-15: 7 new services (twenty+worker, searxng, umami, changedetection,
+whisper-asr, phoenix; open-webui pending) -> 21 containers, 5 new vhosts, 12 live vhosts,
+15 Kuma monitors, LiteLLM -> Phoenix tracing verified (traceCount increments per chat call).
+Vane removed 2026-11-15 (137 CRITICAL, 128 fixable, 8 GB image, last release Apr 2026): container and
+`compose/apps/vane` deleted, `ask` vhost + hosts name + Kuma monitor dropped -> 13 Caddy sites.
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
@@ -307,11 +310,10 @@ whisper-asr, phoenix, vane; open-webui pending) -> 22 containers, 6 new vhosts, 
    - Twenty: create the first workspace + admin at `twenty.lab.internal`.
    - Umami: log in at `stats.lab.internal` and change the default admin password immediately.
    - open-webui: once the image pulls, create the admin, then disable signups in Settings.
-   - Vane: wire it to the local LLM endpoint (LiteLLM via `http://litellm:4000` / Ollama) — it ships unconfigured.
    - changedetection: add the first watch at `watch.lab.internal`.
-9. **Service-expansion follow-ups**: retry the `open-webui` pull (then chat leaves 502 and the 23rd
-   container + its Kuma monitor go green), and decide `vane` / `whisper-asr` (137 / 62 CRITICAL; drop or
-   migrate, see `docs/SECURITY-SCAN.md`). Adding the 6 new vhosts to `kuma-watchdog.ps1` is a small,
+9. **Service-expansion follow-ups**: retry the `open-webui` pull (then chat leaves 502 and the 22nd
+   container + its Kuma monitor go green), and decide `whisper-asr` (62 CRITICAL; drop or
+   migrate, see `docs/SECURITY-SCAN.md`). Adding the 5 new vhosts to `kuma-watchdog.ps1` is a small,
    separate change.
 10. **Hosts file** (admin, USER): `pwsh -File C:\lab\scripts\hosts-admin.ps1` so the new names resolve on
     this host.

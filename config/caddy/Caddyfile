@@ -84,8 +84,3 @@ watch.lab.internal {
 	import local
 	reverse_proxy changedetection:5000
 }
-
-ask.lab.internal {
-	import local
-	reverse_proxy vane:3000
-}

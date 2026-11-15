@@ -1,7 +1,7 @@
 # Verification ledger — how to prove each phase still works
 
 Run these after any change. Every line was executed on 2026-11-14 unless marked USER (needs you).
-Last full pass: 2026-11-15 (service expansion) — all rows green except chat 502 (open-webui pending) and the USER block.
+Last full pass: 2026-11-15 (service expansion, then Vane removal) — all rows green except chat 502 (open-webui pending) and the USER block.
 `docker compose --project-directory C:\lab\compose\<stack> config --quiet` must exit 0 before any restart.
 
 ## Invariants (run first)
@@ -14,13 +14,13 @@ Last full pass: 2026-11-15 (service expansion) — all rows green except chat 50
 ## Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
-| 22 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `22`; 23 once `open-webui` pulls (`docker ps -a --filter name=open-webui` is empty and the image is absent while the pull retries) |
+| 21 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `21`; 22 once `open-webui` pulls (`docker ps -a --filter name=open-webui` is empty and the image is absent while the pull retries) |
 | No unhealthy | `docker ps --filter health=unhealthy -q` | empty |
 | Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
 | Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
 | Services (8 original) | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `postiz` 307, `llm`/`comfy` 401 (basic auth) | as listed |
-| Services (6 new) | same for `twenty` 200, `search` 200, `stats` 307, `watch` 200, `ask` 200, `chat` 502 (pending) | as listed; 13 live vhosts today |
-| New services, internal smoke | `docker exec caddy wget -qS -O /dev/null <url>` (internal names; Kuma's rule — containers cannot resolve `*.lab.internal`) | `http://searxng:8080/search?q=test&format=json` -> 200 JSON (`"query": "test"`, results); `http://umami:3000` -> 307 (follows to 200); `http://changedetection:5000` -> 200; `http://twenty:3000/healthz` -> 200; `http://vane:3000` -> 200; `http://whisper-asr:9000/docs` -> 200; `http://phoenix:6006` -> 200 |
+| Services (5 new) | same for `twenty` 200, `search` 200, `stats` 307, `watch` 200, `chat` 502 (pending) | as listed; 12 live vhosts today (13 Caddy sites, chat pending) |
+| New services, internal smoke | `docker exec caddy wget -qS -O /dev/null <url>` (internal names; Kuma's rule — containers cannot resolve `*.lab.internal`) | `http://searxng:8080/search?q=test&format=json` -> 200 JSON (`"query": "test"`, results); `http://umami:3000` -> 307 (follows to 200); `http://changedetection:5000` -> 200; `http://twenty:3000/healthz` -> 200; `http://whisper-asr:9000/docs` -> 200; `http://phoenix:6006` -> 200 |
 | LiteLLM -> Phoenix trace | `POST http://litellm:4000/v1/chat/completions` (`local-fast`) then GraphQL `{ projects { edges { node { traceCount } } } }` on `http://phoenix:6006/graphql` | chat 200 and `traceCount` increments (measured 4 -> 5); `litellm_settings.callbacks: ["otel"]` + `OTEL_EXPORTER_OTLP_ENDPOINT: http://phoenix:6006` |
 | Vault admin gated | `GET /admin` on `vault.lab.internal` without vs with basic auth (creds `comfy`/`llm` from `exports\app-basic-auth.txt`) | `401` / `200`; `/` and `/alive` stay `200` |
 
@@ -34,7 +34,7 @@ Last full pass: 2026-11-15 (service expansion) — all rows green except chat 50
 | Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
 | Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps`, key `app-key`. Anonymous `GET http://garage:3900/` → `403 AccessDenied` (listener alive). **S3 write/read/delete proven** by `scripts/s3-selftest.py` (stdlib SigV4: PUT 200, GET body match, DELETE 204, bucket re-create 409 BucketAlreadyOwnedByYou = owned). No application uses S3 yet |
-| Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | one leaf per vhost (14/14: lab, kuma, vault, llm, n8n, comfy, factory, postiz, twenty, search, chat, stats, watch, ask), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically |
+| Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | one leaf per vhost (13/13: lab, kuma, vault, llm, n8n, comfy, factory, postiz, twenty, search, chat, stats, watch), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically |
 | Postiz ↔ Temporal | `docker exec postiz printenv TEMPORAL_ADDRESS` + TCP `temporal:7233` from the postiz container | `temporal:7233`, `tcp ok`; `temporal operator namespace list` → namespace `default` `Registered` |
 | ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
 | Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
@@ -43,8 +43,8 @@ Last full pass: 2026-11-15 (service expansion) — all rows green except chat 50
 ## Monitoring and alerts
 | Phase | Command | Expected |
 |---|---|---|
-| Monitors (16) | `node C:\lab\scripts\kuma-monitors.cjs` (KUMA_URL/USER/PASS + `NODE_EXTRA_CA_CERTS=exports\root.crt`) | idempotent add/remove; 8 old + 8 new monitors (twenty, searxng, open-webui, umami, changedetection, whisper, phoenix, vane); prints `beat <name>: UP`, and `open-webui` is DOWN until its container exists |
-| Live monitor list | sqlite snapshot of the Kuma DB: `docker cp uptime-kuma:/app/data/kuma.db` then `select name from monitor` | 16 rows: changedetection, comfyui-health, factory, garage, litellm, n8n, ollama, open-webui, phoenix, postiz, searxng, twenty, umami, vane, vaultwarden, whisper |
+| Monitors (15) | `node C:\lab\scripts\kuma-monitors.cjs` (KUMA_URL/USER/PASS + `NODE_EXTRA_CA_CERTS=exports\root.crt`) | idempotent add/remove; 8 old + 7 new monitors (twenty, searxng, open-webui, umami, changedetection, whisper, phoenix); prints `beat <name>: UP`, and `open-webui` is DOWN until its container exists |
+| Live monitor list | sqlite snapshot of the Kuma DB: `docker cp uptime-kuma:/app/data/kuma.db` (+ `kuma.db-wal`, `kuma.db-shm` — WAL holds the newest rows) then `select name from monitor` | 15 rows: changedetection, comfyui-health, factory, garage, litellm, n8n, ollama, open-webui, phoenix, postiz, searxng, twenty, umami, vaultwarden, whisper |
 | Not monitored on purpose | — | `browserless` (isolated on `core_render`, no DNS from Kuma) and `temporal` (internal to the Postiz stack): a monitor there would be a permanent false DOWN. Renderer health is covered by `/verify` + the rag-daily workflow. |
 | Telegram channel | `node C:\lab\scripts\kuma-alert.cjs` (env in script header) | updates channel in place, never duplicates |
 | Self-watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1 -SimulateFail` then without `-SimulateFail` | one alert per episode, then `recovered` |
@@ -88,7 +88,7 @@ Last full pass: 2026-11-15 (service expansion) — all rows green except chat 50
 | CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
 | Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` |
 | Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and both workers' `settings->>'errorWorkflow'` equal the error-handler row's id |
-| Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 8 original vhosts through Caddy (state `kuma-watchdog.edge.state`). Gap: the 6 new vhosts are not in its probe list yet (`scripts/kuma-watchdog.ps1`), so `chat` 502 never alerts |
+| Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes every live vhost through Caddy (8 original + twenty, search, stats, watch; state `kuma-watchdog.edge.state`). `chat` is deliberately unprobed (502 by design while open-webui's pull is unresolved) |
 
 ## Multi-device access
 | Phase | Command | Expected |

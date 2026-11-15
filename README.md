@@ -2,7 +2,7 @@
 
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
-22 containers today (23 once `open-webui` finishes pulling its image).
+21 containers today (22 once `open-webui` finishes pulling its image).
 
 ## Two roots
 
@@ -21,13 +21,13 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source |
-| `scripts` | stack.ps1, hosts-admin.ps1 (14 hostnames; run it as admin to write the Windows hosts file) |
+| `scripts` | stack.ps1, hosts-admin.ps1 (13 hostnames; run it as admin to write the Windows hosts file) |
 | `docs` | architecture and runbooks |
 
 ## Services (service expansion)
 
 Every URL goes through Caddy (`tls internal`); "internal" means no vhost — reach it by container name.
-The 6 new hostnames are in `scripts/hosts-admin.ps1` but **not yet in the Windows hosts file** (needs admin).
+The 5 new hostnames are in `scripts/hosts-admin.ps1` but **not yet in the Windows hosts file** (needs admin).
 
 | Service | URL | Purpose |
 |---|---|---|
@@ -35,7 +35,6 @@ The 6 new hostnames are in `scripts/hosts-admin.ps1` but **not yet in the Window
 | searxng | https://search.lab.internal | private metasearch |
 | umami | https://stats.lab.internal | web analytics (DB `umami`) |
 | changedetection | https://watch.lab.internal | page-change watcher |
-| vane | https://ask.lab.internal | AI answer/search UI over local models |
 | open-webui | https://chat.lab.internal (502 until it pulls) | chat UI for LiteLLM/Ollama |
 | whisper-asr | internal only (`http://whisper-asr:9000`) | speech-to-text |
 | phoenix | internal only (`http://phoenix:6006`) | LLM trace collector (LiteLLM OTel) |
