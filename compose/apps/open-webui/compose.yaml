@@ -7,7 +7,20 @@ networks:
 
 services:
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main@sha256:59b912d4246103c7285de0e9a5f2f6586614c06b4c4e46edc51a8f29e7b099a5
+    # Locally built from the official v0.13.3 release tarball (compose/apps/open-webui/Dockerfile):
+    # the published ghcr.io/open-webui/open-webui layers cannot be fetched from this host (two large
+    # blobs loop on "Retrying" forever, small ones succeed), so the project's own Dockerfile is built
+    # against Docker Hub bases instead. No registry digest to pin: same documented exception as
+    # whisper-cpp:local and content-factory:0.1.0 in docs/SECURITY-SCAN.md. Rebuild with
+    # `docker compose --project-directory C:\lab\compose\apps\open-webui build`.
+    image: open-webui:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        OPEN_WEBUI_VERSION: "0.13.3"
+        BUILD_HASH: "v0.13.3-local"
+        BUILD_CHANNEL: "local"
     container_name: open-webui
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -25,11 +38,13 @@ services:
       - D:/lab-data/open-webui:/app/backend/data
     networks: [edge]
     expose: ["8080"]
+    # The runtime image ships curl; start_period covers the first-boot SQLite/migration run (~2 min).
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 180s
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}

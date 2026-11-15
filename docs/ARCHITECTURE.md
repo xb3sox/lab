@@ -23,8 +23,8 @@ LAN ─────────────────────────�
         GPU lane: Ollama XOR ComfyUI (never both)
 ```
 
-Current fleet: **21 containers in 12 stacks** (`core`, `work`, `heavy`, and 9 app compose dirs;
-`open-webui` has no container yet). See `README.md` for the service/URL table.
+Current fleet: **22 containers in 12 stacks** (`core`, `work`, `heavy`, and 9 app compose dirs,
+`open-webui` included). See `README.md` for the service/URL table.
 
 ## Modes — the core mechanism for a shared PC
 
@@ -42,8 +42,8 @@ and the GPU away from whatever the human is doing. Tenant stacks are started dir
 ## Routing
 
 13 Caddy sites: 11 in `config/caddy/Caddyfile`, plus `comfy` and `llm` in the gitignored
-`config/caddy/auth.caddyfile` (they carry bcrypt hashes). 12 are live; `chat` answers 502 because
-`open-webui` has no container.
+`config/caddy/auth.caddyfile` (they carry bcrypt hashes). All 13 are live (`chat` is served by the
+locally built `open-webui:local`).
 
 | Site | Upstream |
 |---|---|
@@ -59,7 +59,7 @@ and the GPU away from whatever the human is doing. Tenant stacks are started dir
 | `search` | `searxng:8080` |
 | `stats` | `umami:3000` |
 | `watch` | `changedetection:5000` |
-| `chat` | `open-webui:8080` (502 while the image is pending) |
+| `chat` | `open-webui:8080` (local build, `open-webui:local`) |
 
 Expected status codes per site: `docs/VERIFICATION.md`; the human-facing list is `README.md`.
 
@@ -201,12 +201,13 @@ container cannot resolve `*.lab.internal` (that DNS lives on the Windows host).
 
 - `comfyui-health` probes `http://content-factory:8000/health/comfy`, not ComfyUI directly: ComfyUI is
   on `core_gpu` and only the app may reach it. A 503 there means ComfyUI is down.
-- `open-webui` is DOWN by design until its container exists.
 - Not monitored on purpose: `browserless` (isolated `core_render`, no DNS from Kuma) and `temporal`
   (internal to the Postiz stack) — a monitor there would be a permanent false DOWN. Renderer health
   is covered by `/verify` and the rag-daily workflow.
-- Compose healthchecks: only **7 of the 21** containers declare one (`postgres`, `redis`,
-  `uptime-kuma`, `vaultwarden`, `content-factory`, `whisper-asr`, `twenty`). The other 14 (`caddy`,
+- All 15 monitors, `open-webui` included, are UP since the local build (2026-11-16); it was the only
+  one DOWN by design before that.
+- Compose healthchecks: **8 of the 22** containers declare one (`postgres`, `redis`, `uptime-kuma`,
+  `vaultwarden`, `content-factory`, `whisper-asr`, `twenty`, `open-webui`). The other 14 (`caddy`,
   `n8n`, `comfyui`, `litellm`, `ollama`, `postiz`, `temporal`, `browserless`, `garage`, `searxng`,
   `umami`, `changedetection`, `phoenix`, `twenty-worker`) have none, so
   `docker ps --filter health=unhealthy` is silent about them — Kuma, the edge watchdog and the backup
@@ -222,9 +223,9 @@ which covers three things Kuma cannot see, one Telegram message per episode + on
 |---|---|---|
 | kuma | Kuma answers < 500 at `https://kuma.lab.internal` | `kuma-watchdog.state` |
 | backup | newest `pg-*.sql.gz` >26 h old, <1 KB, or `lab-backup` `LastTaskResult` failure | `kuma-watchdog.backup.state` |
-| edge | probes all 12 live vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost outage alerts instead of hiding behind "Kuma down" | `kuma-watchdog.edge.state` |
+| edge | probes all 13 live vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost outage alerts instead of hiding behind "Kuma down" | `kuma-watchdog.edge.state` |
 
-`chat` is deliberately not probed (502 by design). Remaining gap: if the Windows host itself dies,
+Remaining gap: if the Windows host itself dies,
 nothing alerts — that needs offsite, which does not exist yet.
 
 ## Backups (local only, chosen)
@@ -359,7 +360,7 @@ in `README.md`; the semantics that matter:
 - agent-browser (Windows) cannot read the Windows CA store and `--ca-cert` is Linux-only: always pass
   `--ignore-https-errors` (it hangs without it).
 - `ghcr.io` blob fetches are throttled from this host (~7 MB/min) — that is why whisper-asr is a local
-  build and why `open-webui` is still pending.
+  build and why `open-webui` is a local build too (2026-11-16, ghcr blobs still unreachable).
 
 ## Resource budget (20 GB cap)
 
@@ -370,12 +371,13 @@ in `README.md`; the semantics that matter:
 | Postgres | 0.1 | 0.3 |
 | n8n | 0.9 | 1.5 |
 | LiteLLM + Ollama | 0.9 | 1.5 |
-| Tenant apps (9) | 4.9 | 6.0 |
+| Tenant apps (11 containers in 9 dirs) | 5.5 | 6.5 |
 | **core + work** | **~3 GB** | **~11 GB** |
 | heavy add-ons | +3–8 | +8 |
 
-Live 2026-11-16: ~9–10 GiB of the 19.53 GiB cap across all 21 containers, the 9 tenant containers
-~5.0 GiB of it. Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
+Live 2026-11-16: 9.2 GiB of the 19.53 GiB cap across all 22 containers, the 11 tenant containers
+5.5 GiB of it (`open-webui` alone is 860 MiB). Windows keeps ~10 GB. Deferred: Metabase (+2 GB),
+Langfuse (+6 GB, ClickHouse on SATA).
 
 ## Decisions
 

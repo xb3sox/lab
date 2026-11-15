@@ -1,4 +1,4 @@
-# Image vulnerability scan — 2026-11-14 (Trivy 0.58.1)
+# Image vulnerability scan — 2026-11-16 (Trivy 0.58.1)
 
 Method: `scripts/scan-images.ps1` (pinned `aquasec/trivy:0.58.1`, cached vuln DB in the `trivy-cache` volume).
 Earlier rounds pulled Docker Hub/mcr images remotely and scanned `ghcr.io/*` or locally built tags from a
@@ -9,10 +9,12 @@ Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min abor
 `context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
 check the JSON is non-empty before trusting a "0 findings").
 
-## Current state (20 images: 14 original + 6 of 7 new, 2026-11-15)
+## Current state (21 images: the 2026-11-15 set of 20 + `open-webui:local`)
 
-Reproduced 2026-11-15 23:16 by `pwsh -File scripts\scan-images.ps1` over the 20 running images
-(`summary-current.json` now holds those 20 rows; vane stays below as a history row only).
+The 20 rows below were reproduced 2026-11-15 23:16 by `pwsh -File scripts\scan-images.ps1`
+(`summary-current.json` holds those 20; vane stays below as a history row only). The `open-webui:local`
+row was added 2026-11-16 01:37 with the same command and the same cached DB, so the platform total
+below is the 20-image total plus that one row (a full re-run of `scan-images.ps1` re-derives all 21).
 
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
@@ -29,18 +31,24 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 | `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
 | `whisper-cpp:local` (whisper.cpp v1.9.5, debian bookworm) | 1 | 0 | 105 | local build, scanned by image id 2026-11-15; the 1 CRITICAL is zlib `CVE-2023-45853` with no Debian fix; rebuild = `docker compose --project-directory compose/apps/whisper build`; internal-only, no vhost; model `ggml-small.bin` from `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin` (487,601,967 B, sha256 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) at `D:\lab-data\whisper\`; the model is covered since `dir-whisper-20261116-0012.tar.gz` (446.8 MB, verified to contain `whisper/ggml-small.bin`); earlier dumps were empty |
+| `open-webui:local` (open-webui v0.13.3, node 22 build + python 3.12 slim/trixie) | 13 | 4 | 381 | local build, scanned by image id 2026-11-16 (`sha256:8be40432…`; the compose-built tag `a8494b0b` has the same 21 layers, so this row covers the running container); the project's own Dockerfile from the v0.13.3 release tarball (ghcr layers never fetch here), bases pinned `node:22-alpine3.20@sha256:2289fb1f…` + `python:3.12-slim-trixie@sha256:5e2bdb1b…`; no registry digest — the documented `build:` exception, same as `content-factory:0.1.0` and `whisper-cpp:local`; the 4 fixable criticals are upstream Python pins (Authlib 1.9.0, PyJWT 2.14.0, sentence-transformers 5.6.0, unstructured 0.24.0), the other 9 are Debian 13.7 packages with no trixie fix yet (libmariadb, libxml2, chromadb); rebuild = `docker compose --project-directory compose/apps/open-webui build`; vhost `chat.lab.internal` (200), passes through Caddy only |
 | `ghcr.io/umami-software/umami:postgresql-v2.16` | 13 | 13 | 110 | fixable on a newer tag |
 | `dgtlmoon/changedetection.io:0.70.3` | 4 | 0 | 127 | no fix available in this tag |
 | `arizephoenix/phoenix:version-21.1.0` | 0 | 0 | 89 | internal-only |
 | `twentycrm/twenty:v2.58.2` | 0 | 0 | 76 | |
 | `searxng/searxng:2026.11.15-2d500cb6b` | 0 | 0 | 0 | clean |
 
-**Platform total: 143 CRITICAL (116 fixable) / 3180 HIGH. Without ComfyUI: 37 critical (26 fixable).**
+**Platform total: 156 CRITICAL (120 fixable) / 3561 HIGH over 21 images. Without ComfyUI: 50
+critical (30 fixable).**
+
+Arithmetic: the 20-image set measured 2026-11-15 is 143 / 116 / 3180; adding `open-webui:local`
+(13 crit / 4 fixable / 381 HIGH) gives 143+13 = **156**, 116+4 = **120**, 3180+381 = **3561**, over
+20+1 = **21 images**. ComfyUI-free figures: 37+13 = 50 critical, 26+4 = 30 fixable.
 
 Derivation if you need to re-add a row: the pre-Vane set was 341 crit / 286 fixable / 6461 HIGH;
 removing vane gives 204 / 158 / 4351, then the whisper-asr swap (62 crit / 42 fixable / 1276 HIGH ->
-1 / 0 / 105) gives today's totals. The expansion set that remains is 18 CRITICAL (13 fixable) /
-507 HIGH — whisper alone is 1 of those.
+1 / 0 / 105) gives 143 / 116 / 3180, then open-webui's row gives today's totals. The expansion set
+that remains is 18 CRITICAL (13 fixable) / 507 HIGH — whisper alone is 1 of those.
 
 ## ComfyUI: why it stays, and the compensating controls
 
@@ -59,6 +67,7 @@ image is a project of its own, not a security patch.
 | `uptime-kuma` 9 fixable | 1.23 is EOL and 2.x measures worse; migrating the monitor DB buys nothing yet. |
 | `pgvector` 1 fixable | Go stdlib inside the published image; only an upstream rebuild helps. |
 | `comfyui` 106 | see above. |
+| `open-webui` 13 crit (4 fixable) | Upstream Python pins (Authlib, PyJWT, sentence-transformers, unstructured) — patching them means differencing the app image, and the Debian 13 criticals are no-fix. Tracked in the ledger, rebuilt from the release tarball on a base bump. |
 
 ## History — original scan before any patch
 
@@ -99,5 +108,5 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 | 2026-11-14 | content-factory (our build) | base pinned to python:3.12-slim@sha256:5e2bdb1b…, apt-get upgrade added, deps bumped | 55 HIGH → 47 HIGH, 0 CRITICAL; every remaining HIGH is FixedVersion: none (Debian-side, nothing to apply). /health 200, unauth 401, /ingest + /rag/ask + /verify + /review all pass, full rag-regression.py 6/6 PASS |
 | 2026-11-14 | vaultwarden | 1.37.5 (Debian) → 1.37.5-alpine@sha256:bbe684a0… | 4 crit/168 high → **0 crit/0 high**; same /data volume, /alive 200, /admin 200, db.sqlite3 + sa_key.pem intact |
 | 2026-11-14 | scan coverage | pgvector + postiz scanned from docker save archives | pgvector: 4 crit (3 no-fix OS, 1 Go stdlib), 140 high (25 fixable); postiz: 0/0. Only comfyui remains unscanned (8.9 GB) |
-| 2026-11-15 | n8n | 1.123.96 → 2.47.7@sha256:b4b90747… (stable channel) | 10 crit/66 high → **0 crit/18 high**; pg dump + n8ndata tar taken first and the dump verified to contain the n8n DB + workflow_entity rows; 2.x DB migrations ran clean on boot; both workflows published and `n8n-sync.ps1` says live == committed; signed webhook 200 / 500 / 401; rag-daily executed success (1/1 source ok); restore drill PASSED on the post-migration dump |
+| 2026-11-16 | open-webui | `ghcr.io/open-webui/open-webui:main@sha256:59b912d4…` (never pulled — ghcr blobs unreachable) → locally built `open-webui:local` (v0.13.3) | 13 crit (4 fixable) / 381 HIGH; `/health` 200 internally and through Caddy (`chat` 200, was 502), container healthy with 0 restarts, Kuma `open-webui` monitor UP by itself, lint clean, gate 8/8 PASS | 10 crit/66 high → **0 crit/18 high**; pg dump + n8ndata tar taken first and the dump verified to contain the n8n DB + workflow_entity rows; 2.x DB migrations ran clean on boot; both workflows published and `n8n-sync.ps1` says live == committed; signed webhook 200 / 500 / 401; rag-daily executed success (1/1 source ok); restore drill PASSED on the post-migration dump |
 

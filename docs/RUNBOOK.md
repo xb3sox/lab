@@ -8,10 +8,9 @@ path for a machine with nothing on it.
 Follow it top to bottom. Every step has a **Why** (one line) and a **Check** (what you must see
 before moving on). If a Check fails, stop — the next step depends on it.
 
-Target state when this runbook is done: **21 containers in 12 stacks (3 stacks + 9 `compose/apps`
-dirs; `open-webui` is the 22nd once its image pulls), 13 Caddy sites / 12 live vhosts, none
-unhealthy, only Caddy publishing ports, `scripts/lint.ps1` clean, 15 Kuma monitors, restore drill
-PASSED.**
+Target state when this runbook is done: **22 containers in 12 stacks (3 stacks + 9 `compose/apps`
+dirs, `open-webui` included), 13 Caddy sites / 13 live vhosts, none unhealthy, only Caddy publishing
+ports, `scripts/lint.ps1` clean, 15 Kuma monitors all UP, restore drill PASSED.**
 
 ---
 
@@ -290,7 +289,7 @@ Mount map these come from (verbatim from the compose files):
 | `changedetection` | changedetection | `/datastore` |
 | `whisper` | whisper-asr | `/models` |
 | `phoenix` | phoenix | `/data` |
-| `open-webui` | open-webui (once it runs) | `/app/backend/data` |
+| `open-webui` | open-webui | `/app/backend/data` (SQLite + model cache) |
 | `searxng\settings.yml` | searxng | `/etc/searxng/settings.yml` (file bind, generated) |
 | `backups\staging` | lab-backup + restore | host only |
 | `exports` | scripts, credentials, CA, watchdog state | host only |
@@ -540,21 +539,23 @@ GTX 1060; ComfyUI listens on `18188` (`expose`, never published).
 ### 6.4 apps (one tenant per compose file; `stack.ps1` does not cover these)
 
 ```powershell
-# content-factory and whisper are the only images any compose file builds
+# content-factory, whisper and open-webui are the only images any compose file builds
 docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
 docker compose --project-directory C:\lab\compose\apps\whisper up -d --build
+# open-webui is a local build too (ghcr layers never fetch here): ~24 min, 4.64 GB, upstream
+# Dockerfile + v0.13.3 tarball. First boot initialises SQLite (~2 min).
+docker compose --project-directory C:\lab\compose\apps\open-webui up -d --build
 foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') {
   docker compose --project-directory "C:\lab\compose\apps\$a" up -d
 }
-# open-webui: `up -d` only once its image pull succeeds; until then chat stays 502 and the
-# open-webui Kuma monitor stays DOWN by design.
 ```
 
 **Why** `scripts/stack.ps1` has `ValidateSet('core','work','heavy')`, so tenant stacks are driven
-directly (the documented command in `README.md`). `--build` is required for the two in-repo images:
-`content-factory:0.1.0` and the local `whisper-cpp:local` (ghcr blob pulls are throttled here), neither
-of which is in a registry. Postiz needs `temporal` beside it (same compose file, `temporal:7233`).
-**Check** `(docker ps -q | Measure-Object).Count` → **21** (22 once open-webui pulls);
+directly (the documented command in `README.md`). `--build` is required for the three in-repo images:
+`content-factory:0.1.0`, the local `whisper-cpp:local` and `open-webui:local` (ghcr blob pulls are
+throttled here), none of which is in a registry. Postiz needs `temporal` beside it (same compose file,
+`temporal:7233`).
+**Check** `(docker ps -q | Measure-Object).Count` → **22**;
 `docker ps --filter health=unhealthy -q` empty; `docker ps --format '{{.Names}} {{.Ports}}'` shows
 ports on **caddy only**.
 
@@ -631,9 +632,9 @@ node C:\lab\scripts\kuma-monitors.cjs     # adds its 10; prints beats
 **Why the split** monitor definitions live in Kuma's sqlite volume, not in the repo; only the 10 that
 the script knows are reproducible from code. `browserless` and `temporal` are deliberately **not**
 monitored (isolated networks ⇒ permanent false DOWN); `comfyui-health` probes the app because ComfyUI
-is on `core_gpu`; `open-webui` stays DOWN until its container exists.
-**Check** `node kuma-monitors.cjs` ends with `all monitored services up` (or the expected
-`open-webui: DOWN`); the UI shows **15** monitors, all linked to `telegram`. Cross-check with
+is on `core_gpu`; `open-webui` is UP since it became a local build (2026-11-16).
+**Check** `node kuma-monitors.cjs` ends with `all monitored services up` (all 15 beats UP,
+`open-webui` included); the UI shows **15** monitors, all linked to `telegram`. Cross-check with
 `docs/VERIFICATION.md` ("Live monitor list").
 
 ### 7.3 Scheduled tasks (all via `conhost.exe --headless`)
@@ -738,7 +739,7 @@ The three gates that decide whether this rebuild is done:
 ```powershell
 pwsh -File C:\lab\scripts\lint.ps1              # -> "lint: clean (12 compose files, 13 Caddy sites)"
 pwsh -File C:\lab\scripts\restore-drill.ps1     # -> "RESTORE DRILL PASSED", counts equal live
-docker ps -q | Measure-Object                   # -> Count = 21 (22 once open-webui pulls)
+docker ps -q | Measure-Object                   # -> Count = 22
 ```
 
 **Why** `lint.ps1` encodes the invariants (only Caddy publishes, `cap_drop: [ALL]` +

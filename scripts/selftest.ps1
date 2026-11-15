@@ -5,9 +5,9 @@
 # Steps (see docs/VERIFICATION.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
 #   b. every compose stack renders: core, work, heavy, apps/content-factory, apps/postiz
-#   c. at least 21 containers and none unhealthy
+#   c. at least 22 containers and none unhealthy
 #   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
-#   e. 12 live vhosts answer through Caddy (chat is noted while open-webui is pending)
+#   e. 13 live vhosts answer through Caddy (all Caddy sites, open-webui included)
 #   f. content-factory auth: /rag/stats needs x-api-key, and ?token= stays refused
 #   g. RAG similarity floor: an unrelated query returns no hits
 #   h. newest pg dump is fresh (< 26 h) and non-empty (> 1 KB)
@@ -79,10 +79,10 @@ Step 'compose render (5 stacks)' {
 }
 
 # ---- c. container count and health ---------------------------------------------------------
-Step 'containers >=21 / none unhealthy' {
+Step 'containers >=22 / none unhealthy' {
     $n = @(docker ps -q).Count
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
-    if ($n -lt 21) { return "expected at least 21 containers, found $n" }
+    if ($n -lt 22) { return "expected at least 22 containers, found $n" }
     if ($unhealthy.Count) { return "unhealthy: $($unhealthy -join ',')" }
     return $null
 }
@@ -126,13 +126,14 @@ $vhosts = [ordered]@{
     'search.lab.internal'  = 200
     'stats.lab.internal'   = 307
     'watch.lab.internal'   = 200
+    'chat.lab.internal'    = 200
 }
 if ($SkipLive) {
-    Skip 'live vhosts (12)'
+    Skip 'live vhosts (13)'
     Skip 'content-factory auth'
     Skip 'RAG similarity floor'
 } else {
-    Step 'live vhosts (12)' {
+    Step 'live vhosts (13)' {
         $bad = @()
         foreach ($h in $vhosts.Keys) {
             $why = Probe $h '/' @() ([string]$vhosts[$h])

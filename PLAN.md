@@ -5,63 +5,54 @@ continuation plan; `AGENTS.md` holds the rules, `README.md` the service list, `d
 the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` the CVE ledger,
 `docs/RUNBOOK.md` the bare-Windows rebuild.
 
-## State at handoff (verified 2026-11-15, re-verify before trusting)
+## State at handoff (verified 2026-11-16, re-verify before trusting)
 
-- 21 containers in 12 stacks, none unhealthy; only Caddy publishes ports.
-- 13 Caddy sites, **12 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
-  `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200.
-  `chat` = **502 by design** (open-webui image never pulled).
-- 15 Uptime Kuma monitors; `open-webui` is DOWN on purpose. Watchdog: Kuma liveness + backup
-  freshness/failure + all Caddy vhosts (except `chat`).
-- CVEs: **143 CRITICAL (116 fixable) / 3180 HIGH** over 20 images. ComfyUI alone is 106/1972.
+- 22 containers in 12 stacks, none unhealthy; only Caddy publishes ports.
+- 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
+  `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200,
+  `chat` 200 (open-webui, locally built).
+- 15 Uptime Kuma monitors, all UP including `open-webui`. Watchdog: Kuma liveness + backup
+  freshness/failure + all 13 Caddy vhosts.
+- CVEs: **156 CRITICAL (120 fixable) / 3561 HIGH** over 21 images (open-webui:local alone is 13/4/381).
+  ComfyUI alone is 106/1972.
 - n8n 2.47.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`), publish-based sync.
 - Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.
 
 ## Done recently (do not redo)
 
-`f48e846` hosts script exact-match + prune · `e608240` HANDOFF folded into the core docs and deleted ·
+**open-webui DONE (2026-11-16):** 22nd container, `chat` live at 200. The ghcr layers never fetch here
+(two large blobs loop on "Retrying"), so it is built locally as **`open-webui:local`** from the
+official v0.13.3 release tarball with the project's own Dockerfile:
+`compose/apps/open-webui/Dockerfile` (upstream file, two marked adaptations: source tarball instead of
+build context, and `uv` from PyPI instead of the ghcr build-context mount; bases pinned to
+`node:22-alpine3.20@sha256:2289fb1f…` and `python:3.12-slim-trixie@sha256:5e2bdb1b…`).
+Recipe: `docker compose --project-directory C:\lab\compose\apps\open-webui build` (~24 min; 4.64 GB),
+then `up -d`; first boot initialises SQLite under `D:\lab-data\open-webui` (~2 min).
+Same documented local-build exception as whisper. Earlier: `f48e846` hosts script exact-match + prune ·
+`e608240` HANDOFF folded into the core docs and deleted ·
 `d93b2c8` docs for whisper · `1f08338` whisper-asr replaced by locally built `whisper-cpp:local`
 (v1.9.5, 62 crit → 1) · `71f0e7e` Vane removed (was 137 crit) · `2f7c767` service-expansion merge ·
 `3b4a5a5`/`f939c82` change gate + content-factory hardening.
 
 ## Open work, in priority order
 
-1. **FIRST TASK OF THE NEXT SESSION — open-webui is the only missing service.** `chat` is **502** and
-   stays 502 until this lands (22nd container; its Kuma monitor stays DOWN meanwhile). ghcr.io blob
-   fetches are throttled to ~7 MB/min from this host (Docker and crane both stall; gcr.io, Docker Hub,
-   GitHub and Hugging Face are fast), so this is **two scoped options — pick one, neither is started**:
-   a. **Deferred pull.** Prerequisite: ghcr blob throughput must be back to normal, so test it first —
-      `docker pull` a small ghcr image and watch the MB/s. **Abort below 30 MB/s**: at ~7 MB/min a
-      digest-pinned blob restarts from zero after every stall, which is the dead end this replaces.
-      Retry only when the test passes: `docker pull ghcr.io/open-webui/open-webui:main@sha256:59b912d4…`
-      — the compose file already pins that digest, so nothing else changes.
-   b. **Local build** (no ghcr blobs; same shape as whisper's `whisper-cpp:local`). Expected work: add
-      `compose/apps/open-webui/Dockerfile` — multi-stage, node build of the app from its GitHub
-      release tarball on a pinned Docker Hub base (e.g. `node:22-bookworm-slim@sha256:…`), then a slim
-      runtime stage serving the app on 8080 — then point `compose/apps/open-webui/compose.yaml` at
-      `image: open-webui:local` + `build:` and keep `container_name: open-webui`. Budget **~30–60 min
-      CPU** for the build. (A locally built image has no registry digest; lint exempts it, same
-      documented exception as whisper/content-factory in `docs/SECURITY-SCAN.md`.)
-   Either way, then: `docker compose --project-directory C:\lab\compose\apps\open-webui up -d`, create
-   the admin in the UI, keep `ENABLE_SIGNUP=false`, verify
-   `docker exec caddy wget -qO- http://open-webui:8080/health`, add `chat` to `scripts/selftest.ps1`
-   and `scripts/kuma-watchdog.ps1`, and let the Kuma monitor turn green by itself.
-2. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
+1. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
    `core_gpu`. Real migration, needs a plan; compensating controls are documented in SECURITY-SCAN.
-3. **First-run UI setup (user, or ask before touching):** Twenty workspace/admin at
+2. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
+   (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
-   watch at `watch.lab.internal`, Vane is gone (its `ask` hostname was removed).
-4. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
+   watch at `watch.lab.internal`.
+3. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
    (healthchecks.io/UptimeRobot) is the only way to notice a dead PC. Needs a free account (user).
-5. **Offsite backup** — restic to a rotated USB drive; blocked on the user providing the drive.
-6. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
-   critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable.
-7. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
+4. **Offsite backup** — restic to a rotated USB drive; blocked on the user providing the drive.
+5. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
+   critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
+6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
+7. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
-   deliberate: 13.5 GB reclaimable in images/build cache — do not blind-prune (see Traps).
+   deliberate: ~13 GB reclaimable in images/build cache — do not blind-prune (see Traps).
 
 ## Blocked on the user
 
@@ -82,7 +73,9 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 
 ## Traps that still bite
 
-- `chat` 502 and the DOWN `open-webui` monitor are expected until the image exists.
+- open-webui is a local build: rebuild it, never pull it — `docker compose --project-directory
+  C:\lab\compose\apps\open-webui build` (upstream Dockerfile + tarball in the image build, ~24 min).
+  Its data dir is `D:\lab-data\open-webui` (SQLite + model cache).
 - Task Scheduler windows: all lab tasks run through `conhost.exe --headless`; `-WindowStyle Hidden`
   still flashes and S4U needs admin.
 - Caddy has `admin off`, so a Caddyfile change needs `docker restart caddy` (1 s), not `caddy reload`.

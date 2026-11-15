@@ -3,9 +3,9 @@
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
 
-**21 containers in 12 stacks · 13 Caddy sites, 12 live vhosts · 15 Uptime Kuma monitors.**
-`open-webui` compose + `.env` exist but its image has not pulled: `chat` is 502 until it does
-(22nd container). Vane was removed 2026-11-15 (137 CRITICAL, unmaintained).
+**22 containers in 12 stacks · 13 Caddy sites, 13 live vhosts · 15 Uptime Kuma monitors, all UP.**
+Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a local build
+(`open-webui:local`, v0.13.3) because its ghcr layers do not fetch from this host.
 
 ## Two roots
 
@@ -46,14 +46,14 @@ by container name. Expected codes are the live baseline (see `docs/VERIFICATION.
 | SearXNG | https://search.lab.internal | 200 (private metasearch) |
 | Umami | https://stats.lab.internal | 307 (DB `umami`) |
 | changedetection | https://watch.lab.internal | 200 (page-change watcher) |
-| open-webui | https://chat.lab.internal | **502** until its image pulls |
+| open-webui | https://chat.lab.internal | 200 (local `open-webui:local` build, v0.13.3) |
 | whisper-asr | internal `http://whisper-asr:9000` | no vhost; local `whisper-cpp:local` build |
 | phoenix | internal `http://phoenix:6006` | no vhost; LiteLLM OTel trace collector |
 
 Stacks: `core` (caddy, postgres, redis, uptime-kuma, vaultwarden, garage) · `work` (n8n, litellm,
 ollama, browserless) · `heavy` (comfyui) · `apps/content-factory` · `apps/postiz` (postiz + temporal) ·
 `apps/twenty` (twenty + twenty-worker) · `apps/searxng` · `apps/umami` · `apps/changedetection` ·
-`apps/whisper` · `apps/phoenix` · `apps/open-webui` (no container yet).
+`apps/whisper` · `apps/phoenix` · `apps/open-webui` (local build, `open-webui:local`).
 
 Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps`. MinIO was dropped
 (stopped publishing images 23 Oct 2025).
@@ -124,4 +124,6 @@ Summarised; `AGENTS.md` is authoritative.
 - One Postgres container, one database + role per tenant.
 - Databases use named volumes. Only models, media, objects, backups, exports, reports and per-app host dirs live on `D:\lab-data`.
 - Pin image tags (`tag@sha256`). Never `:latest` — Pascal kernels break silently on upgrade.
+  Locally built images have no registry digest to pin; `build:` makes them exempt in `lint.ps1`
+  (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`).
 - Core auto-starts. Work and heavy are started on demand.

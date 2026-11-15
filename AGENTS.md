@@ -5,10 +5,10 @@ shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tails
 Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (never in git).
 Workflows are code.
 
-Baseline — re-verify, never trust prose: **21 containers in 12 stacks · 13 Caddy sites, 12 live
-vhosts (`chat` 502 while open-webui's image is pending) · 15 Uptime Kuma monitors · 143 CRITICAL
-(116 fixable) / 3180 HIGH over 20 images.** Details and tables: `README.md` (services, URLs) and
-`docs/ARCHITECTURE.md` (wiring, data, monitoring).
+Baseline — re-verify, never trust prose: **22 containers in 12 stacks · 13 Caddy sites, 13 live
+vhosts · 15 Uptime Kuma monitors, all UP · 156 CRITICAL (120 fixable) / 3561 HIGH over 21 images.**
+`open-webui` is a local build (`open-webui:local`, v0.13.3). Details and tables: `README.md`
+(services, URLs) and `docs/ARCHITECTURE.md` (wiring, data, monitoring).
 
 ## Read order
 
@@ -30,7 +30,9 @@ vhosts (`chat` 502 while open-webui's image is pending) · 15 Uptime Kuma monito
   `D:\lab-data\<app>` (or `media\<app>`), and that dir added to `scripts/backup.ps1`. Also add the
   Caddy block, the name to `scripts/hosts-admin.ps1`, and a Kuma monitor to `scripts/kuma-monitors.cjs`.
 - Pin every image by `tag@sha256` (`@sha256` alone is fine). Never `:latest`. Read
-  `docs/SECURITY-SCAN.md` before touching any image; update it after a bump.
+  `docs/SECURITY-SCAN.md` before touching any image; update it after a bump. Locally built images
+  (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) have no registry digest: a
+  `build:` block is the documented exception, and their Dockerfiles pin the base images by digest.
 - Never print, commit, or move secrets (list under **Secrets**).
 - Workflows are code: edit `apps/verify/workflow-*.json` (keep the `id` field), commit, then run
   `scripts/n8n-sync.ps1` (import -> `n8n publish:workflow` -> restart -> diff against Postgres).
@@ -83,7 +85,7 @@ pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, ex
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```
 
-Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 21,
+Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 22,
 no unhealthy, only caddy publishes. The DNS task runs `conhost.exe --headless node.exe scripts\lab-dns.js`;
 the old `lab-dns-run.ps1` wrapper is gone.
 
