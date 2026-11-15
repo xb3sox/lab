@@ -1,5 +1,5 @@
 # Invariant lint for the lab platform. Exits non-zero on any violation, so it can gate restarts.
-# Checks (see HANDOFF "Invariants"):
+# Checks (see AGENTS.md "Hard rules" + docs/ARCHITECTURE.md "Routing"/"Networks"):
 #   1. only caddy publishes ports
 #   2. every service has cap_drop: [ALL] and no-new-privileges
 #   3. no container mounts the Docker socket, nothing is privileged
@@ -30,7 +30,7 @@ $capAllow = @{
     'heavy:comfyui'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'postiz:postiz'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
 }
-# Network isolation: these services may sit on exactly one network (see HANDOFF "Routing").
+# Network isolation: these services may sit on exactly one network (see docs/ARCHITECTURE.md "Routing").
 $singleNet = @{ browserless = 'core_render'; comfyui = 'core_gpu' }
 # content-factory is the designed bridge: it talks to postgres (core_data) and browserless (core_render).
 # Nothing else may be on both - that is what keeps a rendered page from reaching the DB network.

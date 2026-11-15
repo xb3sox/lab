@@ -1,13 +1,17 @@
 # RUNBOOK — rebuild this lab from bare Windows
 
-Peer docs: `docs/ARCHITECTURE.md` (design), `docs/VERIFICATION.md` (proof commands),
-`AGENTS.md` (hard rules). This file is the ordered rebuild path for a machine with nothing on it.
+Peer docs: `docs/ARCHITECTURE.md` (design: networks, data, monitoring, backups, gotchas),
+`docs/VERIFICATION.md` (proof commands), `docs/SECURITY-SCAN.md` (image CVEs before you pull or build
+anything), `README.md` (services and URLs), `AGENTS.md` (hard rules). This file is the ordered rebuild
+path for a machine with nothing on it.
 
 Follow it top to bottom. Every step has a **Why** (one line) and a **Check** (what you must see
 before moving on). If a Check fails, stop — the next step depends on it.
 
-Target state when this runbook is done: **14 containers in 5 compose files, none unhealthy, only
-Caddy publishing ports, `scripts/lint.ps1` clean, restore drill PASSED.**
+Target state when this runbook is done: **21 containers in 12 stacks (3 stacks + 9 `compose/apps`
+dirs; `open-webui` is the 22nd once its image pulls), 13 Caddy sites / 12 live vhosts, none
+unhealthy, only Caddy publishing ports, `scripts/lint.ps1` clean, 15 Kuma monitors, restore drill
+PASSED.**
 
 ---
 
@@ -129,13 +133,15 @@ serves all of them from loopback.
 Get-Content C:\Windows\System32\drivers\etc\hosts | Select-String 'lab.internal'
 ```
 
-must list **8** names: `lab`, `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `postiz`
-(`.lab.internal`).
+must list **12** names: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `postiz`, `twenty`,
+`search`, `chat`, `stats`, `watch` (`.lab.internal`) — the script carries those 12 plus the bare
+`lab.internal`.
 
 > **Trap** the script's idempotency check is a substring match, so the bare name `lab.internal` can
 > be considered "present" because `kuma.lab.internal` contains it. On the current build the bare
-> entry is in fact missing. Add it by hand if `Resolve-DnsName lab.internal` fails:
+> entry is in fact missing (12 of 13 names landed). Add it by hand if `Resolve-DnsName lab.internal` fails:
 > `Add-Content C:\Windows\System32\drivers\etc\hosts '127.0.0.1 lab.internal'` (as admin).
+> Also delete any stale `ask.lab.internal` line: that vhost went with Vane (2026-11-15).
 
 ---
 
@@ -153,21 +159,28 @@ git log --oneline -1
 **Check** `git status --porcelain` is empty (or only your own scratch files) and
 `Test-Path C:\lab\compose\core\compose.yaml` is `True`.
 
-### 2.2 Restore the 6 gitignored secret files
+### 2.2 Restore the gitignored secret files
 
 ```powershell
-# 1) per-stack .env (4 files) — use the matching group in C:\lab\.env.example
+# 1) per-stack .env (8 files) — use the matching group in C:\lab\.env.example where one exists;
+#    each compose.yaml names every ${VAR} it interpolates
 Test-Path C:\lab\compose\core\.env
 Test-Path C:\lab\compose\work\.env
 Test-Path C:\lab\compose\apps\content-factory\.env
 Test-Path C:\lab\compose\apps\postiz\.env
+Test-Path C:\lab\compose\apps\searxng\.env            # SEARXNG_SECRET
+Test-Path C:\lab\compose\apps\twenty\.env
+Test-Path C:\lab\compose\apps\umami\.env
+Test-Path C:\lab\compose\apps\open-webui\.env
 # 2) Caddy basic-auth hashes (comfy/llm vhosts + vault /admin)
 Test-Path C:\lab\config\caddy\auth.caddyfile
 # 3) Garage node config (rpc_secret)
 Test-Path C:\lab\config\garage\garage.toml
+# 4) SearXNG live settings (generated from the tracked template, see below)
+Test-Path D:\lab-data\searxng\settings.yml
 ```
 
-**Why** all six are gitignored, so git gives you nothing. Compose interpolates `${VAR}` from the
+**Why** all of these are gitignored, so git gives you nothing. Compose interpolates `${VAR}` from the
 `.env` beside each compose file: a missing `.env` yields empty values and services fail on start
 (postgres with a blank password, n8n with no DB password, content-factory with a malformed
 `DATABASE_URL`). A missing **`auth.caddyfile`** or **`garage.toml`** is worse: Docker creates a
@@ -177,17 +190,19 @@ fail and the containers crash-loop. For `garage.toml` there is a placeholder tem
 **Check**
 
 ```powershell
-docker compose --project-directory C:\lab\compose\core config --quiet    # exit 0
+foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz','apps\twenty','apps\searxng',
+               'apps\umami','apps\changedetection','apps\whisper','apps\phoenix','apps\open-webui') {
+  docker compose --project-directory "C:\lab\compose\$d" config --quiet; "== $d exit=$LASTEXITCODE"
+}
 ```
 
-and **no** `... variable is not set. Defaulting to a blank string.` warning on stderr. Repeat for
-`compose\work`, `compose\heavy`, `compose\apps\content-factory`, `compose\apps\postiz`.
-
+all `exit=0` and **no** `... variable is not set. Defaulting to a blank string.` warning on stderr.
 Then lock the files down again (this fix is inherited-ACL `Authenticated Users: Modify`):
 
 ```powershell
 icacls C:\lab\compose\core\.env /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "$env:USERNAME:(F)"
-# repeat for the other 5 files, D:\lab-data\exports and D:\lab-data\backups\staging
+# repeat for the other 7 .env files, both config files, D:\lab-data\searxng\settings.yml,
+# D:\lab-data\exports and D:\lab-data\backups\staging
 ```
 
 **Why** `docs/VERIFICATION.md` asserts no `Authenticated Users`/`Users` ACE and inheritance off.
@@ -250,8 +265,11 @@ docker network rm core_data core_edge     # must be detached from every containe
 $dirs = @(
   'D:\lab-data\models\comfyui','D:\lab-data\models\ollama',
   'D:\lab-data\media\content-factory','D:\lab-data\media\comfyui','D:\lab-data\media\postiz',
+  'D:\lab-data\media\twenty',
   'D:\lab-data\objects\data','D:\lab-data\objects\meta',
   'D:\lab-data\temporal',
+  'D:\lab-data\changedetection','D:\lab-data\whisper','D:\lab-data\phoenix','D:\lab-data\open-webui',
+  'D:\lab-data\searxng',
   'D:\lab-data\backups\staging','D:\lab-data\exports','D:\lab-data\reports\trivy'
 )
 $dirs | ForEach-Object { New-Item -ItemType Directory -Force -Path $_ | Out-Null }
@@ -266,8 +284,14 @@ Mount map these come from (verbatim from the compose files):
 | `media\comfyui` | comfyui, content-factory | `/opt/ComfyUI/output`, `/comfy-output:ro` |
 | `media\content-factory` | content-factory | `/media` |
 | `media\postiz` | postiz | `/uploads` |
+| `media\twenty` | twenty, twenty-worker | `/app/packages/twenty-server/.local-storage` |
 | `objects\data`, `objects\meta` | garage | `/var/lib/garage/data`, `/var/lib/garage/meta` |
 | `temporal` | temporal | `/data` (`temporal.db`) |
+| `changedetection` | changedetection | `/datastore` |
+| `whisper` | whisper-asr | `/models` |
+| `phoenix` | phoenix | `/data` |
+| `open-webui` | open-webui (once it runs) | `/app/backend/data` |
+| `searxng\settings.yml` | searxng | `/etc/searxng/settings.yml` (file bind, generated) |
 | `backups\staging` | lab-backup + restore | host only |
 | `exports` | scripts, credentials, CA, watchdog state | host only |
 | `reports\trivy` | `scripts/scan-images.ps1` | host only |
@@ -356,7 +380,7 @@ docker cp (Join-Path $work 'filtered.sql') postgres:/tmp/restore.sql
 docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql
 ```
 
-**Why** `pg_dumpall --clean` is the whole cluster (all 4 DBs + all roles), which is why
+**Why** `pg_dumpall --clean` is the whole cluster (all 6 DBs + all roles), which is why
 `core_pgdata` is not restored. `ON_ERROR_STOP=1` turns any single failed statement into a hard,
 immediate failure instead of a silently half-restored cluster. Load the dump **before** starting
 work/apps, because n8n, content-factory and postiz connect to DBs and roles that only exist after it.
@@ -364,8 +388,8 @@ work/apps, because n8n, content-factory and postiz connect to DBs and roles that
 
 ```powershell
 docker exec postgres psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1"
-# postgres, n8n, factory, postiz  (+ template0/1 excluded)
-docker exec postgres psql -U postgres -tAc "select rolname from pg_roles where rolname in ('n8n','factory','postiz') order by 1"
+# factory, n8n, postgres, postiz, twenty, umami  (+ template0/1 excluded)
+docker exec postgres psql -U postgres -tAc "select rolname from pg_roles where rolname in ('n8n','factory','postiz','twenty','umami') order by 1"
 ```
 
 > **Trap** the dump carries the role password **hashes**. `POSTGRES_PASSWORD` and the `DB_PASSWORD`
@@ -428,13 +452,20 @@ skipped `CREATE EXTENSION` only shows up at query time.
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-postiz-$stamp.tar.gz"            -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-content-factory-$stamp.tar.gz"   -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-comfyui-$stamp.tar.gz"           -C D:\lab-data\media
+& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-twenty-$stamp.tar.gz"            -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-data-$stamp.tar.gz"              -C D:\lab-data\objects
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-meta-$stamp.tar.gz"              -C D:\lab-data\objects
+& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-changedetection-$stamp.tar.gz"   -C D:\lab-data
+& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-whisper-$stamp.tar.gz"           -C D:\lab-data
+& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-phoenix-$stamp.tar.gz"           -C D:\lab-data
+& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-open-webui-$stamp.tar.gz"        -C D:\lab-data
+# optional leftovers from removed apps (Vane): dir-perplexica-$stamp.tar.gz
 ```
 
 **Why** `-C` is the *parent* of the leaf folder inside each tar (`dir-<leaf>-<stamp>`), so these are
 the only directories that reproduce `D:\lab-data\...` exactly: Temporal's sqlite DB, Postiz uploads,
-generated media, and Garage's object metadata.
+generated media, Twenty's local storage, Garage's object metadata, changedetection's datastore,
+whisper's model, Phoenix's trace dir and open-webui's data dir.
 **Check** `Test-Path D:\lab-data\temporal\temporal.db`, and after Step 6.1
 `docker exec garage /garage status` reports the node healthy and `/garage bucket list` shows `apps`.
 
@@ -445,7 +476,8 @@ generated media, and Garage's object metadata.
 Validate every stack first — the same gate `stack.ps1` applies:
 
 ```powershell
-foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz') {
+foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz','apps\twenty','apps\searxng',
+               'apps\umami','apps\changedetection','apps\whisper','apps\phoenix','apps\open-webui') {
   docker compose --project-directory "C:\lab\compose\$d" config --quiet
   "== $d exit=$LASTEXITCODE"
 }
@@ -453,7 +485,7 @@ foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz') {
 
 **Why** `config --quiet` renders interpolation and catches YAML/interpolation errors before anything
 restarts. `stack.ps1 up` also runs `scripts/lint.ps1` and refuses to start on an invariant violation.
-**Check** five `exit=0` lines and no "variable is not set" warning.
+**Check** twelve `exit=0` lines and no "variable is not set" warning.
 
 ### 6.1 core (always on)
 
@@ -501,17 +533,23 @@ GTX 1060; ComfyUI listens on `18188` (`expose`, never published).
 ### 6.4 apps (one tenant per compose file; `stack.ps1` does not cover these)
 
 ```powershell
-# content-factory is the only image any compose file builds (image: content-factory:0.1.0)
+# content-factory and whisper are the only images any compose file builds
 docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
-docker compose --project-directory C:\lab\compose\apps\postiz up -d
+docker compose --project-directory C:\lab\compose\apps\whisper up -d --build
+foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') {
+  docker compose --project-directory "C:\lab\compose\apps\$a" up -d
+}
+# open-webui: `up -d` only once its image pull succeeds; until then chat stays 502 and the
+# open-webui Kuma monitor stays DOWN by design.
 ```
 
 **Why** `scripts/stack.ps1` has `ValidateSet('core','work','heavy')`, so tenant stacks are driven
-directly (that is the documented command in `docs/HANDOFF.md`). `--build` is required: the
-`content-factory` image is built from `apps/content-factory` and is in no registry. Postiz needs
-`temporal` beside it (same compose file, `temporal:7233`).
-**Check** `(docker ps -q | Measure-Object).Count` → **14**; `docker ps --filter health=unhealthy -q`
-empty; `docker ps --format '{{.Names}} {{.Ports}}'` shows ports on **caddy only**.
+directly (the documented command in `README.md`). `--build` is required for the two in-repo images:
+`content-factory:0.1.0` and the local `whisper-cpp:local` (ghcr blob pulls are throttled here), neither
+of which is in a registry. Postiz needs `temporal` beside it (same compose file, `temporal:7233`).
+**Check** `(docker ps -q | Measure-Object).Count` → **21** (22 once open-webui pulls);
+`docker ps --filter health=unhealthy -q` empty; `docker ps --format '{{.Names}} {{.Ports}}'` shows
+ports on **caddy only**.
 
 ### 6.5 n8n workflows: prove live == repo
 
@@ -540,13 +578,13 @@ docker cp caddy:/data/caddy/pki/authorities/local/root.crt D:\lab-data\exports\r
 this file (the Kuma scripts and `verify-live.ps1` do). **Do not install it on phones** — see Step 9.
 **Check** the file exists and matches the CA Caddy is currently serving.
 
-### 7.2 Uptime Kuma monitors — 3 by script, **5 by hand**
+### 7.2 Uptime Kuma monitors — 10 by script, **5 by hand**
 
 Log in at `https://kuma.lab.internal` with the credentials in `D:\lab-data\exports\kuma-admin.txt`
 (if `core_kumadata` was not restored, Kuma asks you to create the admin account first — then re-save
 that file, and point `KUMA_USER`/`KUMA_PASS` at the new credentials).
 
-If `core_kumadata` was restored (Step 5.1), all 8 monitors and the `telegram` channel already exist
+If `core_kumadata` was restored (Step 5.1), all 15 monitors and the `telegram` channel already exist
 as of the backup — verify them and skip to 7.3. On a fresh Kuma, the order is channel first,
 then monitors:
 
@@ -564,10 +602,12 @@ node kuma-alert.cjs
 **Why** the script is idempotent and updates the existing channel **by name** — never create a
 second `telegram` channel, Kuma does not enforce unique names and duplicates fire every alert twice.
 
-`node C:\lab\scripts\kuma-monitors.cjs` recreates **only 3** monitors (`ollama`, `garage`,
-`comfyui-health`). **The other 5 must be recreated by hand in the Kuma UI** — HTTP(s) monitors,
-60 s interval, retries 0, timeout 48 s, accepted `200-299`, **Notifications = `telegram`**, using the
-container names below (Kuma cannot resolve `*.lab.internal`; that DNS only exists on the Windows host):
+`node C:\lab\scripts\kuma-monitors.cjs` creates the 10 monitors it knows (`ollama`, `garage`,
+`comfyui-health`, `twenty`, `searxng`, `open-webui`, `umami`, `changedetection`, `whisper`, `phoenix`)
+and removes the permanently-false-DOWN ones (`browserless`, `temporal`, `comfyui`, `vane`).
+**The other 5 must be recreated by hand in the Kuma UI** — HTTP(s) monitors, 60 s interval, retries 0,
+timeout 48 s, accepted `200-299`, **Notifications = `telegram`**, using the container names below
+(Kuma cannot resolve `*.lab.internal`; that DNS only exists on the Windows host):
 
 | Monitor name | Type | URL |
 |---|---|---|
@@ -578,14 +618,16 @@ container names below (Kuma cannot resolve `*.lab.internal`; that DNS only exist
 | `postiz` | HTTP(s) | `http://postiz:5000` |
 
 ```powershell
-node C:\lab\scripts\kuma-monitors.cjs     # adds ollama, garage, comfyui-health; prints beats
+node C:\lab\scripts\kuma-monitors.cjs     # adds its 10; prints beats
 ```
 
-**Why the split** monitor definitions live in Kuma's sqlite volume, not in the repo; only the 3 that
+**Why the split** monitor definitions live in Kuma's sqlite volume, not in the repo; only the 10 that
 the script knows are reproducible from code. `browserless` and `temporal` are deliberately **not**
-monitored (isolated networks ⇒ permanent false DOWN).
-**Check** `node kuma-monitors.cjs` ends with `all monitored services up`; the UI shows **8**
-monitors, all green, all linked to `telegram`.
+monitored (isolated networks ⇒ permanent false DOWN); `comfyui-health` probes the app because ComfyUI
+is on `core_gpu`; `open-webui` stays DOWN until its container exists.
+**Check** `node kuma-monitors.cjs` ends with `all monitored services up` (or the expected
+`open-webui: DOWN`); the UI shows **15** monitors, all linked to `telegram`. Cross-check with
+`docs/VERIFICATION.md` ("Live monitor list").
 
 ### 7.3 Scheduled tasks (all via `conhost.exe --headless`)
 
@@ -687,9 +729,9 @@ monitoring, data/backups, RAG, post-publish, multi-device. Do not pick rows; the
 The three gates that decide whether this rebuild is done:
 
 ```powershell
-pwsh -File C:\lab\scripts\lint.ps1              # -> "lint: clean (5 compose files, 8 Caddy sites)"
+pwsh -File C:\lab\scripts\lint.ps1              # -> "lint: clean (12 compose files, 13 Caddy sites)"
 pwsh -File C:\lab\scripts\restore-drill.ps1     # -> "RESTORE DRILL PASSED", counts equal live
-docker ps -q | Measure-Object                   # -> Count = 14
+docker ps -q | Measure-Object                   # -> Count = 21 (22 once open-webui pulls)
 ```
 
 **Why** `lint.ps1` encodes the invariants (only Caddy publishes, `cap_drop: [ALL]` +
@@ -712,7 +754,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 6 | **WARP connected** | `tailscaled` cannot reach control plane over IPv6 (WSAEACCES), daemon shows "logged out", tailnet ingress vanishes | keep WARP disconnected; `warp-cli disconnect` then restart the service |
 | 7 | **Hand-made `core_data`** | is not `internal: true` and has no compose labels — DB network becomes reachable and compose may refuse the stack | let `compose/core` create `core_edge`/`core_data`; only `core_gpu`/`core_render` are created by hand |
 | 8 | **Missing secret file** | Docker silently creates a *directory* at the bind-mount path; Caddy `import auth.caddyfile` / Garage `-v garage.toml:ro` then crash-loop | restore the 6 secrets **before** the first `up` (Step 2.2) |
-| 9 | **Bare `lab.internal` hosts entry** | `hosts-admin.ps1` uses a substring test, so `lab.internal` looks present because `kuma.lab.internal` contains it | add `127.0.0.1 lab.internal` by hand if it does not resolve |
+| 9 | **Bare `lab.internal` hosts entry** | `hosts-admin.ps1` uses a substring test, so `lab.internal` looks present because `kuma.lab.internal` contains it (live file has 12 of the 13 names, plus a stale `ask.lab.internal` from the removed Vane) | add `127.0.0.1 lab.internal` by hand if it does not resolve; delete the `ask` line |
 | 10 | **Tailscale IP is literal** | `compose/core` publishes `100.83.176.115:443` and `lab-dns.js` defaults to that IP | a new tailnet IP means editing both before Step 6 |
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
 | 12 | **`stack.ps1` covers 3 stacks only** | `ValidateSet('core','work','heavy')` — there is no `stack.ps1 up apps` | use `docker compose --project-directory C:\lab\compose\apps\<app> up -d` |

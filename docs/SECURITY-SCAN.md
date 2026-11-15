@@ -1,14 +1,18 @@
 # Image vulnerability scan — 2026-11-14 (Trivy 0.58.1)
 
 Method: `scripts/scan-images.ps1` (pinned `aquasec/trivy:0.58.1`, cached vuln DB in the `trivy-cache` volume).
-Docker Hub / mcr images scan remotely; `ghcr.io/*` and locally built tags are scanned from a `docker save`
-archive because registry pulls for ghcr hang here. Raw JSON per image:
+Earlier rounds pulled Docker Hub/mcr images remotely and scanned `ghcr.io/*` or locally built tags from a
+`docker save` archive (registry pulls for ghcr hang here); today every image is scanned by id through the
+Docker socket (see Current state). Raw JSON per image:
 `D:\lab-data\reports\trivy\<stamp>\`; rolled-up current state: `D:\lab-data\reports\trivy\summary-current.json`.
 Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min aborts a 4.9 GB archive with
 `context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
 check the JSON is non-empty before trusting a "0 findings").
 
-## Current state (21 images scanned: 14 original + 7 of 8 new, 2026-11-15; vane removed from the platform, so 20 images remain)
+## Current state (20 images: 14 original + 6 of 7 new, 2026-11-15)
+
+Reproduced 2026-11-15 23:16 by `pwsh -File scripts\scan-images.ps1` over the 20 running images
+(`summary-current.json` now holds those 20 rows; vane stays below as a history row only).
 
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
@@ -32,13 +36,11 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `searxng/searxng:2026.11.15-2d500cb6b` | 0 | 0 | 0 | clean |
 
 **Platform total: 143 CRITICAL (116 fixable) / 3180 HIGH. Without ComfyUI: 37 critical (26 fixable).**
-Recomputed after removing vane (341 - 137 = 204 crit, 286 - 128 = 158 fixable, 6461 - 2110 = 4351 HIGH;
-without ComfyUI 235 - 137 = 98 crit, 196 - 128 = 68 fixable) and after replacing the stale whisper-asr
-image with the local `whisper-cpp:local` build (204 - 62 + 1 = 143 crit, 158 - 42 + 0 = 116 fixable,
-4351 - 1276 + 105 = 3180 HIGH; without ComfyUI 143 - 106 = 37 crit, 116 - 90 = 26 fixable).
-New services added 216 CRITICAL (183 fixable) / 3788 HIGH; vane was 137 of those, so the expansion set
-that remains is 18 CRITICAL (13 fixable) / 507 HIGH (79 - 62 + 1, 55 - 42, 1678 - 1276 + 105) — whisper
-alone is now 1 of those.
+
+Derivation if you need to re-add a row: the pre-Vane set was 341 crit / 286 fixable / 6461 HIGH;
+removing vane gives 204 / 158 / 4351, then the whisper-asr swap (62 crit / 42 fixable / 1276 HIGH ->
+1 / 0 / 105) gives today's totals. The expansion set that remains is 18 CRITICAL (13 fixable) /
+507 HIGH — whisper alone is 1 of those.
 
 ## ComfyUI: why it stays, and the compensating controls
 

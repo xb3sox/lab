@@ -1,21 +1,23 @@
-# AGENTS.md — read this before touching C:\lab
+# AGENTS.md — rules for any agent touching C:\lab
 
 Self-hosted, local-first lab on a Windows 11 Pro desktop (i7-8700K, 32 GB, GTX 1060 6 GB),
 shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tailscale-only ingress,
-Docker Compose only. 21 containers in 12 stacks: `compose/core` (Caddy, Postgres+pgvector, Redis,
-Uptime Kuma, Vaultwarden, Garage S3), `compose/work` (n8n, LiteLLM, Ollama, browserless),
-`compose/heavy` (ComfyUI), `compose/apps/<tenant>` (content-factory, postiz+temporal, twenty+worker,
-searxng, umami, changedetection, whisper-asr, phoenix; `open-webui` compose exists, image still
-pulling -> 22nd container). Caddy is the
-single front door (`tls internal`, `*.lab.internal`); everything else uses `expose:` and `core_edge`/
-`core_data`. Repo `C:\lab` (git, branch main), data `D:\lab-data` (never in git). Workflows are code.
+Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (never in git).
+Workflows are code.
+
+Baseline — re-verify, never trust prose: **21 containers in 12 stacks · 13 Caddy sites, 12 live
+vhosts (`chat` 502 while open-webui's image is pending) · 15 Uptime Kuma monitors · 143 CRITICAL
+(116 fixable) / 3180 HIGH over 20 images.** Details and tables: `README.md` (services, URLs) and
+`docs/ARCHITECTURE.md` (wiring, data, monitoring).
 
 ## Read order
 
-1. `AGENTS.md` (this file)
-2. `docs/HANDOFF.md` — current state, invariants, gotchas, next work
-3. `docs/VERIFICATION.md` — how to prove each phase still works
-4. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
+1. `AGENTS.md` (this file) — rules you may not break
+2. `README.md` — what exists, services + URLs, how to use it, open work
+3. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas
+4. `docs/VERIFICATION.md` — command-by-command proof for every phase
+5. `docs/SECURITY-SCAN.md` — image CVE ledger; read before touching any image
+6. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
 
 ## Hard rules
 
@@ -23,44 +25,92 @@ single front door (`tls internal`, `*.lab.internal`); everything else uses `expo
   Everything else is `expose:`-only. Adding a published port is a bug, not a feature.
 - Every service: `cap_drop: [ALL]`, `no-new-privileges`, and only the `cap_add` it proves it needs.
   Never mount `docker.sock`, never `privileged`.
-- New services follow the same template rules: copy `compose/apps/_template`, `expose:` only,
-  digest-pinned image, data under `D:\lab-data\<app>` (or `media\<app>`), and that dir added to
-  `scripts/backup.ps1`.
+- New service: copy `compose/apps/_template`, `expose:` only, digest-pinned image, data under
+  `D:\lab-data\<app>` (or `media\<app>`), and that dir added to `scripts/backup.ps1`. Also add the
+  Caddy block, the name to `scripts/hosts-admin.ps1`, and a Kuma monitor to `scripts/kuma-monitors.cjs`.
 - Pin every image by `tag@sha256` (`@sha256` alone is fine). Never `:latest`. Read
   `docs/SECURITY-SCAN.md` before touching any image; update it after a bump.
-- Never print, commit, or move secrets. `.env` files, `config/caddy/auth.caddyfile`,
-  `config/garage/garage.toml`, `D:\lab-data\exports\*` stay untracked and unprinted.
+- Never print, commit, or move secrets (list under **Secrets**).
 - Workflows are code: edit `apps/verify/workflow-*.json` (keep the `id` field), commit, then run
-  `scripts/n8n-sync.ps1`. Never edit workflows in the n8n UI — that is how drift starts.
+  `scripts/n8n-sync.ps1` (import -> `n8n publish:workflow` -> restart -> diff against Postgres).
+  Keep both workflows wired to `settings.errorWorkflow` (`workflow-error-handler.json`).
+  Never edit workflows in the n8n UI — that is how drift starts.
+- content-factory auth is `x-api-key` (or the `cf_token` cookie set out of band), never `?token=`:
+  the query form was removed because it leaked the token into logs and browser history. `/health` and
+  `/health/comfy` are the only unauthenticated routes.
 - Validate before any restart: `scripts/lint.ps1` clean and
   `docker compose --project-directory C:\lab\compose\<stack> config --quiet` exits 0.
 - Do not rebuild or re-architect. Add capability, keep one tool per job (no second workflow
   engine, vector DB, or automation runner).
 - The stack is running. Do not restart containers or scheduled tasks unless asked.
-- User-owned blockers — do not attempt: platform developer apps (Meta/X/LinkedIn/TikTok/YouTube ->
-  Postiz channels), DeepSeek + Gemini keys, offsite USB drives (see HANDOFF "User-owned blockers").
+- Scheduled tasks (`lab-backup`, `lab-dns`, `lab-kuma-watchdog`) run through
+  `conhost.exe --headless`; never `-WindowStyle Hidden` (Windows Terminal still flashes) and never
+  S4U (needs admin).
+- Do not install Caddy's root CA on phones: the internal CA has no Name Constraints, so enrolling it
+  grants machine-wide HTTPS interception power, and its key lives in the `core_caddy_data` volume.
+  CLI tools use `NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt`.
+- WARP stays disconnected on this host: connected, tailscaled cannot sync and all tailnet ingress dies.
+- Never re-enable the Cloudflare quick tunnels in the ComfyUI image (`chmod -x /usr/bin/cloudflared`
+  in the entrypoint is deliberate).
+- Hosts file: `scripts/hosts-admin.ps1` carries 13 names and needs admin. The live file has 12 (all
+  but the bare `lab.internal`; the script's substring check hides it) plus a stale
+  `ask.lab.internal` line from the removed Vane. Do not add any other name by hand.
+
+## Secrets — never print, commit, or move
+
+- `compose/core/.env`, `compose/work/.env`, and `compose/apps/{content-factory,postiz,searxng,twenty,umami,open-webui}/.env`
+- `config/caddy/auth.caddyfile` — bcrypt hashes for the gated `comfy`/`llm` vhosts and vault `/admin`.
+  Command-line creds: `D:\lab-data\exports\app-basic-auth.txt`. Regenerate with
+  `docker exec caddy caddy hash-password --plaintext '<pass>'` and paste the hash in literally.
+  Do not move hashes into `.env`: compose interpolates `$` there and mangles bcrypt.
+- `config/garage/garage.toml` (rpc_secret); `config/searxng/settings.yml` is a TEMPLATE that must keep
+  the `ultrasecretkey` placeholder — the live secret file is `D:\lab-data\searxng\settings.yml`.
+- Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`,
+  `telegram-bot.txt` / `telegram-chat.txt`.
+- DeepSeek + Gemini keys are NOT set. When added: `compose/work/.env`, then restart `litellm`.
+- ACLs: every secret file, `D:\lab-data\exports` and `backups\staging` is inheritance-disabled and
+  granted only to `Administrators`, `SYSTEM`, the interactive user. Re-apply after creating one:
+  `icacls <path> /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "$env:USERNAME:(F)"`.
+  `Authenticated Users: Modify` is the inherited default here — that is what this fixes.
 
 ## Verify
 
 ```powershell
-pwsh -File C:\lab\scripts\lint.ps1            # compiled invariants; must print `lint: clean`
+pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (12 compose files, 13 Caddy sites)
+pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```
 
-Then work through `docs/VERIFICATION.md`. Baseline: `docker ps -q | Measure` = 21 (22 once
-`open-webui` pulls), no unhealthy, only caddy publishes. Scheduled-task export of the DNS server runs
-`conhost.exe --headless node.exe scripts\lab-dns.js`; the old `lab-dns-run.ps1` wrapper is gone.
+Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 21,
+no unhealthy, only caddy publishes. The DNS task runs `conhost.exe --headless node.exe scripts\lab-dns.js`;
+the old `lab-dns-run.ps1` wrapper is gone.
 
 ## Backups and restore drill
 
-- Nightly 03:00, task `lab-backup` -> `D:\lab-data\backups\staging`: `pg_dumpall --clean` + volume
-  and host-dir tars (pgdata excluded on purpose; the dump is the restore path). Manual: `scripts/backup.ps1`.
+- Nightly 03:00, task `lab-backup` -> `D:\lab-data\backups\staging`: `pg_dumpall --clean` + volume and
+  host-dir tars (pgdata excluded on purpose; the dump is the restore path), pruned after 7 days.
+  Manual: `scripts/backup.ps1`.
 - Restore drill: `pwsh -File C:\lab\scripts\restore-drill.ps1` must print `RESTORE DRILL PASSED`
   with counts equal live. Re-run after any schema change.
+- `scripts/kuma-watchdog.ps1` is the only thing watching the backup task (stale/short dump or failed
+  `LastTaskResult`).
 - Offsite restic/USB is NOT done: one disk = total loss, RPO 24 h. Never claim backups are offsite.
+
+## Blockers — user-owned, do not attempt
+
+- Platform developer apps (Meta, X, LinkedIn, TikTok, YouTube) -> Postiz channel connect.
+- DeepSeek + Gemini API keys.
+- Offsite USB drives for restic.
+- Admin-only steps from this shell: `hosts-admin.ps1`, `tailnet-firewall.ps1`, `rdp-lockdown.ps1`,
+  `windows-rdp-harden.ps1`.
+- First-run UI setup and the open work list live in `README.md` ("Open work") — done by the human.
 
 ## Docs map
 
-`README.md` layout + docs map; `docs/HANDOFF.md` state and next work; `docs/VERIFICATION.md` proof
-commands; `docs/ARCHITECTURE.md` design (layers, modes, storage, budget); `docs/SECURITY-SCAN.md`
-image CVE state and triage before any image change.
+| Doc | Answers |
+|---|---|
+| `README.md` | what the lab is, services + URLs, how to use it, open work |
+| `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas |
+| `docs/VERIFICATION.md` | how to prove each phase |
+| `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |
+| `docs/RUNBOOK.md` | rebuild from bare Windows |
