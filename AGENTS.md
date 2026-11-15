@@ -13,6 +13,7 @@ single front door (`tls internal`, `*.lab.internal`); everything else uses `expo
 1. `AGENTS.md` (this file)
 2. `docs/HANDOFF.md` — current state, invariants, gotchas, next work
 3. `docs/VERIFICATION.md` — how to prove each phase still works
+4. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
 
 ## Hard rules
 

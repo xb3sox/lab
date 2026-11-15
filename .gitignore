@@ -26,3 +26,4 @@ config/caddy/auth.caddyfile
 *.bak
 *.tmp
 *.orig
+.zcode/

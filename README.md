@@ -30,6 +30,7 @@ Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with 
 | `AGENTS.md` | read first: hard rules, verify, backups, blockers |
 | `docs/HANDOFF.md` | what exists now, current state, gotchas, next work |
 | `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
+| `docs/RUNBOOK.md` | rebuild the lab from bare Windows (order, restore, known traps) |
 | `docs/ARCHITECTURE.md` | design: layers, modes, tenant model, storage, budget |
 | `docs/SECURITY-SCAN.md` | image CVE state and triage, before any image change |
 
