@@ -467,9 +467,9 @@ the only directories that reproduce `D:\lab-data\...` exactly: Temporal's sqlite
 generated media, Twenty's local storage, Garage's object metadata, changedetection's datastore,
 whisper's model (see below), Phoenix's trace dir and open-webui's data dir.
 
-**Whisper model** `dir-whisper-*` written before 2026-11-16 03:00 is ≤90 B and contains **no model** —
-the 03:00 run is the first that covers it. Rebuilding from an older backup means placing the file
-yourself at `D:\lab-data\whisper\ggml-small.bin`: download
+**Whisper model** the model is covered since `dir-whisper-20261116-0012.tar.gz` (446.8 MB, verified to
+contain `whisper/ggml-small.bin`); earlier dumps were empty. Rebuilding from an older backup means
+placing the file yourself at `D:\lab-data\whisper\ggml-small.bin`: download
 `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`, 487,601,967 bytes, sha256
 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`
 (`Get-FileHash D:\lab-data\whisper\ggml-small.bin -Algorithm SHA256`).

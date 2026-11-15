@@ -239,11 +239,11 @@ sleeping host still runs it late. Last verified run: 2026-11-15 20:45 (dump 376,
   `pgdata` (a live Postgres data dir tars inconsistently).
 - `dir-<leaf>-<stamp>.tar.gz` for host dirs: `temporal`, `media\postiz`, `objects\data`, `objects\meta`,
   `media\content-factory`, `media\comfyui`, `changedetection`, `whisper`, `phoenix`, `perplexica`,
-  `open-webui`, `media\twenty`. `dir-whisper-*` written before 2026-11-16 03:00 is ≤90 B and holds **no
-  model**: `D:\lab-data\whisper\ggml-small.bin` (487,601,967 B, sha256
+  `open-webui`, `media\twenty`. The model is covered since `dir-whisper-20261116-0012.tar.gz`
+  (446.8 MB, verified to contain `whisper/ggml-small.bin`); earlier dumps were empty.
+  `D:\lab-data\whisper\ggml-small.bin` (487,601,967 B, sha256
   `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) is a download from
-  `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`, so the 03:00 run is the
-  first that covers it.
+  `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`.
 - Pruned after 7 days (`backup.ps1 -KeepDays`). Manual run: `scripts/backup.ps1`.
 
 | Layer | Target | Frequency | Status |

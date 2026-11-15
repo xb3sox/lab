@@ -13,11 +13,12 @@ vhosts (`chat` 502 while open-webui's image is pending) · 15 Uptime Kuma monito
 ## Read order
 
 1. `AGENTS.md` (this file) — rules you may not break
-2. `README.md` — what exists, services + URLs, how to use it, open work
-3. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas
-4. `docs/VERIFICATION.md` — command-by-command proof for every phase
-5. `docs/SECURITY-SCAN.md` — image CVE ledger; read before touching any image
-6. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
+2. `README.md` — what exists, services + URLs, how to use it
+3. `PLAN.md` — open work in priority order; the ONLY next-steps list, `README.md` points here
+4. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas
+5. `docs/VERIFICATION.md` — command-by-command proof for every phase
+6. `docs/SECURITY-SCAN.md` — image CVE ledger; read before touching any image
+7. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
 
 ## Hard rules
 
@@ -104,13 +105,15 @@ the old `lab-dns-run.ps1` wrapper is gone.
 - Offsite USB drives for restic.
 - Admin-only steps from this shell: `hosts-admin.ps1`, `tailnet-firewall.ps1`, `rdp-lockdown.ps1`,
   `windows-rdp-harden.ps1`.
-- First-run UI setup and the open work list live in `README.md` ("Open work") — done by the human.
+- First-run UI setup and the open work list live in `PLAN.md` ("Open work, in priority order") — done
+  by the human; `README.md` only points there.
 
 ## Docs map
 
 | Doc | Answers |
 |---|---|
-| `README.md` | what the lab is, services + URLs, how to use it, open work |
+| `README.md` | what the lab is, services + URLs, how to use it |
+| `PLAN.md` | open work in priority order (the single next-steps list) |
 | `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas |
 | `docs/VERIFICATION.md` | how to prove each phase |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |

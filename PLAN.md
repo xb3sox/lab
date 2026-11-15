@@ -27,14 +27,24 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 
 ## Open work, in priority order
 
-1. **open-webui is the only missing service** (`chat` 502, 22nd container).
-   ghcr.io blob fetches are throttled to ~7 MB/min from this host (Docker and crane both stall; gcr.io,
-   Docker Hub, GitHub and Hugging Face are fast). Two options, both already proven in this repo:
-   a. retry `docker pull ghcr.io/open-webui/open-webui:main@sha256:59b912d4…` when the CDN behaves;
-   b. build it locally from the GitHub release (same approach as whisper: Docker Hub base, no ghcr),
-      tag `open-webui:local`, update `compose/apps/open-webui/compose.yaml`, then
-      `docker compose --project-directory C:\lab\compose\apps\open-webui up -d`.
-   After it is up: create the admin in the UI, keep `ENABLE_SIGNUP=false`, verify
+1. **FIRST TASK OF THE NEXT SESSION — open-webui is the only missing service.** `chat` is **502** and
+   stays 502 until this lands (22nd container; its Kuma monitor stays DOWN meanwhile). ghcr.io blob
+   fetches are throttled to ~7 MB/min from this host (Docker and crane both stall; gcr.io, Docker Hub,
+   GitHub and Hugging Face are fast), so this is **two scoped options — pick one, neither is started**:
+   a. **Deferred pull.** Prerequisite: ghcr blob throughput must be back to normal, so test it first —
+      `docker pull` a small ghcr image and watch the MB/s. **Abort below 30 MB/s**: at ~7 MB/min a
+      digest-pinned blob restarts from zero after every stall, which is the dead end this replaces.
+      Retry only when the test passes: `docker pull ghcr.io/open-webui/open-webui:main@sha256:59b912d4…`
+      — the compose file already pins that digest, so nothing else changes.
+   b. **Local build** (no ghcr blobs; same shape as whisper's `whisper-cpp:local`). Expected work: add
+      `compose/apps/open-webui/Dockerfile` — multi-stage, node build of the app from its GitHub
+      release tarball on a pinned Docker Hub base (e.g. `node:22-bookworm-slim@sha256:…`), then a slim
+      runtime stage serving the app on 8080 — then point `compose/apps/open-webui/compose.yaml` at
+      `image: open-webui:local` + `build:` and keep `container_name: open-webui`. Budget **~30–60 min
+      CPU** for the build. (A locally built image has no registry digest; lint exempts it, same
+      documented exception as whisper/content-factory in `docs/SECURITY-SCAN.md`.)
+   Either way, then: `docker compose --project-directory C:\lab\compose\apps\open-webui up -d`, create
+   the admin in the UI, keep `ENABLE_SIGNUP=false`, verify
    `docker exec caddy wget -qO- http://open-webui:8080/health`, add `chat` to `scripts/selftest.ps1`
    and `scripts/kuma-watchdog.ps1`, and let the Kuma monitor turn green by itself.
 2. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on

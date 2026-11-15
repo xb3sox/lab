@@ -63,7 +63,8 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 | Doc | Answers |
 |---|---|
 | `AGENTS.md` | read first: hard rules, verify commands, secrets, blockers |
-| `README.md` (this file) | what exists, services + URLs, how to use it, open work |
+| `PLAN.md` | open work in priority order — the only next-steps list in the repo |
+| `README.md` (this file) | what exists, services + URLs, how to use it |
 | `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data layout, monitoring, backups, gotchas |
 | `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions, read before any image change |
@@ -111,17 +112,9 @@ touching `/ingest` or the review UI.
 
 ## Open work
 
-Ordered, nothing here is started (see `AGENTS.md` "Blockers" for what needs the user):
-
-1. `open-webui` pull: retry when ghcr.io behaves (blobs are throttled to ~7 MB/min here; a local build
-   like whisper's is the alternative). Then `chat` leaves 502, the 22nd container starts and its Kuma
-   monitor goes green. The edge watchdog only needs `chat` added to `scripts/kuma-watchdog.ps1`.
-2. First-run UI setup (containers up, unconfigured): Twenty first workspace + admin;
-   Umami default admin password change; changedetection first watch; open-webui admin + signups off.
-3. approved -> Postiz draft bridge (needs platform developer apps, user-owned).
-4. Research pipeline: Crawlee scrape -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
-5. Offsite backup: restic to a rotated USB drive (user-owned; local-only today = one disk = total loss).
-6. Mobile (only if an API-less flow appears): Maestro on Windows + AVD, never in Docker.
+The single next-steps list is `PLAN.md` → **"Open work, in priority order"** (8 items, priority order).
+Read it there, not here: this file only says what exists and how to use it.
+`AGENTS.md` → "Blockers" lists the items that need the human first.
 
 ## Rules
 
