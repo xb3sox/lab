@@ -81,7 +81,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | CLI | `C:\lab\scripts\verify-live.ps1 -Url https://example.com -Expect "Example Domain"` | `PASS`, exit 0 |
 | CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
 | Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` |
-| Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and each `settings->>'errorWorkflow'` non-null |
+| Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and both workers' `settings->>'errorWorkflow'` equal the error-handler row's id |
 | Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 8 vhosts through Caddy (state `kuma-watchdog.edge.state`) |
 
 ## Multi-device access
