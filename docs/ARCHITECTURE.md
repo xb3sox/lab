@@ -69,9 +69,9 @@ Deliberately internal-only, no vhost: `whisper-asr:9000` and `phoenix:6006`.
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`; leaves are ~12 h and
   renewed automatically. `admin off` — a Caddyfile/auth change needs `docker restart caddy`.
 - Hostnames: `scripts/hosts-admin.ps1` (13 names, admin) writes the Windows hosts file; it matches
-  exactly, adds the bare `lab.internal` and drops stale names (the live file still has the pre-fix
-  state — 12 names plus a stale `ask.lab.internal` — until re-run).
-  `ask.lab.internal` from the removed Vane. `curl --resolve` and the tailnet DNS server work anyway.
+  exactly, adds the bare `lab.internal` and drops stale names (the live file now has all 13 exact
+  entries, including `127.0.0.1 lab.internal`, and no `ask.lab.internal`).
+  `curl --resolve` and the tailnet DNS server work anyway.
 
 ## Networks
 
@@ -79,12 +79,15 @@ Deliberately internal-only, no vhost: `whisper-asr:9000` and `phoenix:6006`.
 |---|---|---|---|
 | `core_edge` | `compose/core` (first `up`) | 16 front-door containers (caddy, kuma, vaultwarden, litellm, ollama, n8n, postiz, twenty/x2, searxng, umami, changedetection, whisper-asr, phoenix, garage, content-factory) | yes |
 | `core_data` | `compose/core` (first `up`) | postgres, redis, n8n, content-factory, postiz, temporal, umami, twenty/x2 | **no** (`internal: true`) |
-| `core_gpu` | hand (`docker network create`) | comfyui, content-factory, caddy | no |
-| `core_render` | hand (`docker network create`) | browserless, content-factory **only** | no |
+| `core_gpu` | hand (`docker network create`) | comfyui, content-factory, caddy | yes (not internal) |
+| `core_render` | hand (`docker network create`) | browserless, content-factory **only** | yes (not internal) |
 
 `core_gpu` keeps the stale ai-dock base off n8n/postgres. `core_render` keeps a scraped page from
 resolving vaultwarden/n8n/postgres; putting browserless back on `core_edge` re-opens SSRF from any
-rendered page. Neither is created by the repo — `docs/RUNBOOK.md` Step 3 creates them by hand.
+rendered page. Neither is `internal: true` (`docker network inspect` reports `Internal=false` on both,
+measured 2026-11-16), so both keep NAT egress; n8n/postgres stay unreachable only because they are not
+members of those networks — name isolation, not a network block. Neither is created by the repo —
+`docs/RUNBOOK.md` Step 3 creates them by hand.
 
 ## Tenant model
 
@@ -117,7 +120,7 @@ Host dirs in use: `D:\lab-data\media\{content-factory,comfyui,postiz,twenty}`,
 `D:\lab-data\perplexica` is the leftover Vane data (app removed 2026-11-15; still in the backup list
 until the user deletes it).
 
-C: free ~153 GB · D: free ~512 GB (measured 2026-11-15) · both on the **same** SATA SSD, so this is
+C: free ~131 GB · D: free ~512 GB (measured 2026-11-16) · both on the **same** SATA SSD, so this is
 capacity separation, not redundancy.
 
 ## Postgres, pgvector and RAG data
@@ -202,6 +205,12 @@ container cannot resolve `*.lab.internal` (that DNS lives on the Windows host).
 - Not monitored on purpose: `browserless` (isolated `core_render`, no DNS from Kuma) and `temporal`
   (internal to the Postiz stack) — a monitor there would be a permanent false DOWN. Renderer health
   is covered by `/verify` and the rag-daily workflow.
+- Compose healthchecks: only **7 of the 21** containers declare one (`postgres`, `redis`,
+  `uptime-kuma`, `vaultwarden`, `content-factory`, `whisper-asr`, `twenty`). The other 14 (`caddy`,
+  `n8n`, `comfyui`, `litellm`, `ollama`, `postiz`, `temporal`, `browserless`, `garage`, `searxng`,
+  `umami`, `changedetection`, `phoenix`, `twenty-worker`) have none, so
+  `docker ps --filter health=unhealthy` is silent about them — Kuma, the edge watchdog and the backup
+  branch are the real coverage.
 - `scripts/kuma-alert.cjs` creates/updates the channel in place, by name (node,
   `KUMA_URL`/`KUMA_USER`/`KUMA_PASS`/`TG_TOKEN`, `NODE_EXTRA_CA_CERTS`). Never add a second channel:
   Kuma does not enforce unique names and duplicates fire every alert twice.
@@ -230,7 +239,11 @@ sleeping host still runs it late. Last verified run: 2026-11-15 20:45 (dump 376,
   `pgdata` (a live Postgres data dir tars inconsistently).
 - `dir-<leaf>-<stamp>.tar.gz` for host dirs: `temporal`, `media\postiz`, `objects\data`, `objects\meta`,
   `media\content-factory`, `media\comfyui`, `changedetection`, `whisper`, `phoenix`, `perplexica`,
-  `open-webui`, `media\twenty`.
+  `open-webui`, `media\twenty`. `dir-whisper-*` written before 2026-11-16 03:00 is ≤90 B and holds **no
+  model**: `D:\lab-data\whisper\ggml-small.bin` (487,601,967 B, sha256
+  `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) is a download from
+  `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`, so the 03:00 run is the
+  first that covers it.
 - Pruned after 7 days (`backup.ps1 -KeepDays`). Manual run: `scripts/backup.ps1`.
 
 | Layer | Target | Frequency | Status |
@@ -357,11 +370,12 @@ in `README.md`; the semantics that matter:
 | Postgres | 0.1 | 0.3 |
 | n8n | 0.9 | 1.5 |
 | LiteLLM + Ollama | 0.9 | 1.5 |
-| Tenant apps (2) | 0.8 | 1.2 |
-| **core + work** | **~6.4 GB** | **~11 GB** |
+| Tenant apps (9) | 4.9 | 6.0 |
+| **core + work** | **~3 GB** | **~11 GB** |
 | heavy add-ons | +3–8 | +8 |
 
-Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
+Live 2026-11-16: ~9–10 GiB of the 19.53 GiB cap across all 21 containers, the 9 tenant containers
+~5.0 GiB of it. Windows keeps ~10 GB. Deferred: Metabase (+2 GB), Langfuse (+6 GB, ClickHouse on SATA).
 
 ## Decisions
 

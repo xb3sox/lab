@@ -23,7 +23,7 @@ You need these before you start; two of them are **not** in git.
 |---|---|---|
 | **Repo** | `C:\lab` at branch `main` | `git clone <private-url> C:\lab` **or** a copy of the old `C:\lab`. This repo has **no git remote configured** (`git -C C:\lab remote -v` is empty), so there is no URL to clone unless one was added since. Change the path to `C:\lab`: every script hardcodes it. |
 | **Backups** | `D:\lab-data\backups\staging`: `pg-<stamp>.sql.gz` + `vol-*.tar.gz` + `dir-*.tar.gz` | nightly task `lab-backup` (03:00). Copy the whole folder. |
-| **Secrets list** | the 6 gitignored files (**Step 2.2**) + `D:\lab-data\exports\*` (account credentials, `root.crt`, Telegram token/chat) + the Telegram bot token/chat id | offline copy. Not in git, **not in the backups**. |
+| **Secrets list** | the 8 `.env` files plus `auth.caddyfile`, `garage.toml` and the generated searxng settings (**Step 2.2**) + `D:\lab-data\exports\*` (account credentials, `root.crt`, Telegram token/chat) + the Telegram bot token/chat id | offline copy. Not in git, **not in the backups**. |
 
 Also have: model weights (**Step 4.1**), and the Tailscale account that owns the old tailnet.
 
@@ -133,15 +133,10 @@ serves all of them from loopback.
 Get-Content C:\Windows\System32\drivers\etc\hosts | Select-String 'lab.internal'
 ```
 
-must list **12** names: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `postiz`, `twenty`,
-`search`, `chat`, `stats`, `watch` (`.lab.internal`) — the script carries those 12 plus the bare
-`lab.internal`.
-
-> **Note** the script matches names exactly and removes stale entries; if it still reports "already
-> be considered "present" because `kuma.lab.internal` contains it. On the current build the bare
-> entry is in fact missing (12 of 13 names landed). Add it by hand if `Resolve-DnsName lab.internal` fails:
-> `Add-Content C:\Windows\System32\drivers\etc\hosts '127.0.0.1 lab.internal'` (as admin).
-> Also delete any stale `ask.lab.internal` line: that vhost went with Vane (2026-11-15).
+must list **13** entries, all `127.0.0.1`: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `postiz`,
+`twenty`, `search`, `chat`, `stats`, `watch` (`.lab.internal`) plus the bare `lab.internal` — and no
+`ask.lab.internal` (Vane's, removed 2026-11-15). The script matches names exactly and drops stale
+entries, so there is no hand fix.
 
 ---
 
@@ -252,6 +247,11 @@ hand: a hand-made `core_data` is a plain bridge (loses `internal: true`) and doe
 ```powershell
 docker network rm core_data core_edge     # must be detached from every container first
 ```
+
+**Why not internal** `docker network create` makes plain bridges: `docker network inspect core_gpu
+core_render` reports `Internal=false` on both, so they keep NAT egress. n8n/postgres are unreachable
+from them only because they are not members (Docker DNS is per network) — name isolation, not a
+firewall.
 
 **Check** `docker network ls` shows `core_gpu` and `core_render`; after Step 6.2 `core_edge` and
 `core_data` appear with project label `core`, and `docker network inspect core_data` shows
@@ -465,7 +465,14 @@ skipped `CREATE EXTENSION` only shows up at query time.
 **Why** `-C` is the *parent* of the leaf folder inside each tar (`dir-<leaf>-<stamp>`), so these are
 the only directories that reproduce `D:\lab-data\...` exactly: Temporal's sqlite DB, Postiz uploads,
 generated media, Twenty's local storage, Garage's object metadata, changedetection's datastore,
-whisper's model, Phoenix's trace dir and open-webui's data dir.
+whisper's model (see below), Phoenix's trace dir and open-webui's data dir.
+
+**Whisper model** `dir-whisper-*` written before 2026-11-16 03:00 is ≤90 B and contains **no model** —
+the 03:00 run is the first that covers it. Rebuilding from an older backup means placing the file
+yourself at `D:\lab-data\whisper\ggml-small.bin`: download
+`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`, 487,601,967 bytes, sha256
+`1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`
+(`Get-FileHash D:\lab-data\whisper\ggml-small.bin -Algorithm SHA256`).
 **Check** `Test-Path D:\lab-data\temporal\temporal.db`, and after Step 6.1
 `docker exec garage /garage status` reports the node healthy and `/garage bucket list` shows `apps`.
 
@@ -753,8 +760,8 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 5 | **n8n 2.x** | activate/inactivate is gone (publish/unpublish), and only one process may hold the task-broker port 5679, so CLI runs inside the container collide with the live instance | `docker exec n8n n8n publish:workflow --id=<id>`; for CLI runs add `-e N8N_RUNNERS_BROKER_PORT=5699` |
 | 6 | **WARP connected** | `tailscaled` cannot reach control plane over IPv6 (WSAEACCES), daemon shows "logged out", tailnet ingress vanishes | keep WARP disconnected; `warp-cli disconnect` then restart the service |
 | 7 | **Hand-made `core_data`** | is not `internal: true` and has no compose labels — DB network becomes reachable and compose may refuse the stack | let `compose/core` create `core_edge`/`core_data`; only `core_gpu`/`core_render` are created by hand |
-| 8 | **Missing secret file** | Docker silently creates a *directory* at the bind-mount path; Caddy `import auth.caddyfile` / Garage `-v garage.toml:ro` then crash-loop | restore the 6 secrets **before** the first `up` (Step 2.2) |
-| 9 | **Bare `lab.internal` hosts entry** | the pre-2026-11-15 `hosts-admin.ps1` compared substrings, so `lab.internal` looked present and the stale `ask.lab.internal` was never removed | the script now matches exactly and prunes stale names — just re-run it elevated |
+| 8 | **Missing secret file** | Docker silently creates a *directory* at the bind-mount path; Caddy `import auth.caddyfile` / Garage `-v garage.toml:ro` then crash-loop | restore all 11 gitignored secrets — 8 `.env` + `auth.caddyfile` + `garage.toml` + the generated searxng settings — **before** the first `up` (Step 2.2) |
+| 9 | **Bare `lab.internal` hosts entry** | the pre-2026-11-15 `hosts-admin.ps1` compared substrings, so `lab.internal` looked present and the stale `ask.lab.internal` was never removed | fixed 2026-11-15: the script matches exactly and prunes stale names; the live file has all 13 entries (2026-11-16) — re-run elevated only when a vhost name changes |
 | 10 | **Tailscale IP is literal** | `compose/core` publishes `100.83.176.115:443` and `lab-dns.js` defaults to that IP | a new tailnet IP means editing both before Step 6 |
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
 | 12 | **`stack.ps1` covers 3 stacks only** | `ValidateSet('core','work','heavy')` — there is no `stack.ps1 up apps` | use `docker compose --project-directory C:\lab\compose\apps\<app> up -d` |

@@ -49,6 +49,9 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable.
 7. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
+8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
+   (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
+   deliberate: 13.5 GB reclaimable in images/build cache — do not blind-prune (see Traps).
 
 ## Blocked on the user
 
@@ -77,4 +80,7 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 - SearXNG reads a host-generated `D:\lab-data\searxng\settings.yml` (git holds only the template).
 - Whisper image is local: rebuild it, never pull it; model at `D:\lab-data\whisper\ggml-small.bin`.
 - Delete the old `onerahmet/openai-whisper-asr-webservice` image (4.9 GB rollback) once confident.
-- `feat/service-expansion` branch is stale (behind `main`); delete or fast-forward, never merge back.
+- **Never** run `docker image prune` / `docker system prune --all`: digest-pinned images
+  (`ghcr.io/...@sha256`, `@sha256`-only pins) are untagged in `docker images`, so prune treats them as
+  dangling and deletes anything not currently running — and re-pulling a digest is unreliable here
+  (ghcr blobs throttled). The old `onerahmet` whisper image is rollback until deleted on purpose.
