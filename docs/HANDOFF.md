@@ -177,6 +177,11 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
   `-e N8N_RUNNERS_BROKER_PORT=5699`.
 - Docker builds are sandbox-blocked for contexts outside the compose dir; run ComfyUI upgrades
   through the entrypoint instead of a Dockerfile.
+- Scheduled tasks (`lab-dns`, `lab-backup`, `lab-kuma-watchdog`) all run through
+  `conhost.exe --headless <exe> ...` so no console window ever appears on the desktop.
+  `-WindowStyle Hidden` is NOT enough: Windows Terminal owns the console and still flashes.
+  `S4U` logon (true session 0, no window at all) needs admin — `Set-ScheduledTask -Principal`
+  with `-LogonType S4U` returns `Access is denied` from the normal user shell.
 
 ## Useful commands
 ```
