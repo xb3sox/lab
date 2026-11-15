@@ -65,6 +65,10 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Internal target refused | same with `http://vaultwarden/` | `400 internal host refused` |
 | Junk page refused | same with a JS-only/error page | `422 too little text` |
 | Search | `POST /search {"query":"..."}` | hits with `sim` |
+| Similarity floor | `POST /search` with an unrelated query | `hits: []` below `RAG_MIN_SIM` (default 0.55) |
+| Embedding identity | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | `embed_model text` present and backfilled; search/ask filter on the current `EMBED_MODEL` |
+| Review escaping | insert a draft body `<script>alert(1)</script>` via API, then `GET /review` | 200 and the script is HTML-escaped, never raw |
+| Token query removed | `GET /rag/stats?token=<API_TOKEN>` | `401` (only `x-api-key` or the cookie work) |
 | Ask (single-flight) | two parallel `POST /rag/ask` | one `200`, the other `429` |
 | RAG regression | `docker cp scripts\rag-regression.py content-factory:/tmp/` then `docker exec content-factory python /tmp/rag-regression.py` | 6 checks PASS / `RAG REGRESSION PASSED`: grounded answer with `[1]`, injected "reply PWNED" **not** obeyed, unanswerable question answered with a refusal. Seeds and deletes its own rows (~95 s, uses the local model) |
 | Daily crawl | `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=VXsUQNzrQdCqbXqC` | `"status": "success"`; Telegram only if a source failed |

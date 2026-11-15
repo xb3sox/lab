@@ -129,11 +129,11 @@ that acceptable here. Pages over 500 chunks are rejected; silent clamps: `limit`
 `k` 1..20 (default 5). `embedding` count is asserted against chunk count, so a short embedding reply fails
 loudly instead of storing a prefix.
 
-Auth: prefer the `x-api-key` header. `?token=` still works and seeds the `cf_token` cookie (Secure,
-httpOnly, 30 days) — it writes the token into Caddy/uvicorn access logs and browser history, so use it
-once, never in a saved link.
+Auth: `x-api-key` header, or the `cf_token` cookie (Secure, httpOnly, 30 days) if it is set out of band.
+`?token=` was removed (2026-11-15): it wrote the token into Caddy/uvicorn logs and browser history.
+To open the review UI, use the header via a client/proxy, or set the cookie once from a shell.
 
-All except `/health` require `x-api-key`, `?token=` or the `cf_token` cookie (`API_TOKEN` in .env).
+All except `/health` require `x-api-key` or the `cf_token` cookie (`API_TOKEN` in .env).
 Status values are constrained to pending|approved|rejected by DB CHECK constraints.
 
 ## Invariants — do not break

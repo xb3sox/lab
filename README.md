@@ -59,7 +59,7 @@ Object storage: Garage v2 at `http://garage:3900`, bucket `apps`. MinIO was drop
 
 | App | URL | DB | Notes |
 |---|---|---|---|
-| content-factory | factory.lab.internal | factory | `API_TOKEN` required on everything except `/health`; open `/review?token=<API_TOKEN>` for the approval UI |
+| content-factory | factory.lab.internal | factory | `API_TOKEN` required on everything except `/health`; send it as `x-api-key` (the `?token=` link was removed) |
 
 Endpoints: `POST /brands` `POST /generate` `POST /generate-image` (`engine`: `sdxl`|`zimage`)
 `GET /drafts?status=` `GET /assets?status=` `POST /drafts/{id}/review` `POST /assets/{id}/review` `GET /review` `GET /media/{file}`
