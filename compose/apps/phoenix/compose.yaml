@@ -15,6 +15,9 @@ services:
     dns: [1.1.1.1, 8.8.8.8]
     environment:
       TZ: Asia/Riyadh
+      # Internal-only (core_edge, no Caddy vhost): v21 requires auth on non-loopback
+      # hosts by default, which 401s OTLP ingest (/v1/traces) and the REST API.
+      PHOENIX_ENABLE_AUTH: "false"
     volumes:
       - D:/lab-data/phoenix:/data
     networks: [edge]
