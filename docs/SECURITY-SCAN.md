@@ -24,18 +24,21 @@ seconds per image instead of minutes: no registry pulls, no `docker save`, DB ca
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 | `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
-| `onerahmet/openai-whisper-asr-webservice:v1.10.0` | 62 | 42 | 1276 | old base; internal-only, no vhost |
+| `whisper-cpp:local` (whisper.cpp v1.9.5, debian bookworm) | 1 | 0 | 105 | local build, scanned by image id 2026-11-15; the 1 CRITICAL is zlib `CVE-2023-45853` with no Debian fix; rebuild = `docker compose --project-directory compose/apps/whisper build`; internal-only, no vhost |
 | `ghcr.io/umami-software/umami:postgresql-v2.16` | 13 | 13 | 110 | fixable on a newer tag |
 | `dgtlmoon/changedetection.io:0.70.3` | 4 | 0 | 127 | no fix available in this tag |
 | `arizephoenix/phoenix:version-21.1.0` | 0 | 0 | 89 | internal-only |
 | `twentycrm/twenty:v2.58.2` | 0 | 0 | 76 | |
 | `searxng/searxng:2026.11.15-2d500cb6b` | 0 | 0 | 0 | clean |
 
-**Platform total: 204 CRITICAL (158 fixable) / 4351 HIGH. Without ComfyUI: 98 critical (68 fixable).**
+**Platform total: 143 CRITICAL (116 fixable) / 3180 HIGH. Without ComfyUI: 37 critical (26 fixable).**
 Recomputed after removing vane (341 - 137 = 204 crit, 286 - 128 = 158 fixable, 6461 - 2110 = 4351 HIGH;
-without ComfyUI 235 - 137 = 98 crit, 196 - 128 = 68 fixable).
+without ComfyUI 235 - 137 = 98 crit, 196 - 128 = 68 fixable) and after replacing the stale whisper-asr
+image with the local `whisper-cpp:local` build (204 - 62 + 1 = 143 crit, 158 - 42 + 0 = 116 fixable,
+4351 - 1276 + 105 = 3180 HIGH; without ComfyUI 143 - 106 = 37 crit, 116 - 90 = 26 fixable).
 New services added 216 CRITICAL (183 fixable) / 3788 HIGH; vane was 137 of those, so the expansion set
-that remains is 79 CRITICAL (55 fixable) / 1678 HIGH — whisper alone is 62 of those.
+that remains is 18 CRITICAL (13 fixable) / 507 HIGH (79 - 62 + 1, 55 - 42, 1678 - 1276 + 105) — whisper
+alone is now 1 of those.
 
 ## ComfyUI: why it stays, and the compensating controls
 
@@ -50,7 +53,7 @@ image is a project of its own, not a security patch.
 | Image | Why it waits |
 |---|---|
 | `vane` 137 crit (128 fixable) | RESOLVED 2026-11-15: removed from the platform (container, `compose/apps/vane`, `ask` vhost, hosts name, Kuma monitor). Too unmaintained to patch: last release Apr 2026, 8 GB image, fixable set is base-OS packages. |
-| `whisper-asr` 62 crit (42 fixable) | upstream image is stale; alternative ASR servers exist but that is a migration. Internal-only (no vhost). |
+| `whisper-asr` 62 crit (42 fixable) | RESOLVED 2026-11-15: replaced by `whisper-cpp:local` (whisper.cpp v1.9.5 built on pinned debian:bookworm-slim) -> 1 crit / 105 high. ghcr.io blobs are throttled here, so the image is built locally from a GitHub source tarball. Internal-only (no vhost). |
 | `uptime-kuma` 9 fixable | 1.23 is EOL and 2.x measures worse; migrating the monitor DB buys nothing yet. |
 | `pgvector` 1 fixable | Go stdlib inside the published image; only an upstream rebuild helps. |
 | `comfyui` 106 | see above. |

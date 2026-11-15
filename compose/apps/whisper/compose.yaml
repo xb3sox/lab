@@ -7,20 +7,31 @@ networks:
 
 services:
   whisper-asr:
-    image: onerahmet/openai-whisper-asr-webservice:v1.10.0@sha256:0616c3d5fc6924e9d59aa8a7a3a944fbe8f3a5d701e5fc1fa2ce5b933dfecb73
+    # Locally built (compose/apps/whisper/Dockerfile, whisper.cpp v1.9.5 on pinned debian:bookworm-slim).
+    # No registry digest to pin: same documented exception as content-factory:0.1.0 in docs/SECURITY-SCAN.md.
+    image: whisper-cpp:local
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: whisper-asr
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     dns: [1.1.1.1, 8.8.8.8]
     environment:
-      ASR_MODEL: small
-      ASR_ENGINE: faster_whisper
       TZ: Asia/Riyadh
+    # whisper-server defaults are /inference; the OpenAI-compatible path keeps clients portable.
+    command: ["--host", "0.0.0.0", "--port", "9000", "--inference-path", "/v1/audio/transcriptions", "--model", "/models/ggml-small.bin"]
     volumes:
-      - D:/lab-data/whisper:/data
+      - D:/lab-data/whisper:/models:ro
     networks: [edge]
     expose: ["9000"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
