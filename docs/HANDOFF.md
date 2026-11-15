@@ -23,21 +23,38 @@ re-architect. Add capability, keep it clean, keep one tool per job.
   back on `core_edge` re-opens SSRF from any scraped page.
 - TLS: Caddy `tls internal`; root CA exported to `D:\lab-data\exports\root.crt`.
 - Hostnames live in `C:\Windows\System32\drivers\etc\hosts` (needs admin to edit; script exists:
-  `C:\lab\scripts\hosts-admin.ps1`). Current: lab, kuma, vault, llm, n8n, comfy, factory, postiz.
+  `C:\lab\scripts\hosts-admin.ps1`). The script now carries 14 names: lab, kuma, vault, llm, n8n, comfy,
+  factory, postiz, twenty, search, chat, stats, watch, ask. The REAL hosts file still has only the 7
+  original lines (kuma, vault, llm, n8n, comfy, factory, postiz — not even lab.internal), so the 6 new
+  names resolve only through the lab DNS server / `--resolve`. Run `pwsh -File scripts\hosts-admin.ps1`
+  as admin before opening any new UI by name.
 
-## Running stacks (14 containers, all healthy)
+## Running stacks (22 containers, all healthy; 23rd `open-webui` pending an image pull)
 - `compose/core`: caddy, postgres, redis, uptime-kuma, vaultwarden, garage
 - `compose/work`: ollama, litellm, n8n, browserless
 - `compose/heavy`: comfyui
 - `compose/apps/content-factory`: FastAPI app
 - `compose/apps/postiz`: postiz + temporal (dev server, sqlite)
+- `compose/apps/twenty`: twenty + twenty-worker (CRM, DB `twenty`, storage `D:\lab-data\media\twenty`)
+- `compose/apps/searxng`: searxng (metasearch, generated settings on the host)
+- `compose/apps/umami`: umami analytics (DB `umami`, no host dir)
+- `compose/apps/changedetection`: changedetection watcher (`D:\lab-data\changedetection`)
+- `compose/apps/whisper`: whisper-asr (internal only, `D:\lab-data\whisper`)
+- `compose/apps/phoenix`: phoenix trace collector (internal only, `D:\lab-data\phoenix` mount)
+- `compose/apps/vane`: vane answer/search UI (`D:\lab-data\perplexica`)
+- `compose/apps/open-webui`: compose + `.env` written, image still pulling -> no container yet
 
 Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200, llm 401 and comfy 401 (HTTP basic auth, creds in D:\lab-data\exports\app-basic-auth.txt).
+Service-expansion vhosts: twenty 200, search 200 (SearXNG), stats 307 (Umami), watch 200 (changedetection),
+ask 200 (Vane), chat 502 until open-webui's image pulls. whisper-asr (`http://whisper-asr:9000`) and
+phoenix (`http://phoenix:6006`) are internal-only on purpose: no vhost.
 
 ## Monitoring and UX
 - `lab.internal` = static landing page (`config/caddy/index.html`), lists every service.
-- Uptime Kuma admin created; 8 monitors use INTERNAL container names (`http://n8n:5678` etc.)
+- Uptime Kuma admin created; 16 monitors (8 old + 8 new: twenty, searxng, open-webui, umami,
+  changedetection, whisper, phoenix, vane) use INTERNAL container names (`http://n8n:5678` etc.)
   because the container cannot resolve *.lab.internal from the Windows hosts file.
+  `open-webui` is DOWN by design until its container exists.
   comfyui-health monitors http://content-factory:8000/health/comfy (not ComfyUI directly): ComfyUI sits on
   core_gpu, and the app that may reach it reports its state. A 503 there means ComfyUI is down.
 - Alerts live: Kuma channel `telegram` (bot @besohermesbot), isDefault, linked to all monitors.
@@ -50,13 +67,15 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
   State in `D:\lab-data\exports\kuma-watchdog.state`, chat id cached in `telegram-chat.txt`.
   The same script watches backups: stale (`>26 h`), short (`<1 KB`) or failed (`LastTaskResult`)
   `lab-backup` runs raise one alert, state in `kuma-watchdog.backup.state`.
-  It also probes all 8 vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost
-  outage alerts instead of hiding behind "Kuma down"; state in `kuma-watchdog.edge.state`.
+  It also probes all 8 original vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost
+  outage alerts instead of hiding behind "Kuma down"; state in `kuma-watchdog.edge.state`. Gap: the 6 new
+  vhosts are not in its probe list, so a `chat` 502 or a new-vhost outage does not alert from there.
   Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
 - Postgres 17 on the **pgvector image** (`pgvector/pgvector@sha256:b513c485…`, pinned), one container,
-  one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`.
+  one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`, `twenty`, `umami` (the last two via
+  `scripts/new-tenant.ps1`).
   GOTCHA: that image is Debian (uid 999), the old `postgres:17-alpine` was uid 70. If the volume is ever
   restored/recreated from an alpine-era backup, run
   `docker run --rm -v core_pgdata:/d alpine:3.21 chown -R 999:999 /d` before starting it, or postgres
@@ -69,11 +88,23 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - Garage v2.5.0 S3 at `garage:3900`, region `garage`, bucket `apps`, key `app-key`.
 - Models on `D:\lab-data\models\comfyui` (SDXL Lightning checkpoint, Z-Image GGUF + encoder + VAE).
 - Ollama models on `D:\lab-data\models\ollama` (qwen3.5:4b, qwen3:4b-instruct, qwen2.5:3b/0.5b, qwen3-embedding:0.6b).
-- Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`.
+- Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`,
+  `D:\lab-data\media\twenty` (twenty local storage).
+- Service-expansion host dirs: `D:\lab-data\changedetection` (datastore), `whisper`, `phoenix`,
+  `perplexica` (vane data), `open-webui`, and `D:\lab-data\searxng` (generated settings file).
+  Umami has no host dir (Postgres only).
+- SearXNG secret: `config/searxng/settings.yml` is a TEMPLATE with `server.secret_key: "ultrasecretkey"`.
+  The live file is generated on the host at `D:\lab-data\searxng\settings.yml` with the real
+  `SEARXNG_SECRET` from `compose/apps/searxng/.env`, mounted writable over `/etc/searxng/settings.yml`,
+  gitignored and ACL-locked (inheritance off: SYSTEM/Administrators/user). Never commit or print it.
+- Phoenix persistence gap: `/data` is bind-mounted from `D:\lab-data\phoenix` but Phoenix 21 works in
+  `/phoenix` (image working dir), so that dir stays empty and traces are container-local — they are lost
+  if the container is recreated. Accepted for now (traces are diagnostic, not backup material).
 - Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00, `StartWhenAvailable`+`WakeToRun`,
   battery conditions off, so a sleeping host still runs it late). `pg_dumpall --clean` + volume tarballs
   (pgdata excluded on purpose; the dump is the restore path) + host dirs `temporal`, `media\postiz`,
-  `objects\data`, `objects\meta`, `media\content-factory`, `media\comfyui`.
+  `objects\data`, `objects\meta`, `media\content-factory`, `media\comfyui`, `changedetection`, `whisper`,
+  `phoenix`, `perplexica`, `open-webui`, `media\twenty`.
   `scripts/kuma-watchdog.ps1` also alerts when the newest `pg-*.sql.gz` is >26 h old, <1 KB, or the
   task's `LastTaskResult` is a failure — that is the only thing watching this task.
   Restore drill is scripted: `C:\lab\scripts\restore-drill.ps1` loads the newest dump into a throwaway
@@ -84,7 +115,9 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
   Still single-disk and unencrypted: offsite restic to a USB drive is USER-owned and not done.
 
 ## Secrets (never commit, never print)
-- `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
+- `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`,
+  `compose/apps/searxng/.env` (`SEARXNG_SECRET`), `compose/apps/open-webui/.env`, `compose/apps/twenty/.env`,
+  `compose/apps/umami/.env`, and `D:\lab-data\searxng\settings.yml` (secret-bearing generated file)
 - `config/caddy/auth.caddyfile` (gitignored): bcrypt hashes for the gated `comfy` and `llm` vhosts.
   Command-line creds: `D:\lab-data\exports\app-basic-auth.txt`. Regenerate: `docker exec caddy caddy
   hash-password --plaintext '<pass>'` and paste the hash in literally. Do not move hashes into `.env`:
@@ -182,6 +215,21 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
   `-WindowStyle Hidden` is NOT enough: Windows Terminal owns the console and still flashes.
   `S4U` logon (true session 0, no window at all) needs admin — `Set-ScheduledTask -Principal`
   with `-LogonType S4U` returns `Access is denied` from the normal user shell.
+- SearXNG: never edit the mounted settings in the container. Regenerate the host file from
+  `config/searxng/settings.yml`, set `server.secret_key` to `SEARXNG_SECRET`, write
+  `D:\lab-data\searxng\settings.yml`, then `docker restart searxng`. The repo copy must keep the
+  `ultrasecretkey` placeholder — a real key in git is a leak.
+- Phoenix v21: `PHOENIX_ENABLE_AUTH: "false"` is deliberate (internal-only, no vhost) — with auth on it
+  answers 401 to `/v1/traces` and LiteLLM silently stops exporting. LiteLLM tracing is
+  `litellm_settings.callbacks: ["otel"]` in `config/litellm/config.yaml` plus
+  `OTEL_EXPORTER_OTLP_ENDPOINT: http://phoenix:6006` in `compose/work` — port **6006**, not 4318
+  (Phoenix 21 has no 4318 listener; LiteLLM appends `/v1/traces`).
+- open-webui: compose and `.env` exist, Caddy site is configured, but the image pull keeps retrying, so
+  there is no container: `chat` is 502 and the Kuma `open-webui` monitor is DOWN by design.
+- CVEs on the new set: `vane` 137 CRITICAL (128 fixable) and `whisper-asr` 62 (42 fixable) are the bulk
+  of the +216 criticals and are flagged in `docs/SECURITY-SCAN.md` as drop/migrate candidates.
+- The 6 new hostnames are NOT in the Windows hosts file yet (admin); `curl --resolve` and the lab DNS
+  server work, plain `https://twenty.lab.internal/` from this host does not until `hosts-admin.ps1` runs.
 
 ## Useful commands
 ```
@@ -197,6 +245,9 @@ Host hardening, core stack, AI stack, local models, ComfyUI (2 engines), n8n, Ga
 backups + verified restore, content factory API + approval workflow + review UI,
 Postiz + Temporal, admin accounts created, registrations locked, 8 uptime monitors, landing page.
 n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workflows re-verified).
+Service expansion 2026-11-15: 8 new services (twenty+worker, searxng, umami, changedetection,
+whisper-asr, phoenix, vane; open-webui pending) -> 22 containers, 6 new vhosts, 13 live vhosts,
+16 Kuma monitors, LiteLLM -> Phoenix tracing verified (traceCount increments per chat call).
 
 ## Next, in order
 1. ~~**Alerts**~~ DONE: Kuma telegram channel, default + all monitors, test send verified.
@@ -252,6 +303,18 @@ n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workfl
 5. **Research pipeline**: Crawlee scrape -> text -> `embed` (LiteLLM) -> pgvector -> n8n summarise.
 6. **Offsite backup**: restic to a rotated USB drive (currently local-only, one disk = total loss).
 7. **Mobile (only if an API-less flow appears)**: Maestro on Windows + AVD, never in Docker.
+8. **First-run UI setup** (none of these are done yet; the containers are up but unconfigured):
+   - Twenty: create the first workspace + admin at `twenty.lab.internal`.
+   - Umami: log in at `stats.lab.internal` and change the default admin password immediately.
+   - open-webui: once the image pulls, create the admin, then disable signups in Settings.
+   - Vane: wire it to the local LLM endpoint (LiteLLM via `http://litellm:4000` / Ollama) — it ships unconfigured.
+   - changedetection: add the first watch at `watch.lab.internal`.
+9. **Service-expansion follow-ups**: retry the `open-webui` pull (then chat leaves 502 and the 23rd
+   container + its Kuma monitor go green), and decide `vane` / `whisper-asr` (137 / 62 CRITICAL; drop or
+   migrate, see `docs/SECURITY-SCAN.md`). Adding the 6 new vhosts to `kuma-watchdog.ps1` is a small,
+   separate change.
+10. **Hosts file** (admin, USER): `pwsh -File C:\lab\scripts\hosts-admin.ps1` so the new names resolve on
+    this host.
 
 ## User-owned blockers (do not attempt)
 - Platform developer apps (Meta, X, LinkedIn, TikTok, YouTube) -> Postiz channel connect.
