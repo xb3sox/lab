@@ -3,6 +3,24 @@
 // shortcut: UDP only, no TCP/DNS-over-TCP and no cache; add TCP if a client ever needs >512B answers.
 // Target of Tailscale split DNS: lab.internal -> 100.83.176.115
 const dgram = require('dgram');
+const fs = require('fs');
+const path = require('path');
+
+const LOG = process.env.LAB_DNS_LOG || path.join(__dirname, 'lab-dns.log');
+const LOG_MAX = 5 * 1024 * 1024;
+
+function rotate() {
+  try {
+    if (fs.existsSync(LOG) && fs.statSync(LOG).size > LOG_MAX) {
+      fs.renameSync(LOG, LOG + '.1');
+    }
+  } catch (e) { /* rotation is best effort */ }
+}
+
+function log(line) {
+  rotate();
+  try { fs.appendFileSync(LOG, line + '\n'); } catch (e) { /* never let logging kill DNS */ }
+}
 
 const ADDR = process.env.LAB_DNS_ADDR || '100.83.176.115';
 const PORT = Number(process.env.LAB_DNS_PORT || 53);
@@ -63,16 +81,16 @@ server.on('message', (msg, rinfo) => {
       parts.push(rr);
     }
     server.send(Buffer.concat(parts), rinfo.port, rinfo.address, () => {});
-    console.log(`${new Date().toISOString()} ${rinfo.address} ${name || '?'} type=${qtype} -> ${answer ? ADDR : (inZone ? 'NOERROR' : 'REFUSED')}`);
+    log(`${new Date().toISOString()} ${rinfo.address} ${name || '?'} type=${qtype} -> ${answer ? ADDR : (inZone ? 'NOERROR' : 'REFUSED')}`);
   } catch (e) {
-    console.error(`drop bad packet from ${rinfo.address}: ${e.message}`);
+    log(`drop bad packet from ${rinfo.address}: ${e.message}`);
   }
 });
 
 server.on('error', (e) => {
   // A second instance is harmless: the first one already owns the port.
-  if (e.code === 'EADDRINUSE') { console.log('lab dns already running'); process.exit(0); }
-  console.error('dns error: ' + e.message);
+  if (e.code === 'EADDRINUSE') { log('lab dns already running'); process.exit(0); }
+  log('dns error: ' + e.message);
   process.exit(1);
 });
-server.bind(PORT, ADDR, () => console.log(`lab dns up on ${ADDR}:${PORT} for *.${ZONE}`));
+server.bind(PORT, ADDR, () => log(`lab dns up on ${ADDR}:${PORT} for *.${ZONE}`));
