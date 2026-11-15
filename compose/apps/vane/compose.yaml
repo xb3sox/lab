@@ -1,0 +1,24 @@
+name: vane
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+
+services:
+  vane:
+    image: itzcrazykns1337/vane:full-v1.12.2-amd64@sha256:11fad047ffb236dde04272ea8beaa1fa64a7e7c059a5ed5df98049bbd15661c8
+    container_name: vane
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      TZ: Asia/Riyadh
+    volumes:
+      - D:/lab-data/perplexica:/home/vane/data
+    networks: [edge]
+    expose: ["3000"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

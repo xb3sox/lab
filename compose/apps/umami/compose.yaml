@@ -1,0 +1,27 @@
+name: umami
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-v2.16@sha256:3ac884f53b793b51e70b52386d39a85724d9a425a299bacd7d35ade352462df8
+    container_name: umami
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      DATABASE_URL: postgresql://umami:${DB_PASSWORD}@postgres:5432/umami
+      APP_SECRET: ${APP_SECRET}
+      TZ: Asia/Riyadh
+    networks: [edge, data]
+    expose: ["3000"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

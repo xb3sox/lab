@@ -1,0 +1,35 @@
+name: open-webui
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main@sha256:59b912d4246103c7285de0e9a5f2f6586614c06b4c4e46edc51a8f29e7b099a5
+    container_name: open-webui
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    dns: [1.1.1.1, 8.8.8.8]
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      OPENAI_API_BASE_URL: http://litellm:4000/v1
+      OPENAI_API_KEY: ${LITELLM_KEY}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      ENABLE_SIGNUP: "false"
+      WEBUI_AUTH: "true"
+      TZ: Asia/Riyadh
+    volumes:
+      - D:/lab-data/open-webui:/app/backend/data
+    networks: [edge]
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

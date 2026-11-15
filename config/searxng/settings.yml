@@ -1,0 +1,13 @@
+# SearXNG for the lab: JSON answers for n8n/agents, limiter off (tailnet-only).
+# Secret comes from compose/apps/searxng/.env via env interpolation.
+use_default_settings: true
+
+server:
+  secret_key: "${SEARXNG_SECRET}"
+  limiter: false
+  image_proxy: true
+
+search:
+  formats:
+    - html
+    - json
