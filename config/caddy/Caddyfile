@@ -58,3 +58,34 @@ lab.internal {
 	root * /srv
 	file_server
 }
+
+# service-expansion apps (containers live in compose/apps, start later; 502 until then)
+twenty.lab.internal {
+	import local
+	reverse_proxy twenty:3000
+}
+
+search.lab.internal {
+	import local
+	reverse_proxy searxng:8080
+}
+
+chat.lab.internal {
+	import local
+	reverse_proxy open-webui:8080
+}
+
+stats.lab.internal {
+	import local
+	reverse_proxy umami:3000
+}
+
+watch.lab.internal {
+	import local
+	reverse_proxy changedetection:5000
+}
+
+ask.lab.internal {
+	import local
+	reverse_proxy vane:3000
+}
