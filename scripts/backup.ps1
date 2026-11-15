@@ -39,7 +39,9 @@ foreach ($v in $vols) {
 }
 
 # 3. host directories that are not Docker volumes
-foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz')) {
+foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz',
+        'D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
+        'D:\lab-data\media\content-factory', 'D:\lab-data\media\comfyui')) {
     if (Test-Path $dir) {
         $name = "dir-" + (Split-Path $dir -Leaf) + "-$stamp.tar.gz"
         & "$env:SystemRoot\System32\tar.exe" -czf "$out\$name" -C (Split-Path $dir -Parent) (Split-Path $dir -Leaf)

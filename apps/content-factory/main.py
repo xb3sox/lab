@@ -18,7 +18,9 @@ MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
 BROWSERLESS = os.environ.get("BROWSERLESS_URL", "http://browserless:3000")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "embed")
 app = FastAPI(title="content-factory", version="0.4.0")
-TOKEN = os.environ.get("API_TOKEN", "")
+TOKEN = os.environ["API_TOKEN"]
+if not TOKEN.strip():
+    raise RuntimeError("API_TOKEN must be set")
 
 
 # health/comfy: Kuma cannot reach ComfyUI after the core_gpu isolation, so the app that *is* allowed

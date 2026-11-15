@@ -30,6 +30,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Image (SDXL) | `POST /generate-image {"brand":"x","prompt":"…","engine":"sdxl"}` | `asset_id`, PNG. Cold first inference ~133 s (loads the 6.5 GB checkpoint); warm ~42 s (measured twice, 2026-11-14) |
 | Review flow | `POST /drafts/{id}/review {"status":"approved"}` | `{"status":"approved"}`; `{"status":"banana"}` → `400 status must be approved, rejected or pending` |
 | Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
+| Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
 | Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps`, key `app-key`. Anonymous `GET http://garage:3900/` → `403 AccessDenied` (listener alive). **S3 write/read/delete proven** by `scripts/s3-selftest.py` (stdlib SigV4: PUT 200, GET body match, DELETE 204, bucket re-create 409 BucketAlreadyOwnedByYou = owned). No application uses S3 yet |
 | Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | one leaf per vhost (8/8: lab, kuma, vault, llm, n8n, comfy, factory, postiz), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically |
@@ -55,6 +56,9 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | pgvector | `docker exec postgres psql -U postgres -d factory -tAc "select extversion from pg_extension where extname='vector'"` | `0.8.7` |
 | RAG schema | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | vector(1024) + HNSW index |
 | Nightly dump | newest `D:\lab-data\backups\staging\pg-*.sql.gz` | contains `CREATE EXTENSION IF NOT EXISTS vector` |
+| Backup freshness + task | `Get-ChildItem D:\lab-data\backups\staging\pg-*.sql.gz \| Sort LastWriteTime -Desc \| Select -First 1` and `Get-ScheduledTaskInfo lab-backup` | dump `< 26 h` old and `> 1 KB`; task `LastTaskResult = 0x0`, `StartWhenAvailable=True`, `WakeToRun=True`, battery conditions `False` |
+| Backup coverage | `Get-ChildItem D:\lab-data\backups\staging -Filter 'dir-*-<stamp>.tar.gz'` | `dir-` tars for `temporal`, `postiz`, `data`, `meta`, `content-factory`, `comfyui` next to the `vol-` tars |
+| Secret ACLs | `Get-Acl C:\lab\compose\work\.env`, `Get-Acl D:\lab-data\backups\staging` | only `Administrators`, `SYSTEM`, `<user>`; no `Authenticated Users`/`Users`; `InheritanceFlags` off |
 | Restore drill | `pwsh -File C:\lab\scripts\restore-drill.ps1` | `RESTORE DRILL PASSED`, counts equal live |
 
 ## RAG pipeline

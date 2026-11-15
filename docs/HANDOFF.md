@@ -48,6 +48,8 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - Kuma self-watchdog: scheduled task `lab-kuma-watchdog` every 5 min runs
   `scripts/kuma-watchdog.ps1`; one Telegram message per outage episode + one on recovery.
   State in `D:\lab-data\exports\kuma-watchdog.state`, chat id cached in `telegram-chat.txt`.
+  The same script watches backups: stale (`>26 h`), short (`<1 KB`) or failed (`LastTaskResult`)
+  `lab-backup` runs raise one alert, state in `kuma-watchdog.backup.state`.
   Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
@@ -66,13 +68,18 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - Models on `D:\lab-data\models\comfyui` (SDXL Lightning checkpoint, Z-Image GGUF + encoder + VAE).
 - Ollama models on `D:\lab-data\models\ollama` (qwen3.5:4b, qwen3:4b-instruct, qwen2.5:3b/0.5b, qwen3-embedding:0.6b).
 - Media: `D:\lab-data\media\content-factory`, `D:\lab-data\media\comfyui`, `D:\lab-data\media\postiz`.
-- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00). `pg_dumpall --clean` +
-  volume tarballs (pgdata excluded on purpose; the dump is the restore path).
+- Backups: `D:\lab-data\backups\staging`, nightly task `lab-backup` (03:00, `StartWhenAvailable`+`WakeToRun`,
+  battery conditions off, so a sleeping host still runs it late). `pg_dumpall --clean` + volume tarballs
+  (pgdata excluded on purpose; the dump is the restore path) + host dirs `temporal`, `media\postiz`,
+  `objects\data`, `objects\meta`, `media\content-factory`, `media\comfyui`.
+  `scripts/kuma-watchdog.ps1` also alerts when the newest `pg-*.sql.gz` is >26 h old, <1 KB, or the
+  task's `LastTaskResult` is a failure — that is the only thing watching this task.
   Restore drill is scripted: `C:\lab\scripts\restore-drill.ps1` loads the newest dump into a throwaway
   pgvector container, filters the two superuser lines (`DROP ROLE IF EXISTS postgres;` /
   `CREATE ROLE postgres;`, both impossible in a fresh cluster), restores with `ON_ERROR_STOP`, and
   compares DB list + `rag_chunks`/`rag_sources`/`workflow_entity` counts with live. PASSED on the
   pgvector era dump (all 4 DBs, vector 0.8.7, counts equal). Re-run it after any schema change.
+  Still single-disk and unencrypted: offsite restic to a USB drive is USER-owned and not done.
 
 ## Secrets (never commit, never print)
 - `compose/core/.env`, `compose/work/.env`, `compose/apps/content-factory/.env`, `compose/apps/postiz/.env`
@@ -83,6 +90,10 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
 - `config/garage/garage.toml` (gitignored)
 - Account credentials: `D:\lab-data\exports\postiz-admin.txt`, `D:\lab-data\exports\vault-account.txt`, `D:\lab-data\exports\kuma-admin.txt`
 - DeepSeek + Gemini keys: NOT set yet. Add to `compose/work/.env`, then restart `litellm`.
+- ACLs: every `.env`, `garage.toml`, `auth.caddyfile`, `D:\lab-data\exports` and `backups\staging` is
+  inheritance-disabled and granted only to `Administrators`, `SYSTEM` and the interactive user. Re-apply
+  after creating a new secret file: `icacls <path> /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "$env:USERNAME:(F)"`.
+  `Authenticated Users: Modify` is the default on inherited files here — that is what this fixes.
 
 ## API surface (content-factory)
 `POST /brands` · `POST /generate` · `POST /generate-image` (engine: sdxl|zimage) ·

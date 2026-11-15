@@ -31,6 +31,36 @@ function Send-Telegram([string]$Text) {
   Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$token/sendMessage" -ContentType 'application/json' -Body $body | Out-Null
 }
 
+# Backup watchdog: nothing else notices a skipped lab-backup task or a stale/short dump.
+$backupDir = 'D:\lab-data\backups\staging'
+$backupStateFile = Join-Path $exports 'kuma-watchdog.backup.state'
+
+function Get-BackupProblem {
+  $newest = Get-ChildItem $backupDir -Filter 'pg-*.sql.gz' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if (-not $newest) { return "no pg-*.sql.gz dump in $backupDir" }
+  $ageH = ((Get-Date) - $newest.LastWriteTime).TotalHours
+  if ($ageH -gt 26) { return "newest dump $($newest.Name) is $([math]::Round($ageH, 1))h old" }
+  if ($newest.Length -lt 1000) { return "newest dump $($newest.Name) is only $($newest.Length) bytes" }
+  try { $res = (Get-ScheduledTaskInfo -TaskName 'lab-backup').LastTaskResult } catch { return $null }
+  # 0x41301 running, 0x41303 queued: not failures
+  if ($res -ne 0 -and $res -ne 0x41301 -and $res -ne 0x41303) { return "lab-backup last result 0x$($res.ToString('X'))" }
+  return $null
+}
+
+# One message per episode, same state-file pattern as the Kuma branch below.
+$bstate = if (Test-Path $backupStateFile) { (Get-Content $backupStateFile -Raw).Trim() } else { 'ok' }
+$problem = Get-BackupProblem
+if ($problem) {
+  if ($bstate -ne 'bad') {
+    Send-Telegram ("lab: BACKUP PROBLEM (" + $problem + ") at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Restore point is at risk.")
+    Set-Content -Path $backupStateFile -Value 'bad' -Encoding utf8
+  }
+} elseif ($bstate -eq 'bad') {
+  Send-Telegram ("lab: backup healthy again at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ".")
+  Set-Content -Path $backupStateFile -Value 'ok' -Encoding utf8
+}
+
 $state = if (Test-Path $stateFile) { (Get-Content $stateFile -Raw).Trim() } else { 'up' }
 $healthy = $false
 if ($SimulateFail) {
