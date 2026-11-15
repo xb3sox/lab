@@ -1,9 +1,13 @@
 # SearXNG for the lab: JSON answers for n8n/agents, limiter off (tailnet-only).
-# Secret comes from compose/apps/searxng/.env via env interpolation.
+#
+# This tracked file is a TEMPLATE. The container does not mount it: compose mounts
+# D:\lab-data\searxng\settings.yml, generated from this file with the real secret
+# substituted for the official placeholder (see docs/RUNBOOK.md, Step 2.2).
+# Regenerate that host file after editing this template.
 use_default_settings: true
 
 server:
-  secret_key: "${SEARXNG_SECRET}"
+  secret_key: "ultrasecretkey"
   limiter: false
   image_proxy: true
 

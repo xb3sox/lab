@@ -192,6 +192,17 @@ icacls C:\lab\compose\core\.env /inheritance:r /grant:r "BUILTIN\Administrators:
 
 **Why** `docs/VERIFICATION.md` asserts no `Authenticated Users`/`Users` ACE and inheritance off.
 
+**SearXNG settings** one more host-generated secret file: compose mounts `D:\lab-data\searxng\settings.yml` (outside git, host-side — not tracked, not in the backups) because Docker never interpolates bind-mounted files. Generate it from the tracked template, substituting the `SEARXNG_SECRET` value from `compose/apps/searxng/.env` (never echo it), then lock it like the others:
+
+```powershell
+$s = ((Get-Content C:\lab\compose\apps\searxng\.env | Select-String '^SEARXNG_SECRET=' | Select-Object -First 1).Line -split '=',2)[1].Trim()
+New-Item -ItemType Directory -Force D:\lab-data\searxng | Out-Null
+(Get-Content C:\lab\config\searxng\settings.yml -Raw).Replace('ultrasecretkey', $s) | Set-Content D:\lab-data\searxng\settings.yml -Encoding utf8NoBOM
+icacls D:\lab-data\searxng\settings.yml /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "${env:USERNAME}:(F)"
+```
+
+**Check** `docker exec searxng grep -c ultrasecretkey /etc/searxng/settings.yml` prints `0` and the file mounts writable. Regenerate after editing `config/searxng/settings.yml`; if the host file is missing, Docker creates a directory there and searxng crash-loops.
+
 ### 2.3 Node deps for the Kuma scripts
 
 ```powershell
