@@ -24,7 +24,7 @@ x-hard: &hard
 services:
   comfyui:
     <<: *hard
-    image: ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04
+    image: ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e
     container_name: comfyui
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs.

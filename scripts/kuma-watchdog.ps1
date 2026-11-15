@@ -61,6 +61,50 @@ if ($problem) {
   Set-Content -Path $backupStateFile -Value 'ok' -Encoding utf8
 }
 
+# Edge watchdog: every Kuma monitor talks to a container directly, so a Caddy/TLS/vhost
+# outage breaks all sites with zero alerts. Probe each vhost through Caddy on 127.0.0.1.
+$edgeStateFile = Join-Path $exports 'kuma-watchdog.edge.state'
+$edgeSites = [ordered]@{
+  'lab.internal'         = 200
+  'kuma.lab.internal'    = 302
+  'vault.lab.internal'   = 200   # / only: 401/407 is normal for /admin
+  'n8n.lab.internal'     = 200
+  'factory.lab.internal' = 401
+  'postiz.lab.internal'  = 307
+  'llm.lab.internal'     = 401
+  'comfy.lab.internal'   = 401
+}
+
+function Get-EdgeProblems {
+  $bad = @()
+  foreach ($h in $edgeSites.Keys) {
+    $want = [string]$edgeSites[$h]
+    $got = 'no response'
+    try {
+      $code = & curl.exe -s -o NUL -w '%{http_code}' --max-time 10 -k --noproxy '*' --resolve "${h}:443:127.0.0.1" "https://$h/" 2>$null
+      if ($LASTEXITCODE -eq 0 -and $code) { $got = ([string]$code).Trim() }
+    } catch { $got = 'curl error' }
+    if ($got -ne $want) { $bad += "$h got $got want $want" }
+  }
+  return $bad
+}
+
+# One message per episode, same state-file pattern as the branches above.
+$estate = if (Test-Path $edgeStateFile) { (Get-Content $edgeStateFile -Raw).Trim() } else { 'ok' }
+$edgeBad = @()
+try { $edgeBad = @(Get-EdgeProblems) } catch { $edgeBad = @('edge probe crashed: ' + $_.Exception.Message) }
+if ($edgeBad.Count -gt 0) {
+  if ($estate -ne 'bad') {
+    $lines = @("lab: EDGE BROKEN via caddy at " + (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+    $lines += $edgeBad
+    Send-Telegram ($lines -join "`n")
+    Set-Content -Path $edgeStateFile -Value 'bad' -Encoding utf8
+  }
+} elseif ($estate -eq 'bad') {
+  Send-Telegram ("lab: edge healthy again at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ".")
+  Set-Content -Path $edgeStateFile -Value 'ok' -Encoding utf8
+}
+
 $state = if (Test-Path $stateFile) { (Get-Content $stateFile -Raw).Trim() } else { 'up' }
 $healthy = $false
 if ($SimulateFail) {

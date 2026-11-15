@@ -6,6 +6,10 @@
 #   4. every image is pinned (digest or explicit tag, never :latest / untagged)
 #   5. every *.lab.internal site in the Caddyfile has a hosts entry, and every hosts name has a site
 #   6. no .env / key material is tracked by git
+#   7. cap_add only the proven capabilities listed in $capAllow
+#   8. browserless only on core_render, comfyui only on core_gpu, core_data internal, and only
+#      content-factory may bridge core_render and core_data
+#   9. every image carries @sha256 (locally built images have no registry digest and are exempt)
 # Run: C:\lab\scripts\lint.ps1   (add -Quiet for one-line output)
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Quiet',
     Justification = 'read inside the Fail() helper')]
@@ -16,6 +20,21 @@ $problems = New-Object System.Collections.ArrayList
 function Fail($msg) { $problems.Add($msg) | Out-Null; if (-not $Quiet) { Write-Host "FAIL $msg" -ForegroundColor Red } }
 
 # ---- compose files -------------------------------------------------------------------------
+# Proven capabilities, keyed <stack dir>:<service>. Built from what the running stacks need:
+# caddy binds low ports; postgres/redis/comfyui/postiz chown+setuid their dirs; kuma does too.
+$capAllow = @{
+    'core:caddy'       = @('NET_BIND_SERVICE')
+    'core:postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'core:redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'core:uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
+    'heavy:comfyui'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'postiz:postiz'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+}
+# Network isolation: these services may sit on exactly one network (see HANDOFF "Routing").
+$singleNet = @{ browserless = 'core_render'; comfyui = 'core_gpu' }
+# content-factory is the designed bridge: it talks to postgres (core_data) and browserless (core_render).
+# Nothing else may be on both - that is what keeps a rendered page from reaching the DB network.
+$renderBridge = @('content-factory')
 $composeFiles = Get-ChildItem (Join-Path $repo 'compose') -Recurse -Filter '*.yaml' |
     Where-Object { $_.Name -in @('compose.yaml', 'docker-compose.yaml') -and $_.DirectoryName -notmatch '_template' }
 foreach ($f in $composeFiles) {
@@ -31,8 +50,23 @@ foreach ($f in $composeFiles) {
         if ($image -match ':latest$' -or ($image -notmatch '@sha256:' -and $image -notmatch ':[^/]+$')) {
             Fail "$($f.Name):$name image not pinned: $image"
         }
+        # Locally built images (build: present) have no registry digest to pin to.
+        if ($image -and $image -notmatch '@sha256:' -and -not $svc.build) {
+            Fail "$($f.Name):$name image not digest-pinned: $image"
+        }
         $caps = @($svc.cap_drop)
         if ($caps -notcontains 'ALL') { Fail "$($f.Name):$name missing cap_drop: [ALL]" }
+        $allowedCaps = @($capAllow["$($f.Directory.Name):$name"])
+        foreach ($cap in @($svc.cap_add)) {
+            if ($cap -and $allowedCaps -notcontains $cap) { Fail "$($f.Name):$name cap_add not allowlisted: $cap" }
+        }
+        $netNames = @($svc.networks.PSObject.Properties.Name | ForEach-Object { [string]$cfg.networks.$_.name })
+        if ($singleNet.ContainsKey($name) -and ($netNames -join ',') -ne $singleNet[$name]) {
+            Fail "$($f.Name):$name must be on $($singleNet[$name]) only (on: $($netNames -join ','))"
+        }
+        if ($netNames -contains 'core_render' -and $netNames -contains 'core_data' -and $renderBridge -notcontains $name) {
+            Fail "$($f.Name):$name joins core_render and core_data"
+        }
         if (@($svc.security_opt) -notcontains 'no-new-privileges:true') { Fail "$($f.Name):$name missing no-new-privileges:true" }
         if ($svc.privileged -eq $true) { Fail "$($f.Name):$name is privileged" }
         foreach ($v in @($svc.volumes)) {
@@ -41,6 +75,12 @@ foreach ($f in $composeFiles) {
         $published = @($svc.ports) | Where-Object { $_ }
         if ($published.Count -gt 0 -and $name -ne 'caddy') {
             Fail "$($f.Name):$name publishes ports ($($published -join ',')) - only caddy may"
+        }
+    }
+    foreach ($net in $cfg.networks.PSObject.Properties) {
+        $def = $net.Value
+        if ([string]$def.name -eq 'core_data' -and $def.external -ne $true -and $def.internal -ne $true) {
+            Fail "$($f.Name): core_data is not declared internal: true"
         }
     }
 }

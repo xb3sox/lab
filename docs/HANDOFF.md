@@ -50,6 +50,8 @@ Endpoints: n8n 200, vault 200, kuma 302, factory 401 (auth), postiz 307, lab 200
   State in `D:\lab-data\exports\kuma-watchdog.state`, chat id cached in `telegram-chat.txt`.
   The same script watches backups: stale (`>26 h`), short (`<1 KB`) or failed (`LastTaskResult`)
   `lab-backup` runs raise one alert, state in `kuma-watchdog.backup.state`.
+  It also probes all 8 vhosts through Caddy (`curl --resolve …:127.0.0.1`), so a Caddy/TLS/vhost
+  outage alerts instead of hiding behind "Kuma down"; state in `kuma-watchdog.edge.state`.
   Gap that remains: if the Windows host itself dies, nothing alerts (needs offsite, see below).
 
 ## Data
@@ -162,6 +164,7 @@ Status values are constrained to pending|approved|rejected by DB CHECK constrain
 - agent-browser (Windows) cannot read the Windows CA store and `--ca-cert` is Linux-only:
   always pass `--ignore-https-errors`. It also hangs without that flag.
 - Vaultwarden ADMIN_TOKEN is plaintext (acceptable: tailnet only). Signups are disabled.
+  `/admin` now sits behind Caddy basic_auth (same comfy/llm users) — 401 without creds, 200 with.
 - Postiz needs Temporal; it is a `temporal server start-dev` single container pinned by digest.
 - n8n is pinned to `2.47.7`, the Docker Hub `stable`/`latest` channel (`2.48.x` is `beta`, `3.x` is still
   early-access). 2.x replaced activate/inactivate with publish: `docker exec n8n n8n publish:workflow --id=<id>`
@@ -196,6 +199,10 @@ n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workfl
    - `*.lab.internal` authoritative DNS runs on the host: `scripts/lab-dns.js` (no deps, UDP 53 on
      100.83.176.115, A records for the zone, REFUSED for everything else, hardened against malformed
      packets), under scheduled task `lab-dns` (1-min repetition, IgnoreNew, log `scripts/lab-dns.log`).
+     The task runs `conhost.exe --headless node.exe scripts/lab-dns.js`: `-WindowStyle Hidden` cannot
+     hide a console that Windows Terminal owns, so the old pwsh wrapper left a visible terminal
+     window open permanently. `lab-dns.js` now writes/rotates `scripts/lab-dns.log` itself, so the
+     `lab-dns-run.ps1` wrapper is no longer used.
      Why not Docker: Docker Desktop on this host cannot publish UDP on the Tailscale IP, and Docker's
      ICS DNS holds 0.0.0.0:53.
    - Firewall: task-created rules `lab-tailnet-dns` (UDP/53) and `lab-tailnet-https` (TCP/443), Private
@@ -228,8 +235,12 @@ n8n migrated 1.123.96 -> 2.47.7 (0 CRITICAL, 18 HIGH; publish-based sync; workfl
   run `C:\lab\scripts\n8n-sync.ps1`. It imports the committed JSON (`git show HEAD:<path>`), publishes it
   (n8n 2.x replaced the active toggle with `n8n publish:workflow`, which also validates every node's params),
   restarts, and fails unless exactly one active row exists AND the node parameters + connections read back
-  from Postgres match the file (`scripts/n8n-diff.cjs`). Never edit workflows in the n8n UI — that is exactly
-  how the live `rag-daily` alert branch ended up inverted.
+  from Postgres match the file (`scripts/n8n-diff.cjs`: nodes/params/connections + settings, pinData,
+  per-node disabled/onError/credentials).
+  Failure path: `apps/verify/workflow-error-handler.json` (`errorTrigger` -> Telegram) is wired as
+  `settings.errorWorkflow` on both workflows, so a crashed run alerts instead of failing silently.
+  Never edit workflows in the n8n UI — that is exactly how the live `rag-daily` alert branch ended up
+  inverted.
      Telegram comes from `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in `compose/work/.env` (read via `$env`).
    - Public URLs only: internal `*.lab.internal` uses Caddy's internal CA that Chromium does not trust.
 4. **approved -> Postiz draft bridge** (Postiz API), once the user adds platform developer apps.

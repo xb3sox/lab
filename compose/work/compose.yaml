@@ -24,7 +24,7 @@ x-hard: &hard
 services:
   ollama:
     <<: *hard
-    image: ollama/ollama:0.40.16
+    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     container_name: ollama
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
@@ -66,7 +66,7 @@ services:
   # No UI, no Caddy block: reachable only from core_render at http://browserless:3000 (content-factory is the only client).
   browserless:
     <<: *hard
-    image: ghcr.io/browserless/chromium:v2.63.1
+    image: ghcr.io/browserless/chromium:v2.63.1@sha256:a79e03601b98ca7dc69bb518e7ffec9bbc7e368cde9b28d793a0c81e3193c0bb
     container_name: browserless
     environment:
       TIMEOUT: "60000"

@@ -65,7 +65,7 @@ services:
 
   redis:
     <<: *hard
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: redis
     command:
       - redis-server
@@ -118,7 +118,7 @@ services:
   garage:
     <<: *hard
     cap_drop: [ALL]
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
     container_name: garage
     volumes:
       - ../../config/garage/garage.toml:/etc/garage.toml:ro

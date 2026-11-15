@@ -7,7 +7,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 ## Invariants (run first)
 | Phase | Command | Expected |
 |---|---|---|
-| Compiled invariants | `pwsh -File C:\lab\scripts\lint.ps1` | `lint: clean`; checks only-caddy-publishes, cap_drop ALL + no-new-privileges, pinned images, no docker.sock/privileged, Caddy sites vs hosts list, no tracked secrets. `stack.ps1 up` refuses to start a stack when this fails. |
+| Compiled invariants | `pwsh -File C:\lab\scripts\lint.ps1` | `lint: clean`; checks only-caddy-publishes, cap_drop ALL + no-new-privileges + `cap_add` allowlist, pinned images by `@sha256` (local `build:` exempt), network membership (`core_data` internal; browserless only `core_render`; comfyui only `core_gpu`; only content-factory bridges data↔render), no docker.sock/privileged, Caddy sites vs hosts list, no tracked secrets. `stack.ps1 up` refuses to start a stack when this fails. |
 
 ## Invariants (run first)
 | Phase | Command | Expected |
@@ -22,6 +22,7 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
 | Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
 | Services | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `postiz` 307, `llm`/`comfy` 401 (basic auth) | as listed |
+| Vault admin gated | `GET /admin` on `vault.lab.internal` without vs with basic auth (creds `comfy`/`llm` from `exports\app-basic-auth.txt`) | `401` / `200`; `/` and `/alive` stay `200` |
 
 ## Content factory, generation and storage
 | Phase | Command | Expected |
@@ -79,7 +80,8 @@ Last full pass: 2026-11-14 (round 5) — all rows green except the USER block.
 | CLI | `C:\lab\scripts\verify-live.ps1 -Url https://example.com -Expect "Example Domain"` | `PASS`, exit 0 |
 | CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
 | Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` |
-| Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo` |
+| Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and each `settings->>'errorWorkflow'` non-null |
+| Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 8 vhosts through Caddy (state `kuma-watchdog.edge.state`) |
 
 ## Multi-device access
 | Phase | Command | Expected |

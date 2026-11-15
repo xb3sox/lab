@@ -15,13 +15,18 @@
 	}
 }
 
+# imported early so its snippets are defined before the site blocks that use them
+import auth.caddyfile
+
 kuma.lab.internal {
 	import local
 	reverse_proxy uptime-kuma:3001
 }
 
+# /admin only is gated; the basic_auth snippet lives in auth.caddyfile (bcrypt hashes)
 vault.lab.internal {
 	import local
+	import vault-admin
 	reverse_proxy vaultwarden:80
 }
 
@@ -30,14 +35,14 @@ n8n.lab.internal {
 	reverse_proxy n8n:5678
 }
 
-
 # tenant blocks are appended below as apps are added
 # <name>.lab.internal {
 # 	import local
 # 	reverse_proxy <container>:<port>
 # }
 
-# comfy + llm site blocks live in auth.caddyfile (gitignored: they carry bcrypt hashes)
+# comfy + llm site blocks live in auth.caddyfile (gitignored: they carry bcrypt hashes),
+# imported above from next to the (local) snippet so (vault-admin) is defined before use
 
 factory.lab.internal {
 	import local
@@ -53,5 +58,3 @@ lab.internal {
 	root * /srv
 	file_server
 }
-
-import auth.caddyfile
