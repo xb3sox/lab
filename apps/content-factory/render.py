@@ -10,12 +10,53 @@ The job is a plain ``jobs.py`` handler registered on import::
 Pipeline (all local, no paid API)::
 
     content_version (status review)
+        -> [optional] music bed: an attached asset, or music.generate(brief, seconds) [GPU lane]
         -> POST script to Kokoro TTS  (TTS_URL, OpenAI-compatible /v1/audio/speech)
         -> write the audio to MEDIA/renders/<id>.wav
-        -> ffmpeg: N images -> 1080x1920 slideshow + that audio -> MEDIA/renders/<id>.mp4
+        -> ffmpeg: N images -> 1080x1920 slideshow + voice (+ the bed mixed underneath)
+                   -> MEDIA/renders/<id>.mp4
         -> ffmpeg: one frame -> MEDIA/renders/<id>.png
         -> asset row + provenance + usage_entry + content_version.meta.render (one transaction)
         -> content_version (status review again)
+
+Background music bed
+--------------------
+The voice stays the master. The bed is optional and never changes the video geometry::
+
+    enqueue_render(cid, force=False, music_asset_id=None, music_brief=None, music_seconds=30)
+
+Resolution order (implemented in ``_music_options``):
+
+1. explicit ``music_asset_id`` -- the ``asset`` row is loaded and its ``file`` must exist under
+   MEDIA, otherwise the job fails with a **non-retryable** ``RenderError``;
+2. else ``music_brief`` -> ``music.generate(brief, seconds=music_seconds)``. The ACE-Step
+   adapter records its own asset row, provenance and ``usage_entry`` (kind ``other``) line, so
+   this module never duplicates them -- it only uses the returned ``{asset_id, file, ...}``;
+3. else ``content_version.meta->>'music_asset_id'`` as a fallback.
+
+No music option means exactly the pre-music behaviour (payload ``{content_version_id}``, the
+same argv, no extra DB read). The bed is recorded in ``meta.render_meta.music`` (asset id,
+file, brief, seconds, model, licence, volume); ``meta.render`` stays the plain MP4 path string
+and the render's own provenance/ledger rows are unchanged (``kind='render'``, local, 0 minor
+units).
+
+ffmpeg with a bed: the images are inputs ``0..N-1``, the voice is input ``N`` and the bed is
+input ``N+1`` -- the indices are computed from the image count, never hard-coded::
+
+    [N+1:a]volume=0.15[m];[N:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]
+
+``-map "[a]"`` replaces ``-map "N:a"``; ``-shortest``, libx264/yuv420p 1080x1920 and aac are
+unchanged, and the argv is still a list (never a shell string).
+
+Idempotency with music: the no-op check includes the music identity. A second job carrying the
+*same* bed is a no-op (no second TTS, no ffmpeg, no GPU generation). A job that would *add or
+change* the bed on a content_version that already has a render is refused with a non-retryable
+error until the caller passes ``force=True`` -- deliberately: adding a bed must not silently
+spend a TTS call, an ffmpeg run and possibly a GPU music generation, and a re-enqueue must
+never silently keep an artefact that differs from the request. (``jobs.py`` retries every
+handler exception up to ``MAX_ATTEMPTS``, so a refused job also needs the operator to correct
+the call instead of relying on the queue.) A plain re-enqueue *without* music options keeps the
+old behaviour: the existing MP4 is reused even if it was rendered with a bed.
 
 Content status -- documented decision
 -------------------------------------
@@ -47,7 +88,8 @@ Rules this module keeps
 * a TTS outage never yields a silent video: the handler raises (retryable) and restores the
   content to ``review`` with ``meta.render_error`` set;
 * idempotent: when ``meta.render`` already points at an existing file the job is a no-op
-  unless the payload says ``{"force": true}``;
+  unless the payload says ``{"force": true}`` -- except that a job which would add or change
+  the music bed is refused (non-retryable) until it is forced, see "Background music bed";
 * no content body, no credential is ever logged; the TTS API key is sent only as a header;
 * no DDL, no new dependency (stdlib + ffmpeg/ffprobe from the image).
 """
@@ -63,7 +105,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import wave
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -71,6 +113,11 @@ from uuid import UUID
 import jobs
 import provenance
 from db import WS, execute, query, tx
+
+try:  # the ACE-Step adapter ships in the same image; keep this module importable without it
+    import music
+except ImportError:  # pragma: no cover - only a deployment that lost music.py
+    music = None  # type: ignore[assignment]
 
 # --------------------------------------------------------------------------- constants
 #: The job kind jobs.py dispatches to :func:`render`.
@@ -104,6 +151,24 @@ TTS_TIMEOUT = 120
 VIDEO_TIMEOUT = 600
 THUMBNAIL_TIMEOUT = 60
 PROBE_TIMEOUT = 60
+
+# Music bed (optional). The bed sits at 0.15 (~-16.5 dB) under a full-scale voice: audible as
+# a bed, never competing with the narration. Provenance for a generated bed is the adapter's
+# job (music.py writes its own asset/provenance/usage rows).
+MUSIC_VOLUME = 0.15
+#: ``music_seconds`` default; mirrors ``music.DEFAULT_SECONDS`` (30).
+MUSIC_DEFAULT_SECONDS = 30
+MUSIC_MIN_SECONDS = 1
+MUSIC_MAX_SECONDS = 300
+MUSIC_MAX_BRIEF_CHARS = 2000
+#: Suffixes that can never be slideshow stills (audio/video). Attached assets and the bed must
+#: never receive the image ``-loop 1 -t <per>`` options: ffmpeg exits 8 ("Option loop not
+#: found") for an audio input opened that way -- a real failure seen in the lab.
+NON_IMAGE_SUFFIXES = frozenset({
+    ".flac", ".wav", ".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wma", ".aiff",
+    ".aif", ".alac", ".amr", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv",
+    ".flv", ".mpeg", ".mpg", ".ts",
+})
 
 #: Stored error text budget (same as jobs.py / dispatch.py).
 ERROR_CHARS = 500
@@ -324,6 +389,30 @@ def _rel_from_media(path: pathlib.Path) -> str | None:
         return None
 
 
+def _same_media_path(first: Any, second: Any) -> bool:
+    """Do two paths point at the same file? Portable (case-insensitive on Windows)."""
+    try:
+        left = os.path.normcase(os.path.normpath(str(pathlib.Path(first))))
+        right = os.path.normcase(os.path.normpath(str(pathlib.Path(second))))
+    except (TypeError, ValueError):
+        return False
+    return left == right
+
+
+def _is_non_image(file_name: Any) -> bool:
+    """True when the name's suffix is a known audio/video type -- such a file is never a slide.
+
+    ``asset_ids`` may legitimately contain the music bed (the dashboard can attach a music
+    asset to a content version). Sliding such a file would open it with the still-image
+    ``-loop 1 -t <per>`` options, which ffmpeg rejects for an audio demuxer with exit code 8
+    ("Option loop not found"); the bed must only ever be a plain audio ``-i``.
+    """
+    if not isinstance(file_name, str) or not file_name.strip():
+        return False
+    suffix = pathlib.PurePosixPath(file_name.strip().replace("\\", "/")).suffix.lower()
+    return suffix in NON_IMAGE_SUFFIXES
+
+
 def _render_rel(meta: Mapping[str, Any]) -> str | None:
     """``meta.render`` -> relative MP4 path. Tolerates a legacy scalar or an object."""
     value = meta.get("render")
@@ -365,30 +454,319 @@ def _script(content: Mapping[str, Any]) -> str:
     return "" if value is None else str(value)
 
 
+# --------------------------------------------------------------------------- music bed
+# The bed is optional. Parsing is separated from resolution so the idempotency check can
+# compare the *requested* identity with the rendered one without generating anything (a brief
+# can cost a GPU run). Everything here is argv-free, network-free and never logs a brief body.
+def _parse_music_seconds(value: Any, default: int = MUSIC_DEFAULT_SECONDS) -> int:
+    """Coerce ``music_seconds`` to an int inside the adapter's bounds; raise ``ValueError``."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        number = int(default)
+    elif isinstance(value, bool):
+        raise ValueError("music_seconds must be an integer")
+    elif isinstance(value, int):
+        number = value
+    else:
+        text = str(value).strip()
+        if not text.isdigit():
+            raise ValueError("music_seconds must be an integer")
+        number = int(text)
+    minimum = int(getattr(music, "MIN_SECONDS", MUSIC_MIN_SECONDS) or MUSIC_MIN_SECONDS)
+    maximum = int(getattr(music, "MAX_SECONDS", MUSIC_MAX_SECONDS) or MUSIC_MAX_SECONDS)
+    if not minimum <= number <= maximum:
+        raise ValueError(f"music_seconds must be between {minimum} and {maximum}")
+    return number
+
+
+def _parse_music_brief(value: Any) -> str | None:
+    """Normalised brief (whitespace collapsed) or None when blank; raise ``ValueError``."""
+    if value is None:
+        return None
+    if isinstance(value, (bytes, bytearray)):
+        value = bytes(value).decode("utf-8", "replace")
+    if not isinstance(value, str):
+        raise ValueError("music_brief must be a string")
+    text = " ".join(value.split())
+    if not text:
+        return None
+    limit = int(getattr(music, "MAX_BRIEF_CHARS", MUSIC_MAX_BRIEF_CHARS)
+                or MUSIC_MAX_BRIEF_CHARS)
+    if len(text) > limit:
+        raise ValueError(f"music_brief is too long (max {limit} characters)")
+    return text
+
+
+def _parse_music_asset_id(value: Any) -> int | None:
+    """Positive integer asset id, or None when unset; raise ``ValueError`` on garbage."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise ValueError("music_asset_id must be a positive integer")
+    if isinstance(value, int):
+        number = value
+    else:
+        text = str(value).strip()
+        if not text.isdigit():
+            raise ValueError("music_asset_id must be a positive integer")
+        number = int(text)
+    if number <= 0:
+        raise ValueError("music_asset_id must be a positive integer")
+    return number
+
+
+def _normalised(value: Any) -> str:
+    """Whitespace-collapsed text for identity comparisons (never raises)."""
+    if isinstance(value, (bytes, bytearray)):
+        value = bytes(value).decode("utf-8", "replace")
+    return "" if value is None else " ".join(str(value).split())
+
+
+def _music_identity(entry: Any) -> dict[str, Any]:
+    """The comparable part of a bed record (stored/requested/payload); never raises.
+
+    Accepts both shapes this module uses: the stored/rendered record (``asset_id``, ``file``,
+    ``brief``, ``seconds``) and the enqueue payload (``music_asset_id``, ``music_brief``,
+    ``music_seconds``) -- the latter only for log labels.
+    """
+    if not isinstance(entry, Mapping):
+        return {}
+    identity: dict[str, Any] = {}
+    try:
+        asset_id = int(entry.get("asset_id", entry.get("music_asset_id")))
+    except (TypeError, ValueError):
+        asset_id = 0
+    if asset_id > 0:
+        identity["asset_id"] = asset_id
+    name = _normalised(entry.get("file"))
+    if name:
+        identity["file"] = name
+    brief = _normalised(entry.get("brief", entry.get("music_brief")))
+    if brief:
+        identity["brief"] = brief
+    try:
+        seconds = int(entry.get("seconds", entry.get("music_seconds")))
+    except (TypeError, ValueError):
+        seconds = 0
+    if seconds > 0:
+        identity["seconds"] = seconds
+    return identity
+
+
+def _same_music(stored: Any, requested: Any) -> bool:
+    """Is the requested bed provably the one already rendered?
+
+    Identity is matched strongest-first: asset id, then file name, then (brief + seconds).
+    A brief-generated bed records all three, so a later explicit asset id or the same brief
+    still matches; a bed attached purely by asset id cannot be proven equal to a brief, which
+    is exactly what the force=True rule is for.
+    """
+    stored_identity = _music_identity(stored)
+    requested_identity = _music_identity(requested)
+    if not stored_identity or not requested_identity:
+        return False
+    if "asset_id" in stored_identity and "asset_id" in requested_identity:
+        return stored_identity["asset_id"] == requested_identity["asset_id"]
+    if "file" in stored_identity and "file" in requested_identity:
+        return stored_identity["file"] == requested_identity["file"]
+    if "brief" in stored_identity and "brief" in requested_identity:
+        stored_seconds = stored_identity.get("seconds")
+        requested_seconds = requested_identity.get("seconds")
+        return stored_identity["brief"] == requested_identity["brief"] and (
+            stored_seconds is None
+            or requested_seconds is None
+            or stored_seconds == requested_seconds
+        )
+    return False
+
+
+def _music_label(entry: Any) -> str:
+    """Short, safe description of a bed for logs/errors (never a full brief body)."""
+    identity = _music_identity(entry)
+    if not identity:
+        return "no music bed"
+    if "asset_id" in identity:
+        file_name = identity.get("file")
+        return f"asset {identity['asset_id']}" + (f" ({file_name})" if file_name else "")
+    if "brief" in identity:
+        seconds = identity.get("seconds")
+        return f"brief {identity['brief']!r}" + (f" ({seconds}s)" if seconds else "")
+    return f"file {identity.get('file')}"
+
+
+def _stored_music(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """The bed recorded on a previous render (``meta.render_meta.music``), or ``{}``."""
+    render_meta = _meta(meta.get("render_meta"))
+    stored = render_meta.get("music")
+    return dict(stored) if isinstance(stored, Mapping) else {}
+
+
+def _load_music_asset(asset_id: int) -> dict[str, Any]:
+    """Load an explicitly attached bed; a missing row or file is a non-retryable error."""
+    rows = query(WS, SELECT_ASSETS_SQL, ([asset_id],))
+    row = dict(rows[0]) if rows else {}
+    if not row:
+        raise RenderError(
+            f"music_asset_id {asset_id} is not in the asset table", retryable=False
+        )
+    name = row.get("file")
+    path = _resolve_media(name)
+    if path is None:
+        raise RenderError(
+            f"music_asset_id {asset_id} has an unusable file name", retryable=False
+        )
+    if not path.is_file():
+        raise RenderError(
+            f"music_asset_id {asset_id} file is not present under MEDIA "
+            f"({str(name)[:120]!r})",
+            retryable=False,
+        )
+    return {
+        "asset_id": asset_id,
+        "file": str(name),
+        "path": path,
+        "brief": None,
+        "seconds": None,
+        "model": row.get("model"),
+        "licence": row.get("licence"),
+        "source": "asset",
+    }
+
+
+def _music_options(body: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Parse the requested bed from the payload (+ the content-meta fallback).
+
+    Returns None when no music is requested, in which case the handler behaves exactly as it
+    did before music support. An explicit asset id is resolved here (one DB read + one file
+    check, no network): that is cheap, and it surfaces a configuration error before any work
+    is claimed. A brief is *not* generated here -- see ``_resolve_music_bed``.
+    """
+    try:
+        asset_id = _parse_music_asset_id(body.get("music_asset_id"))
+        if asset_id is not None:
+            return _load_music_asset(asset_id)
+        brief = _parse_music_brief(body.get("music_brief"))
+        if brief is not None:
+            return {
+                "asset_id": None,
+                "file": None,
+                "path": None,
+                "brief": brief,
+                "seconds": _parse_music_seconds(body.get("music_seconds")),
+                "model": None,
+                "licence": None,
+                "source": "brief",
+            }
+        fallback = _parse_music_asset_id(meta.get("music_asset_id"))
+    except ValueError as error:
+        raise RenderError(_safe_error(error), retryable=False) from None
+    if fallback is None:
+        return None
+    return _load_music_asset(fallback)
+
+
+def _resolve_music_bed(choice: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Turn a parsed choice into a usable bed: load it (done) or generate it from the brief.
+
+    ``music.generate`` is idempotent and records its own asset/provenance/usage rows -- this
+    function only consumes its result, so no ledger or provenance row is duplicated here. A
+    music-lane outage is retryable; missing configuration / a bad brief is not.
+    """
+    if choice is None:
+        return None
+    if choice.get("source") != "brief":
+        return choice
+
+    module = music
+    if module is None or not callable(getattr(module, "generate", None)):
+        raise RenderError(
+            "music bed: the music module is not installed; cannot generate a bed",
+            retryable=False,
+        )
+    request_error = getattr(module, "MusicRequestError", ())
+    try:
+        result = module.generate(choice["brief"], seconds=choice["seconds"])
+    except Exception as error:  # noqa: BLE001 - the adapter's typed errors are classified below
+        raise RenderError(
+            f"music bed: {_safe_error(error)}",
+            retryable=isinstance(error, request_error),
+        ) from None
+    if not isinstance(result, Mapping):
+        raise RenderError("music bed: the adapter returned no asset", retryable=False)
+    try:
+        asset_id = _parse_music_asset_id(result.get("asset_id"))
+    except ValueError:
+        asset_id = None
+    if asset_id is None:
+        raise RenderError("music bed: the adapter returned no usable asset id", retryable=False)
+    name = result.get("file")
+    path = _resolve_media(name)
+    if path is None or not path.is_file():
+        raise RenderError(
+            f"music bed: asset {asset_id} file is not present under MEDIA", retryable=False
+        )
+    try:
+        seconds = int(result.get("seconds") or choice["seconds"])
+    except (TypeError, ValueError):
+        seconds = choice["seconds"]
+    return {
+        "asset_id": asset_id,
+        "file": str(name),
+        "path": path,
+        "brief": choice["brief"],
+        "seconds": seconds,
+        "model": result.get("model"),
+        "licence": result.get("licence"),
+        "source": "brief",
+    }
+
+
 # --------------------------------------------------------------------------- ffmpeg commands
 def build_ffmpeg_argv(
     images: list[pathlib.Path] | tuple[pathlib.Path, ...],
     audio_path: pathlib.Path,
     output_path: pathlib.Path,
     seconds: float,
+    music_path: pathlib.Path | None = None,
+    *,
+    music_volume: float = MUSIC_VOLUME,
 ) -> list[str]:
-    """Build the slideshow argv: N stills + voiceover -> 1080x1920 h264/aac MP4.
+    """Build the slideshow argv: N stills + voiceover (+ optional music bed) -> 1080x1920 MP4.
 
     Every image is looped for ``max(MIN_SLIDE_SECONDS, seconds / n)`` seconds, scaled to fit
     inside 1080x1920, padded (letterboxed, black) to exactly 1080x1920, normalised to yuv420p
-    at 30 fps, then concatenated. The audio is the last input and ``-shortest`` trims the
-    slideshow to the voice. Pure function: no process is started, which is what the tests
-    assert on. The argv is a list -- it is never joined into a shell string.
+    at 30 fps, then concatenated. Only images get ``-loop 1 -t <per>``; the voice and the bed
+    are plain ``-i <path>`` inputs (an audio file must never receive the image options). Inputs
+    are appended in this order: the images (one ``-i`` each), the voice, then -- only with
+    ``music_path`` -- the bed; an image entry that points at the bed file is dropped, so the bed
+    is never opened twice. The stream labels are therefore computed from the image count, never
+    hard-coded: voice is ``[N:a]``, music is ``[N+1:a]``. With a bed, the voice stays the master
+    of the mix (``amix=inputs=2:duration=first`` means the mix ends with the voice) and the bed
+    is scaled by ``music_volume`` (0.15 ~ -16.5 dB); ``-shortest`` still trims the video to the
+    voice. Pure function: no process is started, which is what the tests assert on. The argv is
+    a list -- it is never joined into a shell string.
     """
     if not images:
         raise ValueError("build_ffmpeg_argv: at least one image is required")
-    count = len(images)
+    slide_paths = [pathlib.Path(image) for image in images]
+    if music_path is not None:
+        # The bed is an audio input, never a slide: drop any image entry that points at the bed
+        # (the content's asset_ids can contain the bed asset) so no file is opened twice and an
+        # audio file can never receive the still-image "-loop 1 -t <per>" triplet.
+        bed = pathlib.Path(music_path)
+        slide_paths = [path for path in slide_paths if not _same_media_path(path, bed)]
+        if not slide_paths:
+            raise ValueError("build_ffmpeg_argv: the music bed cannot also be the only image")
+    count = len(slide_paths)
     per_slide = max(MIN_SLIDE_SECONDS, float(seconds) / count)
+    voice_index = count  # audio inputs follow the video inputs
+    music_index = count + 1
 
     argv: list[str] = [_ffmpeg_bin(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
-    for image in images:
+    for image in slide_paths:
         argv += ["-loop", "1", "-t", f"{per_slide:.3f}", "-i", str(image)]
     argv += ["-i", str(audio_path)]
+    if music_path is not None:
+        argv += ["-i", str(music_path)]
 
     chains: list[str] = []
     for index in range(count):
@@ -403,11 +781,17 @@ def build_ffmpeg_argv(
     chains.append(
         "".join(f"[v{index}]" for index in range(count)) + f"concat=n={count}:v=1:a=0[outv]"
     )
+    if music_path is not None:
+        volume = f"{float(music_volume):g}"
+        chains.append(f"[{music_index}:a]volume={volume}[m]")
+        chains.append(
+            f"[{voice_index}:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]"
+        )
 
     argv += [
         "-filter_complex", ";".join(chains),
         "-map", "[outv]",
-        "-map", f"{count}:a",
+        "-map", "[a]" if music_path is not None else f"{voice_index}:a",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-profile:v", "high",
         "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -611,8 +995,36 @@ def _restore_after_failure(content_version_id: str, message: str) -> None:
         )
 
 
-def _resolve_images(asset_ids: list[int]) -> list[tuple[int, pathlib.Path]]:
-    """Load the attached assets and keep the ones that exist under MEDIA, in chosen order."""
+def _repair_status(content_version_id: str, status: str, render_status: str = "ready") -> None:
+    """Repair a stale non-``review`` row after a no-op/refusal (e.g. a crash mid-render).
+
+    The artefact on disk is the deliverable, so the row is returned to ``review`` (the state
+    the approval/schedule gate expects). Best effort: a failed repair must not change the
+    outcome of the call.
+    """
+    if status == "review":
+        return
+    try:
+        _patch_content(content_version_id, "review", {"render_status": render_status})
+    except Exception:  # noqa: BLE001 - the file is the deliverable
+        pass
+
+
+def _resolve_images(
+    asset_ids: list[int],
+    *,
+    exclude_ids: Collection[int] = (),
+    exclude_path: pathlib.Path | None = None,
+) -> list[tuple[int, pathlib.Path]]:
+    """Load the attached assets and keep the ones usable as stills under MEDIA, in chosen order.
+
+    A music/video file must never become a slide: the slideshow opens stills with
+    ``-loop 1 -t <per>``, and ffmpeg exits 8 ("Option loop not found") when that triplet hits
+    an audio input. So, besides the missing/unusable-file checks this always did, an asset is
+    skipped when it is the music bed (by id or by resolved path) and when its suffix is a known
+    audio/video type -- the content's ``asset_ids`` can legitimately contain the bed asset.
+    """
+    reserved = {int(value) for value in exclude_ids}
     rows = query(WS, SELECT_ASSETS_SQL, (asset_ids,))
     by_id: dict[int, dict] = {}
     for row in rows:
@@ -623,16 +1035,28 @@ def _resolve_images(asset_ids: list[int]) -> list[tuple[int, pathlib.Path]]:
 
     images: list[tuple[int, pathlib.Path]] = []
     for asset_id in asset_ids:
+        if asset_id in reserved:
+            log.info("render: asset %s is the music bed; not using it as a slide", asset_id)
+            continue
         row = by_id.get(asset_id)
         if row is None:
             log.warning("render: asset %s is referenced but missing from the asset table", asset_id)
             continue
-        path = _resolve_media(row.get("file"))
+        name = row.get("file")
+        if _is_non_image(name):
+            log.warning(
+                "render: asset %s is an audio/video file; skipping it as a slide", asset_id,
+            )
+            continue
+        path = _resolve_media(name)
         if path is None:
             log.warning("render: asset %s has an unusable file name; skipping", asset_id)
             continue
         if not path.is_file():
             log.warning("render: asset %s file is not present under MEDIA; skipping", asset_id)
+            continue
+        if exclude_path is not None and _same_media_path(path, exclude_path):
+            log.info("render: asset %s is the music bed file; not using it as a slide", asset_id)
             continue
         images.append((asset_id, path))
     return images
@@ -643,8 +1067,11 @@ def render(payload: dict) -> dict:
     """Job handler: content_version -> MP4 (+ thumbnail, provenance, ledger).
 
     Idempotent: a second run is a no-op while ``meta.render`` points at an existing file,
-    unless the payload carries ``{"force": true}``. Raises RenderError on failure after the
-    content row has been restored to ``review`` with ``meta.render_error`` set.
+    unless the payload carries ``{"force": true}``. With a music bed the identity of the bed is
+    part of that check: the same bed is a no-op, adding/replacing a bed on an existing render
+    is refused (non-retryable) until the payload says ``{"force": true}``. Raises RenderError
+    on failure after the content row has been restored to ``review`` with
+    ``meta.render_error`` set.
     """
     body = payload if isinstance(payload, Mapping) else {}
     try:
@@ -667,24 +1094,37 @@ def render(payload: dict) -> dict:
         )
 
     meta = _meta(content.get("meta"))
+    # Cheap pre-flight: parse the requested bed (an explicit asset is also loaded/checked here;
+    # a brief is only generated once we know the job will actually render).
+    music_choice = _music_options(body, meta)
     previous = _render_rel(meta)
     if not force and previous:
         existing = _resolve_media(previous)
         if existing is not None and existing.is_file():
+            stored_music = _stored_music(meta)
+            if music_choice is not None and not _same_music(stored_music, music_choice):
+                # Never silently re-render (that could spend TTS, ffmpeg and a GPU generation)
+                # and never silently keep an artefact that differs from the request.
+                _repair_status(content_version_id, status)
+                raise RenderError(
+                    f"content_version {content_version_id} is already rendered and the "
+                    f"requested music bed ({_music_label(music_choice)}) differs from the "
+                    f"rendered one ({_music_label(stored_music)}); pass force=True to "
+                    "re-render with that bed",
+                    retryable=False,
+                )
             log.info(
                 "render: content_version %s already rendered (%s); no-op",
                 content_version_id, previous,
             )
-            if status != "review":  # a crash between "file written" and "status restored"
-                try:
-                    _patch_content(content_version_id, "review", {"render_status": "ready"})
-                except Exception:  # noqa: BLE001 - the file is the deliverable
-                    pass
+            _repair_status(content_version_id, status)
+            render_meta = _meta(meta.get("render_meta"))
             return {
                 "content_version_id": content_version_id,
                 "video": previous,
                 "reused": True,
-                "render_meta": _meta(meta.get("render_meta")),
+                "render_meta": render_meta,
+                "music": render_meta.get("music"),
             }
 
     script = _script(content)
@@ -699,7 +1139,16 @@ def render(payload: dict) -> dict:
             f"content_version {content_version_id} has no asset_ids; nothing to show",
             retryable=False,
         )
-    images = _resolve_images(asset_ids)
+    # The bed is an audio input, never a slide. The content's asset_ids can contain the bed
+    # asset (the dashboard attaches assets to the item), so exclude it by id and by file; any
+    # other audio/video file is skipped inside _resolve_images as well.
+    bed_asset_id = music_choice.get("asset_id") if music_choice else None
+    bed_path = music_choice.get("path") if music_choice else None
+    images = _resolve_images(
+        asset_ids,
+        exclude_ids=(bed_asset_id,) if bed_asset_id else (),
+        exclude_path=bed_path,
+    )
     if not images:
         raise RenderError(
             f"content_version {content_version_id} has no usable image files under MEDIA",
@@ -731,8 +1180,17 @@ def render(payload: dict) -> dict:
         )
 
     try:
+        # The bed is resolved first: a music-lane outage is visible before the TTS call, and a
+        # generated bed stays usable (idempotent) if the TTS/ffmpeg step fails afterwards.
+        music_bed = _resolve_music_bed(music_choice)
         audio_path, seconds = _speak(script, content_version_id, renders)
-        argv = build_ffmpeg_argv([path for _, path in images], audio_path, video_path, seconds)
+        argv = build_ffmpeg_argv(
+            [path for _, path in images],
+            audio_path,
+            video_path,
+            seconds,
+            music_path=music_bed["path"] if music_bed is not None else None,
+        )
         try:
             _run(argv, what="ffmpeg render", timeout=VIDEO_TIMEOUT)
         except RenderError:
@@ -757,6 +1215,20 @@ def render(payload: dict) -> dict:
     video_rel = _rel_from_media(video_path) or video_path.name
     audio_rel = _rel_from_media(audio_path)
     thumbnail_rel = _rel_from_media(thumbnail) if thumbnail is not None else None
+    # The bed is recorded beside the render (meta.render stays the plain MP4 path scalar), so
+    # the idempotency check and the dashboard can see exactly which bed is in the artefact.
+    music_meta = None
+    if music_bed is not None:
+        music_meta = {
+            "asset_id": music_bed["asset_id"],
+            "file": music_bed["file"],
+            "brief": music_bed.get("brief"),
+            "seconds": music_bed.get("seconds"),
+            "model": music_bed.get("model"),
+            "licence": music_bed.get("licence"),
+            "volume": MUSIC_VOLUME,
+            "source": music_bed.get("source"),
+        }
     patch = {
         "render": video_rel,
         "render_status": "ready",
@@ -770,6 +1242,7 @@ def render(payload: dict) -> dict:
             "width": WIDTH,
             "height": HEIGHT,
             "model": RENDER_MODEL,
+            "music": music_meta,
             "rendered_at": _now_iso(),
         },
     }
@@ -811,8 +1284,9 @@ def render(payload: dict) -> dict:
         ) from error
 
     log.info(
-        "render: content_version %s rendered %s (%s slides, %.1fs audio)",
+        "render: content_version %s rendered %s (%s slides, %.1fs audio, %s)",
         content_version_id, video_rel, len(images), float(seconds),
+        _music_label(music_meta),
     )
     return {
         "content_version_id": content_version_id,
@@ -825,6 +1299,7 @@ def render(payload: dict) -> dict:
         "usage_quantity": quantity,
         "reused": False,
         "render_meta": patch["render_meta"],
+        "music": music_meta,
     }
 
 
@@ -857,20 +1332,48 @@ def _write_thumbnail(video_path: pathlib.Path, thumbnail_path: pathlib.Path,
 
 
 # --------------------------------------------------------------------------- helpers for callers
-def enqueue_render(content_version_id: str, force: bool = False) -> str:
-    """Queue one render job and return its job id (payload ``{content_version_id}``).
+def enqueue_render(
+    content_version_id: str,
+    force: bool = False,
+    music_asset_id: int | str | None = None,
+    music_brief: str | None = None,
+    music_seconds: int | str | None = MUSIC_DEFAULT_SECONDS,
+) -> str:
+    """Queue one render job and return its job id.
 
-    ``force=True`` re-renders a content version whose MP4 already exists. Validates only the
-    uuid: the job itself re-checks the row (status, assets, script) when it runs, so queueing
-    against a stale id fails visibly instead of silently.
+    ``force=True`` re-renders a content version whose MP4 already exists (and is the only way
+    to add/replace a music bed on an existing render -- see the module docstring).
+
+    Music bed (optional, keyword-only by convention; calling with just ``content_version_id``
+    produces exactly the historical payload ``{"content_version_id": ...}``):
+
+    * ``music_asset_id`` -- attach an existing ``asset`` row; its ``asset.file`` must exist
+      under MEDIA. Wins over ``music_brief`` when both are given.
+    * ``music_brief`` -- ask the ACE-Step adapter for a bed
+      (``music.generate(brief, seconds=music_seconds)``); the adapter records its own asset,
+      provenance and ledger rows.
+    * ``music_seconds`` -- requested bed length (default 30, adapter bounds 1..300).
+
+    Validates ids/values here (``ValueError``), but the job re-validates the row, the assets
+    and the bed file when it runs: queueing against a stale id or a deleted file fails
+    visibly in the job instead of silently.
     """
     content_id = _uuid_text(content_version_id, "content_version_id")
+    asset_id = _parse_music_asset_id(music_asset_id)
+    brief = None if asset_id is not None else _parse_music_brief(music_brief)
     payload: dict[str, Any] = {"content_version_id": content_id}
     if _truthy(force):
         payload["force"] = True
+    if asset_id is not None:
+        payload["music_asset_id"] = asset_id
+    if brief is not None:
+        payload["music_brief"] = brief
+        payload["music_seconds"] = _parse_music_seconds(music_seconds)
     job_id = jobs.enqueue(RENDER_JOB_KIND, payload)
-    log.info("render: queued job %s for content_version %s (force=%s)",
-             job_id, content_id, payload.get("force", False))
+    log.info(
+        "render: queued job %s for content_version %s (force=%s, music=%s)",
+        job_id, content_id, payload.get("force", False), _music_label(payload),
+    )
     return str(job_id)
 
 
@@ -878,8 +1381,9 @@ def render_status(content_version_id: str) -> dict:
     """Report what has been rendered for one content version (workspace-scoped read).
 
     ``rendered`` is honest about the filesystem: it is true only when ``meta.render`` is set
-    *and* that file still exists under MEDIA. Never raises: a malformed id or a row outside
-    this workspace answers ``found: False`` (a status probe fails closed, like
+    *and* that file still exists under MEDIA. ``music`` mirrors ``meta.render_meta.music`` (the
+    bed inside the artefact), ``None`` when the render has no bed. Never raises: a malformed id
+    or a row outside this workspace answers ``found: False`` (a status probe fails closed, like
     ``approval.is_valid``), so an unknown id is a 200 with an honest answer, not a 500.
     """
     text = "" if content_version_id is None else str(content_version_id).strip()
@@ -892,6 +1396,7 @@ def render_status(content_version_id: str) -> dict:
         "render_status": None,
         "render_error": None,
         "render_meta": {},
+        "music": None,
         "rendered": False,
         "path": None,
         "url": None,
@@ -909,6 +1414,7 @@ def render_status(content_version_id: str) -> dict:
     path = _resolve_media(relative) if relative else None
     exists = bool(path is not None and path.is_file())
     render_meta = _meta(meta.get("render_meta"))
+    music_meta = render_meta.get("music")
     return {
         "content_version_id": content_id,
         "found": True,
@@ -918,6 +1424,7 @@ def render_status(content_version_id: str) -> dict:
         "render_status": meta.get("render_status"),
         "render_error": meta.get("render_error"),
         "render_meta": render_meta,
+        "music": dict(music_meta) if isinstance(music_meta, Mapping) else None,
         "rendered": bool(relative and exists),
         "path": str(path) if exists else None,
         "url": f"/media/{relative}" if relative else None,
@@ -948,6 +1455,10 @@ __all__ = [
     "HEIGHT",
     "FPS",
     "MIN_SLIDE_SECONDS",
+    "MUSIC_VOLUME",
+    "MUSIC_DEFAULT_SECONDS",
+    "MUSIC_MIN_SECONDS",
+    "MUSIC_MAX_SECONDS",
     "TTS_TIMEOUT",
     "VIDEO_TIMEOUT",
     "THUMBNAIL_TIMEOUT",

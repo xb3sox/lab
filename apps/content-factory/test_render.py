@@ -18,6 +18,9 @@ What is faked
   list. The tests assert the argv *content*: ``-shortest``, ``scale=1080:1920``,
   ``pad=1080:1920``, ``concat``, h264/aac, the audio path and the output path, and that the
   call is an argv list with no ``shell=True``.
+* **music** -- the ``render.music`` module reference is replaced with ``FakeMusic``, which
+  records ``generate(brief, seconds=...)`` calls and writes a real (tiny) file under MEDIA. No
+  GPU, no ComfyUI, no ACE-Step. The bed is never generated through the real adapter.
 * **MEDIA** -- every test gets a fresh temporary directory via ``MEDIA_DIR``; nothing outside
   it is read or written. The script text used as a fixture carries a unique marker so the
   tests can prove it never reaches an argv, the stored meta, or a log line.
@@ -28,7 +31,10 @@ request/defaults/api-key handling; TTS outage (retryable, status restored, no si
 missing script/status/assets/files; ffmpeg missing/non-zero/timeout; thumbnail best-effort;
 idempotency and force; MP3 fallback through ffprobe; MEDIA traversal rejection; workspace
 predicates on every content_version statement; no secret/script logging; enqueue_render and
-render_status contracts.
+render_status contracts; and the optional music bed (attached asset, generated brief, content
+meta fallback, index computation, mix filter, bed provenance/ledger non-duplication, missing
+file/brief/asset failures, music-identity idempotency and the force=True rule, status
+reporting).
 """
 
 from __future__ import annotations
@@ -83,6 +89,10 @@ JOB_RETURNED = "9f8e7d6c-5b4a-4392-8170-605948372615"
 #: Marker text: must never appear in an argv, a stored meta value, or a log line.
 SCRIPT = "SECRET-SCRIPT-MARKER the owner approved this exact script about a lighthouse."
 TITLE = "Launch video"
+#: The attached/generated music bed fixture.
+MUSIC_ASSET_ID = 501
+MUSIC_FILE = "music_beefcafe.flac"
+MUSIC_SECONDS = 30
 
 
 # --------------------------------------------------------------------------- fixtures
@@ -179,6 +189,63 @@ class FakeHTTP:
         if self.error is not None:
             raise self.error
         return FakeResponse(self.data, self.status)
+
+
+class FakeMusicUnavailable(Exception):
+    """Same shape as music.MusicUnavailable: carries env *names*, never values."""
+
+    def __init__(self, env_names: tuple[str, ...] = ()):
+        self.env_names = tuple(env_names)
+        super().__init__("music generation is not configured")
+
+
+class FakeMusicRequestError(Exception):
+    """Same shape as music.MusicRequestError (a backend/transport failure)."""
+
+
+class FakeMusic:
+    """Stand-in for music.py: records calls, writes a tiny file, never touches the GPU.
+
+    Only ``generate`` is exercised by render.py, but the class carries the module's public
+    bounds/exception names because render.py reads them (defensively) for validation and
+    retryable classification.
+    """
+
+    MIN_SECONDS = 1
+    MAX_SECONDS = 300
+    DEFAULT_SECONDS = 30
+    MAX_BRIEF_CHARS = 2000
+    MusicUnavailable = FakeMusicUnavailable
+    MusicRequestError = FakeMusicRequestError
+
+    def __init__(self, media: pathlib.Path) -> None:
+        self.media = media
+        self.calls: list[dict] = []
+        self.error: BaseException | None = None
+        self.asset_id = MUSIC_ASSET_ID
+        self.file = MUSIC_FILE
+        self.seconds = MUSIC_SECONDS
+        self.write_file = True
+        self.reused = False
+
+    def generate(self, brief: str, seconds: int = MUSIC_SECONDS, **kwargs):
+        self.calls.append({"brief": brief, "seconds": seconds, "kwargs": dict(kwargs)})
+        if self.error is not None:
+            raise self.error
+        self.seconds = int(seconds)
+        if self.write_file:
+            path = self.media / self.file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fLaC\x00\x00\x00\x00fake-music-bed")
+        return {
+            "asset_id": self.asset_id,
+            "file": self.file,
+            "licence": "lab-owned",
+            "model": "ace-step-v1-3.5b",
+            "seconds": int(seconds),
+            "reused": self.reused,
+            "url": f"/media/{self.file}",
+        }
 
 
 class FakeCursor:
@@ -346,6 +413,11 @@ class RenderTESTBase(unittest.TestCase):
         proc_patch.start()
         self.addCleanup(proc_patch.stop)
 
+        self.music = FakeMusic(self.media)
+        music_patch = mock.patch.object(render, "music", self.music)
+        music_patch.start()
+        self.addCleanup(music_patch.stop)
+
         self.enqueued: list[dict] = []
 
         def fake_enqueue(kind, payload, run_after=None):
@@ -410,6 +482,51 @@ class RenderTESTBase(unittest.TestCase):
         if pure.is_absolute() or ".." in pure.parts:
             return None
         return self.media / pathlib.Path(*pure.parts)
+
+    def arrange_music_asset(
+        self,
+        asset_id: int = MUSIC_ASSET_ID,
+        file_name: str | None = MUSIC_FILE,
+        write: bool = True,
+    ) -> int:
+        """Register a music asset row (and, by default, its file under MEDIA)."""
+        self.db.assets[asset_id] = {
+            "id": asset_id,
+            "prompt": "music brief",
+            "file": file_name,
+            "licence": "lab-owned",
+            "model": "ace-step-v1-3.5b",
+        }
+        if write and file_name is not None:
+            fixture = self.fixture_path(file_name)
+            if fixture is not None:
+                fixture.parent.mkdir(parents=True, exist_ok=True)
+                fixture.write_bytes(b"fLaC\x00\x00\x00\x00fake-music-bed")
+        return asset_id
+
+    def video_graph(self, index: int = 0) -> str:
+        """The filter_complex string of the Nth video ffmpeg call."""
+        argv = self.proc.video_calls()[index]["argv"]
+        return argv[argv.index("-filter_complex") + 1]
+
+    def input_paths(self, argv: list[str]) -> list[str]:
+        """Every ``-i <path>`` target of an argv, in order."""
+        return [argv[index + 1] for index, part in enumerate(argv) if part == "-i"]
+
+    def assert_plain_audio_input(self, argv: list[str], path: str) -> None:
+        """An audio input is a bare ``-i <path>`` and appears exactly once.
+
+        This is the regression guard for the lab failure where the music asset was also listed
+        in the content's ``asset_ids``: ffmpeg then opened it as a *slide*
+        (``-loop 1 -t <per> -i /media/music_*.flac``) and exited 8 with
+        "Option loop not found". The still-image triplet may only precede image inputs.
+        """
+        self.assertEqual(argv.count(path), 1, msg=f"{path} must be one input")
+        index = argv.index(path)
+        self.assertEqual(argv[index - 1], "-i")
+        window = argv[max(0, index - 4):index]
+        self.assertNotIn("-loop", window, msg=f"{path} must not be looped")
+        self.assertNotIn("-t", window, msg=f"{path} must not get a still-image duration")
 
     def renders_dir(self) -> pathlib.Path:
         return self.media / "renders"
@@ -626,6 +743,120 @@ class FFmpegArgvTests(RenderTESTBase):
         self.assertEqual(argv[argv.index("-frames:v") + 1], "1")
         self.assertIn(str(self.video_path()), argv)
         self.assertEqual(argv[-1], str(self.renders_dir() / f"{CID}.png"))
+
+
+# --------------------------------------------------------------------------- music argv
+class MusicArgvTests(RenderTESTBase):
+    """The bed changes exactly one ffmpeg input and the audio graph; everything else stays."""
+
+    def test_no_music_argv_has_no_mix_and_keeps_the_voice_map(self):
+        images = [pathlib.Path("/m/a.png"), pathlib.Path("/m/b.png")]
+        argv = render.build_ffmpeg_argv(images, pathlib.Path("/m/voice.wav"),
+                                        pathlib.Path("/m/out.mp4"), 10.0)
+
+        graph = argv[argv.index("-filter_complex") + 1]
+        self.assertNotIn("amix", graph)
+        self.assertNotIn("volume=", graph)
+        self.assertEqual(argv.count("-i"), len(images) + 1)
+        self.assertEqual(argv[argv.index("-map", argv.index("-map") + 1) + 1], "2:a")
+        self.assertIn("-shortest", argv)
+
+    def test_music_adds_exactly_one_input_and_the_amix_filter(self):
+        images = [pathlib.Path("/m/a.png"), pathlib.Path("/m/b.png")]
+        voice = pathlib.Path("/m/voice.wav")
+        bed = pathlib.Path("/m/bed.flac")
+        plain = render.build_ffmpeg_argv(images, voice, pathlib.Path("/m/out.mp4"), 10.0)
+        mixed = render.build_ffmpeg_argv(images, voice, pathlib.Path("/m/out.mp4"), 10.0,
+                                         music_path=bed)
+
+        self.assertEqual(mixed.count("-i"), plain.count("-i") + 1)
+        self.assertIn(str(bed), mixed)
+        graph = mixed[mixed.index("-filter_complex") + 1]
+        self.assertIn("[3:a]volume=0.15[m]", graph)
+        self.assertIn("[2:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]", graph)
+        self.assertEqual(mixed[mixed.index("-map") + 1], "[outv]")
+        self.assertEqual(mixed[mixed.index("-map", mixed.index("-map") + 1) + 1], "[a]")
+        self.assertEqual(mixed.count("-map"), 2)
+        self.assertIn("-shortest", mixed)
+        self.assertEqual(mixed[mixed.index("-c:v") + 1], "libx264")
+        self.assertEqual(mixed[mixed.index("-c:a") + 1], "aac")
+        self.assertIsInstance(mixed, list)
+        self.assertTrue(all(isinstance(part, str) for part in mixed))
+
+    def test_music_input_indices_are_computed_from_the_image_count(self):
+        three = [pathlib.Path(f"/m/{name}.png") for name in "abc"]
+        argv = render.build_ffmpeg_argv(three, pathlib.Path("/m/voice.wav"),
+                                        pathlib.Path("/m/out.mp4"), 6.0,
+                                        music_path=pathlib.Path("/m/bed.flac"))
+
+        graph = argv[argv.index("-filter_complex") + 1]
+        self.assertIn("[4:a]volume=0.15[m]", graph)  # music = 3 images + 1 voice
+        self.assertIn("[3:a][m]amix=", graph)        # voice = 3 images
+        self.assertNotIn("[1:a]volume", graph)
+
+    def test_music_volume_is_parameterised(self):
+        argv = render.build_ffmpeg_argv([pathlib.Path("/m/a.png")], pathlib.Path("/m/v.wav"),
+                                        pathlib.Path("/m/o.mp4"), 2.0,
+                                        music_path=pathlib.Path("/m/b.flac"),
+                                        music_volume=0.5)
+
+        graph = argv[argv.index("-filter_complex") + 1]
+        self.assertIn("[2:a]volume=0.5[m]", graph)  # voice is [1:a], music [2:a]
+
+    def test_video_argv_with_music_keeps_the_voice_as_the_master(self):
+        three = [pathlib.Path(f"/m/{name}.png") for name in "abc"]
+        argv = render.build_ffmpeg_argv(three, pathlib.Path("/m/voice.wav"),
+                                        pathlib.Path("/m/out.mp4"), 6.0,
+                                        music_path=pathlib.Path("/m/bed.flac"))
+        graph = argv[argv.index("-filter_complex") + 1]
+
+        # amix duration=first with the voice first: the mix can never outlast the narration.
+        mix = graph.split(";")[-1]
+        self.assertTrue(mix.startswith("[3:a][m]amix="))
+        self.assertIn("duration=first", mix)
+
+    def test_audio_inputs_are_plain_i_and_never_looped(self):
+        """Regression: only stills may get ``-loop 1 -t <per>``; audio is a bare ``-i``.
+
+        In the lab, the music asset was attached to the content's ``asset_ids`` too, so it was
+        opened with the still-image options and ffmpeg exited 8 ("Option loop not found").
+        """
+        images = [pathlib.Path("/m/a.png"), pathlib.Path("/m/b.png")]
+        voice = pathlib.Path("/m/voice.wav")
+        bed = pathlib.Path("/m/bed.flac")
+        argv = render.build_ffmpeg_argv(images, voice, pathlib.Path("/m/out.mp4"), 10.0,
+                                        music_path=bed)
+
+        self.assertEqual(argv.count("-loop"), len(images))
+        self.assertEqual([argv[i + 1] for i, p in enumerate(argv) if p == "-loop"], ["1", "1"])
+        self.assertIn("-t", argv)
+        self.assertEqual(self.input_paths(argv),
+                         [str(images[0]), str(images[1]), str(voice), str(bed)])
+        self.assert_plain_audio_input(argv, str(voice))
+        self.assert_plain_audio_input(argv, str(bed))
+
+    def test_bed_in_the_images_list_is_never_a_slide(self):
+        """The bed appearing among the images must not be looped or opened twice."""
+        bed = pathlib.Path("/m/bed.flac")
+        images = [bed, pathlib.Path("/m/a.png"), pathlib.Path("/m/b.png")]
+        voice = pathlib.Path("/m/voice.wav")
+        argv = render.build_ffmpeg_argv(images, voice, pathlib.Path("/m/out.mp4"), 10.0,
+                                        music_path=bed)
+
+        self.assertEqual(self.input_paths(argv),
+                         [str(images[1]), str(images[2]), str(voice), str(bed)])
+        self.assertEqual(argv.count(str(bed)), 1)
+        self.assertEqual(argv.count("-loop"), 2)  # only the two real stills
+        graph = argv[argv.index("-filter_complex") + 1]
+        self.assertIn("[2:a][m]amix=", graph)        # voice = 2 slides
+        self.assertIn("[3:a]volume=0.15[m]", graph)  # bed = 2 slides + voice
+        self.assert_plain_audio_input(argv, str(bed))
+
+    def test_a_bed_that_is_the_only_image_raises(self):
+        bed = pathlib.Path("/m/bed.flac")
+        with self.assertRaises(ValueError):
+            render.build_ffmpeg_argv([bed], pathlib.Path("/m/voice.wav"),
+                                     pathlib.Path("/m/out.mp4"), 2.0, music_path=bed)
 
 
 # --------------------------------------------------------------------------- TTS
@@ -969,6 +1200,454 @@ class IdempotencyTests(RenderTESTBase):
         self.assertEqual(self.meta()["render_status"], "ready")
 
 
+# --------------------------------------------------------------------------- music bed
+class MusicBedTests(RenderTESTBase):
+    """Happy paths: an attached asset, a generated brief, the content-meta fallback."""
+
+    def test_plain_render_records_no_bed_and_stays_unchanged(self):
+        self.arrange()
+
+        result = self.run_render()
+
+        self.assertIsNone(result["music"])
+        self.assertIsNone(self.meta()["render_meta"]["music"])
+        self.assertEqual(self.music.calls, [])
+        graph = self.video_graph()
+        self.assertNotIn("amix", graph)
+        self.assertNotIn("volume=", graph)
+        self.assertEqual(self.proc.video_calls()[0]["argv"].count("-i"), 3)  # 2 images + voice
+
+    def test_attached_music_asset_is_mixed_and_recorded(self):
+        self.arrange()
+        self.arrange_music_asset()
+
+        result = self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertFalse(result["reused"])
+        self.assertTrue(self.video_path().is_file())
+        argv = self.proc.video_calls()[0]["argv"]
+        self.assertIn(str(self.media / MUSIC_FILE), argv)
+        self.assertIn("[3:a]volume=0.15[m]", self.video_graph())
+        self.assertIn("[2:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]",
+                      self.video_graph())
+        self.assertEqual(argv[argv.index("-map", argv.index("-map") + 1) + 1], "[a]")
+
+        meta = self.meta()
+        self.assertEqual(meta["render"], f"renders/{CID}.mp4")  # scalar untouched
+        music_meta = meta["render_meta"]["music"]
+        self.assertEqual(music_meta["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(music_meta["file"], MUSIC_FILE)
+        self.assertIsNone(music_meta["brief"])
+        self.assertEqual(music_meta["model"], "ace-step-v1-3.5b")
+        self.assertEqual(music_meta["licence"], "lab-owned")
+        self.assertEqual(music_meta["volume"], render.MUSIC_VOLUME)
+        self.assertEqual(music_meta["source"], "asset")
+        self.assertEqual(result["music"], music_meta)
+
+        # The bed's own provenance/ledger rows belong to music.py: the render writes exactly
+        # one asset row, one provenance update and one kind='render' usage row.
+        self.assertEqual(len(self.db.asset_inserts), 1)
+        self.assertEqual(len(self.db.provenance_updates), 1)
+        self.assertEqual(len(self.db.usage_rows), 1)
+        self.assertEqual(self.db.usage_rows[0]["kind"], "render")
+        self.assertEqual(self.music.calls, [])
+
+    def test_music_asset_attached_to_asset_ids_is_not_a_slide(self):
+        """Exact lab repro: the bed asset is also first in ``content_version.asset_ids``.
+
+        Before the fix it became slide 0 and ffmpeg was asked to open the FLAC with the image
+        ``-loop 1 -t <per>`` options ("Option loop not found", exit 8).
+        """
+        self.arrange(assets=((MUSIC_ASSET_ID, MUSIC_FILE),
+                             (11, "shot-a.png"), (12, "shot-b.png")))
+
+        result = self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertEqual(result["slides"], 2)
+        argv = self.proc.video_calls()[0]["argv"]
+        voice = str(self.renders_dir() / f"{CID}.wav")
+        bed = str(self.media / MUSIC_FILE)
+        self.assertEqual(
+            self.input_paths(argv),
+            [str(self.media / "shot-a.png"), str(self.media / "shot-b.png"), voice, bed],
+        )
+        self.assertEqual(argv.count("-loop"), 2)  # only the two real stills
+        self.assert_plain_audio_input(argv, bed)
+        self.assert_plain_audio_input(argv, voice)
+        graph = self.video_graph()
+        self.assertIn("[2:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]", graph)
+        self.assertIn("[3:a]volume=0.15[m]", graph)
+        self.assertEqual(self.meta()["render_meta"]["music"]["asset_id"], MUSIC_ASSET_ID)
+
+    def test_audio_asset_in_asset_ids_is_skipped_even_without_a_bed(self):
+        self.arrange(assets=((30, "orphan_music.flac"), (11, "shot-a.png")))
+
+        result = self.run_render()
+
+        self.assertEqual(result["slides"], 1)
+        self.assertIsNone(result["music"])
+        argv = self.proc.video_calls()[0]["argv"]
+        self.assertNotIn(str(self.media / "orphan_music.flac"), argv)
+        self.assertEqual(argv.count("-loop"), 1)
+
+    def test_only_audio_assets_is_refused_before_any_work(self):
+        self.arrange(assets=((30, "orphan_music.flac"),))
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render()
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("no usable image files", str(raised.exception))
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.proc.calls, [])
+
+    def test_music_brief_generates_once_and_records_the_bed(self):
+        self.arrange()
+
+        result = self.run_render(music_brief="driving synthwave bed", music_seconds=45)
+
+        self.assertEqual(len(self.music.calls), 1)
+        self.assertEqual(self.music.calls[0]["brief"], "driving synthwave bed")
+        self.assertEqual(self.music.calls[0]["seconds"], 45)
+        self.assertEqual(self.music.calls[0]["kwargs"], {})
+        self.assertIn(str(self.media / MUSIC_FILE), self.proc.video_calls()[0]["argv"])
+
+        music_meta = self.meta()["render_meta"]["music"]
+        self.assertEqual(music_meta["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(music_meta["file"], MUSIC_FILE)
+        self.assertEqual(music_meta["brief"], "driving synthwave bed")
+        self.assertEqual(music_meta["seconds"], 45)
+        self.assertEqual(music_meta["source"], "brief")
+        self.assertEqual(result["music"], music_meta)
+        # music.generate records its own rows; the render still writes exactly one of each.
+        self.assertEqual(len(self.db.asset_inserts), 1)
+        self.assertEqual(len(self.db.usage_rows), 1)
+        self.assertEqual(self.db.usage_rows[0]["model"], "kokoro+ffmpeg")
+
+    def test_brief_is_normalised_before_generation(self):
+        self.arrange()
+
+        self.run_render(music_brief="  warm \n  piano   bed  ")
+
+        self.assertEqual(self.music.calls[0]["brief"], "warm piano bed")
+        self.assertEqual(self.meta()["render_meta"]["music"]["brief"], "warm piano bed")
+
+    def test_meta_music_asset_id_is_the_fallback(self):
+        self.arrange(meta={"music_asset_id": MUSIC_ASSET_ID})
+        self.arrange_music_asset()
+
+        result = self.run_render()
+
+        self.assertEqual(result["music"]["asset_id"], MUSIC_ASSET_ID)
+        self.assertIn(str(self.media / MUSIC_FILE), self.proc.video_calls()[0]["argv"])
+        self.assertEqual(self.music.calls, [])
+
+    def test_payload_music_asset_wins_over_the_meta_fallback(self):
+        other = 502
+        self.arrange(meta={"music_asset_id": MUSIC_ASSET_ID})
+        self.arrange_music_asset()
+        self.arrange_music_asset(asset_id=other, file_name="music_other.flac")
+
+        result = self.run_render(music_asset_id=other)
+
+        self.assertEqual(result["music"]["asset_id"], other)
+        self.assertIn(str(self.media / "music_other.flac"),
+                      self.proc.video_calls()[0]["argv"])
+
+    def test_payload_music_brief_wins_over_the_meta_fallback(self):
+        self.arrange(meta={"music_asset_id": MUSIC_ASSET_ID})
+        self.arrange_music_asset()
+
+        result = self.run_render(music_brief="a new bed")
+
+        self.assertEqual(result["music"]["source"], "brief")
+        self.assertEqual(len(self.music.calls), 1)
+
+    def test_force_re_renders_with_a_changed_bed(self):
+        self.arrange()
+        self.run_render(music_brief="bed one")
+
+        result = self.run_render(music_brief="bed two", force=True)
+
+        self.assertFalse(result["reused"])
+        self.assertEqual(self.meta()["render_meta"]["music"]["brief"], "bed two")
+        self.assertEqual(len(self.music.calls), 2)
+        self.assertEqual(len(self.proc.video_calls()), 2)
+
+    def test_script_never_reaches_the_music_argv_or_meta(self):
+        self.arrange()
+        messages = self.capture_logs()
+
+        self.run_render(music_brief="instrumental bed")
+
+        for call in self.proc.calls:
+            for part in call["argv"]:
+                self.assertNotIn("SECRET-SCRIPT-MARKER", part)
+        self.assertNotIn("SECRET-SCRIPT-MARKER", json.dumps(self.meta()))
+        self.assertNotIn("SECRET-SCRIPT-MARKER", "\n".join(messages))
+
+
+class MusicFailureTests(RenderTESTBase):
+    """Bad beds fail before any work is claimed; a lane outage is retryable."""
+
+    def assert_refused(self, error: render.RenderError) -> None:
+        self.assertFalse(error.retryable)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.proc.calls, [])
+        self.assertEqual(self.db.asset_inserts, [])
+        self.assertEqual(self.db.content[CID]["status"], "review")
+
+    def test_music_asset_missing_from_the_table_is_non_retryable(self):
+        self.arrange()
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_asset_id=999)
+
+        self.assert_refused(raised.exception)
+        self.assertIn("999", str(raised.exception))
+        self.assertEqual(self.db.content_writes, [])  # refused before the row was claimed
+
+    def test_music_asset_without_a_file_is_non_retryable(self):
+        self.arrange()
+        self.arrange_music_asset(write=False)
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assert_refused(raised.exception)
+        self.assertIn("not present under MEDIA", str(raised.exception))
+
+    def test_music_asset_with_a_traversal_name_is_non_retryable(self):
+        self.arrange()
+        self.arrange_music_asset(file_name="../../etc/passwd", write=False)
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assert_refused(raised.exception)
+        self.assertIn("unusable file name", str(raised.exception))
+
+    def test_generated_bed_missing_its_file_is_non_retryable(self):
+        self.arrange()
+        self.music.write_file = False
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_brief="bed")
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(self.meta()["render_status"], "failed")
+        self.assertTrue(self.meta()["render_error"])
+        self.assertEqual(self.http.calls, [])  # the TTS was not called
+        self.assertEqual(self.proc.calls, [])
+
+    def test_music_lane_outage_is_retryable(self):
+        self.arrange()
+        self.music.error = FakeMusicRequestError("comfyui unreachable")
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_brief="bed")
+
+        self.assertTrue(raised.exception.retryable)
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(self.meta()["render_status"], "failed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.db.asset_inserts, [])
+
+    def test_music_not_configured_is_non_retryable(self):
+        self.arrange()
+        self.music.error = FakeMusicUnavailable(("COMFY_URL",))
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_brief="bed")
+
+        self.assertFalse(raised.exception.retryable)
+
+    def test_missing_music_module_is_non_retryable(self):
+        self.arrange()
+
+        with mock.patch.object(render, "music", None):
+            with self.assertRaises(render.RenderError) as raised:
+                self.run_render(music_brief="bed")
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual(self.db.content[CID]["status"], "review")
+
+    def test_invalid_music_options_are_refused_before_any_work(self):
+        self.arrange()
+        payloads = (
+            {"music_brief": "bed", "music_seconds": 0},
+            {"music_brief": "bed", "music_seconds": 301},
+            {"music_brief": "bed", "music_seconds": "soon"},
+            {"music_brief": "x" * 2001},
+            {"music_asset_id": "not-an-id"},
+            {"music_asset_id": -1},
+            {"music_asset_id": True},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with self.assertRaises(render.RenderError) as raised:
+                    self.run_render(**payload)
+                self.assertFalse(raised.exception.retryable)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.proc.calls, [])
+        self.assertEqual(self.music.calls, [])
+        self.assertEqual(self.db.content_writes, [])
+
+    def test_blank_brief_or_asset_means_no_music(self):
+        self.arrange()
+
+        result = self.run_render(music_brief="   ", music_asset_id="")
+
+        self.assertIsNone(result["music"])
+        self.assertEqual(self.music.calls, [])
+        self.assertEqual(self.http.calls[0]["request"].get_method(), "POST")
+
+    def test_malformed_meta_music_asset_id_fails_loudly(self):
+        self.arrange(meta={"music_asset_id": "not-an-id"})
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render()
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual(self.http.calls, [])
+
+
+class MusicIdempotencyTests(RenderTESTBase):
+    """The bed identity is part of the no-op check; changing it needs force=True."""
+
+    def test_second_render_with_the_same_bed_is_a_no_op(self):
+        self.arrange()
+        self.arrange_music_asset()
+        self.run_render(music_asset_id=MUSIC_ASSET_ID)
+        before = (len(self.http.calls), len(self.proc.video_calls()),
+                  len(self.db.asset_inserts), len(self.db.usage_rows))
+
+        result = self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(result["music"]["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(
+            (len(self.http.calls), len(self.proc.video_calls()),
+             len(self.db.asset_inserts), len(self.db.usage_rows)),
+            before,
+        )
+
+    def test_second_brief_render_reuses_the_recorded_bed_without_regenerating(self):
+        self.arrange()
+        self.run_render(music_brief="warm piano bed", music_seconds=30)
+
+        result = self.run_render(music_brief="warm piano bed", music_seconds=30)
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(len(self.music.calls), 1)  # no second GPU generation
+        self.assertEqual(len(self.proc.video_calls()), 1)
+
+    def test_adding_music_to_an_existing_render_requires_force(self):
+        self.arrange()
+        self.run_render()  # plain render first
+        self.arrange_music_asset()
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("force=True", str(raised.exception))
+        self.assertEqual(len(self.proc.video_calls()), 1)  # no surprise re-render
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertIsNone(self.meta()["render_meta"]["music"])
+        self.assertEqual(self.db.content[CID]["status"], "review")
+
+        result = self.run_render(music_asset_id=MUSIC_ASSET_ID, force=True)
+
+        self.assertFalse(result["reused"])
+        self.assertEqual(self.meta()["render_meta"]["music"]["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(len(self.proc.video_calls()), 2)
+
+    def test_changing_the_attached_asset_requires_force(self):
+        other = 502
+        self.arrange()
+        self.arrange_music_asset()
+        self.arrange_music_asset(asset_id=other, file_name="music_other.flac")
+        self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        with self.assertRaises(render.RenderError):
+            self.run_render(music_asset_id=other)
+
+        self.run_render(music_asset_id=other, force=True)
+        self.assertEqual(self.meta()["render_meta"]["music"]["asset_id"], other)
+
+    def test_changing_the_brief_duration_requires_force_and_skips_the_gpu(self):
+        self.arrange()
+        self.run_render(music_brief="bed", music_seconds=30)
+
+        with self.assertRaises(render.RenderError):
+            self.run_render(music_brief="bed", music_seconds=60)
+
+        self.assertEqual(len(self.music.calls), 1)  # the refusal generated nothing
+
+        self.run_render(music_brief="bed", music_seconds=60, force=True)
+        self.assertEqual(len(self.music.calls), 2)
+        self.assertEqual(self.meta()["render_meta"]["music"]["seconds"], 60)
+
+    def test_adding_music_to_a_music_render_is_still_a_no_op_without_a_change(self):
+        self.arrange()
+        self.run_render(music_brief="bed")
+
+        result = self.run_render(music_brief="bed")
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(len(self.music.calls), 1)
+
+    def test_a_plain_re_enqueue_reuses_a_music_render(self):
+        # "No music option -> current behaviour unchanged": the existing artefact is reused even
+        # though it carries a bed (the result reports which bed is inside it).
+        self.arrange()
+        self.run_render(music_brief="bed")
+
+        result = self.run_render()
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(result["music"]["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(len(self.proc.video_calls()), 1)
+
+    def test_refusal_repairs_a_stale_producing_row(self):
+        self.arrange(status="producing", meta={"render": f"renders/{CID}.mp4"})
+        self.renders_dir().mkdir(parents=True, exist_ok=True)
+        self.video_path().write_bytes(b"already here")
+        self.arrange_music_asset()
+
+        with self.assertRaises(render.RenderError):
+            self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        # the valid artefact is kept and the stale claim is released
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(self.meta()["render_status"], "ready")
+
+
+class MusicStatusTests(RenderTESTBase):
+    def test_render_status_surfaces_the_bed(self):
+        self.arrange()
+        self.arrange_music_asset()
+        self.run_render(music_asset_id=MUSIC_ASSET_ID)
+
+        status = render.render_status(CID)
+
+        self.assertTrue(status["rendered"])
+        self.assertEqual(status["music"]["asset_id"], MUSIC_ASSET_ID)
+        self.assertEqual(status["music"]["file"], MUSIC_FILE)
+        self.assertEqual(status["render_meta"]["music"], status["music"])
+
+    def test_plain_render_status_has_no_bed(self):
+        self.arrange()
+        self.run_render()
+
+        self.assertIsNone(render.render_status(CID)["music"])
+
+    def test_unknown_content_status_has_music_none(self):
+        self.assertIsNone(render.render_status(CID)["music"])
+
+
 # --------------------------------------------------------------------------- status helper
 class RenderStatusTests(RenderTESTBase):
     def test_status_after_a_render(self):
@@ -1031,6 +1710,74 @@ class EnqueueTests(RenderTESTBase):
         with self.assertRaises(ValueError):
             render.enqueue_render("../etc/passwd")
         self.assertEqual(self.enqueued, [])
+
+    def test_enqueue_carries_the_music_asset(self):
+        render.enqueue_render(CID, music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertEqual(self.enqueued[0]["payload"],
+                         {"content_version_id": CID, "music_asset_id": MUSIC_ASSET_ID})
+        self.assertNotIn("music_brief", self.enqueued[0]["payload"])
+
+    def test_enqueue_accepts_a_digit_string_asset_id(self):
+        render.enqueue_render(CID, music_asset_id=str(MUSIC_ASSET_ID))
+
+        self.assertEqual(self.enqueued[0]["payload"]["music_asset_id"], MUSIC_ASSET_ID)
+
+    def test_enqueue_carries_the_brief_and_seconds(self):
+        render.enqueue_render(CID, music_brief="  warm  piano ", music_seconds="45")
+
+        self.assertEqual(self.enqueued[0]["payload"], {
+            "content_version_id": CID,
+            "music_brief": "warm piano",
+            "music_seconds": 45,
+        })
+
+    def test_enqueue_music_asset_wins_over_brief(self):
+        render.enqueue_render(CID, music_asset_id=MUSIC_ASSET_ID, music_brief="bed")
+
+        payload = self.enqueued[0]["payload"]
+        self.assertEqual(payload["music_asset_id"], MUSIC_ASSET_ID)
+        self.assertNotIn("music_brief", payload)
+
+    def test_enqueue_blank_music_options_keep_the_historical_payload(self):
+        render.enqueue_render(CID, music_brief="   ", music_asset_id="")
+
+        self.assertEqual(self.enqueued[0]["payload"], {"content_version_id": CID})
+
+    def test_enqueue_rejects_bad_music_options(self):
+        bad = (
+            {"music_asset_id": "abc"},
+            {"music_asset_id": 0},
+            {"music_asset_id": -2},
+            {"music_brief": "x" * 2001},
+            {"music_brief": "bed", "music_seconds": 0},
+            {"music_brief": "bed", "music_seconds": 301},
+            {"music_brief": "bed", "music_seconds": "1.5"},
+        )
+        for kwargs in bad:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    render.enqueue_render(CID, **kwargs)
+        self.assertEqual(self.enqueued, [])
+
+    def test_enqueued_payload_is_accepted_by_the_handler(self):
+        self.arrange()
+        render.enqueue_render(CID, music_brief="bed", music_seconds=12)
+        payload = dict(self.enqueued[0]["payload"])
+
+        result = render.render(payload)
+
+        self.assertEqual(result["music"]["seconds"], 12)
+        self.assertEqual(self.music.calls[0]["seconds"], 12)
+
+    def test_force_plus_music_options_lands_in_one_payload(self):
+        render.enqueue_render(CID, force=True, music_asset_id=MUSIC_ASSET_ID)
+
+        self.assertEqual(self.enqueued[0]["payload"], {
+            "content_version_id": CID,
+            "force": True,
+            "music_asset_id": MUSIC_ASSET_ID,
+        })
 
 
 # --------------------------------------------------------------------------- media helpers

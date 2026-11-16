@@ -122,6 +122,25 @@ Evidence: 691 hermetic tests; live music run `200` (892,909 B FLAC, provenance +
 `reused: true`); report/provider/item pages `200`; `CREATOROS SELFTEST PASSED` 26/26; `lint.ps1`
 clean; `selftest.ps1` 8/8.
 
+## Round 4 — captions, stock surface, music bed (2026-11-16)
+
+- **Captions** (`caption.py`, local LLM `local-fast` via LiteLLM): caption/hashtags/alt text with
+  per-channel clamping (X 280), one bounded repair retry, stored in `content_version.meta.copy`;
+  `POST /creator/caption` (JSON) and `/creator/caption-form` (dashboard). Measured ~33–49 s per call.
+- **Dashboard**: `/creator/stock` search page (provider not-configured banner until keys exist),
+  item actions for music / asset attach / captions / render, `meta.copy` and `meta.render_meta.music`
+  rendered on the item page.
+- **Render music bed**: `enqueue_render(..., music_asset_id|music_brief, music_seconds)`; voice is the
+  master, bed mixed at 0.15 via `amix`, `meta.render_meta.music` recorded. Bug found in live
+  verification (the attached bed was also used as a slide → ffmpeg exit 8) and fixed with a
+  regression test (`_resolve_images` excludes the bed by id, path and audio suffix).
+- **Adapters**: `providers.py` ace_step now honest via `COMFY_URL`; `caption` added to
+  `/creator/providers`.
+
+Evidence: 849 hermetic tests; live MP4 with bed (h264 1080×1920 + aac, 221,406 B, mean −34.1 dB vs
+−90.3 dB without a bed), `meta.render_meta.music` populated; captions stored from the real local
+model; stock page renders the not-configured banner; `lint.ps1` clean; `selftest.ps1` 8/8.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

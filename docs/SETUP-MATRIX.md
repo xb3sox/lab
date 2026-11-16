@@ -70,6 +70,9 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Dashboard: report, providers, content detail | Deployed (round 3) |
 | Learning notes ("what worked") | Deployed (round 3) — `/creator/learning`, shown in the weekly report |
 | Stock + music adapters | Deployed (round 3) — stock fail-closed without keys; music live through ComfyUI |
+| Dashboard: stock search page, item actions (music/asset/captions/render) | Deployed (round 4) |
+| Captions / hashtags / alt text (`caption.py`, local LLM) | Deployed (round 4) — `local-fast` via LiteLLM, clamped per channel, stored in `meta.copy` |
+| Render with background music (voice + ACE-Step bed, `amix` at 0.15) | Deployed (round 4) |
 
 ## What one person must do (nothing else blocks the system)
 

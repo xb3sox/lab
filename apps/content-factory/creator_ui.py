@@ -52,6 +52,24 @@ try:  # Provider registry (deployed later); the page says so when absent.
 except ImportError:
     providers = None
 
+try:  # Stock adapters (Pexels/Pixabay); the stock page says so when absent.
+    import stock
+except ImportError:
+    stock = None
+
+try:  # Copy/caption generation (parallel module); the item page still renders.
+    import caption as copy_module
+    # "copy" is also a stdlib module: only the captions API counts as installed.
+    if not (hasattr(copy_module, "generate") and hasattr(copy_module, "describe")):
+        copy_module = None
+except ImportError:
+    copy_module = None
+
+try:  # Local music backend status; forms post to main.py's routes, not this module.
+    import music
+except ImportError:
+    music = None
+
 router = APIRouter()
 
 # --------------------------------------------------------------------------- #
@@ -154,6 +172,13 @@ _ITEM_PUBLICATIONS_SQL = (
     "select state, due_at, provider_id, confirmed_at, created_at from publication "
     "where workspace_id = %s::uuid and content_version_id = %s::uuid "
     "order by created_at desc limit 100"
+)
+
+# Stock page: optional attach_to targets (latest review/ideation content versions).
+_STOCK_CONTENT_SQL = (
+    "select id, title, status from content_version "
+    "where workspace_id = %s::uuid and status in ('review','ideation') "
+    "order by created_at desc limit 20"
 )
 
 # The asset table is legacy (pre-CreatorOS): serial id and no workspace_id, so
@@ -337,7 +362,8 @@ cursor:pointer}
 .formactions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field label{font-size:12px;color:var(--muted);letter-spacing:.02em}
-input[type="text"],input[type="datetime-local"],textarea,select{
+input[type="text"],input[type="search"],input[type="number"],input[type="datetime-local"],
+textarea,select{
 font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
 background:#0c140f;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
 width:100%;max-width:100%}
@@ -370,6 +396,30 @@ align-items:start}}
 video.preview{width:100%;max-width:320px;border-radius:10px;border:1px solid var(--line);
 background:#000}
 img.thumb{width:100%;max-width:320px;border-radius:10px;border:1px solid var(--line)}
+.stocksearch{display:grid;gap:12px;max-width:720px;margin:0 0 18px}
+.stockgrid{display:grid;grid-template-columns:1fr;gap:12px;margin:0 0 6px}
+@media(min-width:640px){.stockgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1000px){.stockgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stockcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+padding:10px;min-width:0}
+.stockcard img{width:100%;height:160px;object-fit:cover;border-radius:8px;
+border:1px solid var(--line);background:#0c140f;display:block;margin-bottom:8px}
+.stockcard .photog{font-size:12.5px;color:var(--muted);margin:0 0 4px;
+overflow-wrap:anywhere}
+.stockcard form{margin-top:8px}
+.actiongrid{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:720px){.actiongrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.actioncard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+padding:14px;min-width:0}
+.actioncard h3{margin:0 0 10px;font-size:14px}
+.actioncard form{display:grid;gap:10px;margin:0}
+.actioncard .btn{justify-self:start}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 10px;
+font-size:13px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.copytext{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+audio{max-width:100%;margin-top:6px}
 .card .t a{color:var(--ink)}
 .card .t a:hover{color:var(--accent);text-decoration:underline}
 footer.site{border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
@@ -383,6 +433,7 @@ _NAV = (
     ("/creator/pipeline", "Pipeline"),
     ("/creator/approvals", "Approvals"),
     ("/creator/assets", "Assets"),
+    ("/creator/stock", "Stock"),
     ("/creator/cost", "Cost"),
     ("/creator/report", "Report"),
     ("/creator/provider-status", "Providers"),
@@ -649,7 +700,17 @@ _FLASH = {
                   "The publication is scheduled; dispatch re-checks the approval before sending."),
     "learning": ("ok", "Learning recorded.",
                  "The note was saved and attached to the content version."),
-    "error": ("err", "Action failed.", "The approval action could not be completed."),
+    "asset": ("ok", "Asset imported.",
+              "The stock asset was saved with its licence and source."),
+    "attached": ("ok", "Asset attached.",
+                 "The asset id was added to the content version."),
+    "music": ("ok", "Music generated.",
+              "The track was saved and recorded in the asset table."),
+    "captions": ("ok", "Captions generated.",
+                 "Caption, hashtags and alt text were stored in meta.copy."),
+    "render_queued": ("ok", "Render queued.",
+                      "The render job is queued; this page updates when it lands."),
+    "error": ("err", "Action failed.", "The action could not be completed."),
 }
 
 
@@ -1315,6 +1376,7 @@ def _render_block(content) -> str:
     stored = meta.get("render")
     render_meta = _meta_dict(meta.get("render_meta"))
     status = str(meta.get("render_status") or "").strip()
+    music_html = _music_meta_block(render_meta)
     if not stored:
         note = (
             '<p class="empty">No render yet.</p>'
@@ -1324,7 +1386,7 @@ def _render_block(content) -> str:
         )
         if status:
             note += f'<p class="note">render status: {_esc(status)}</p>'
-        return note
+        return note + music_html
     video_url = _render_url(stored)
     fallback = ""
     if video_url is None:
@@ -1355,7 +1417,7 @@ def _render_block(content) -> str:
         '<div class="videowrap">'
         f'<video controls src="{_esc(video_url)}" preload="metadata" class="preview"></video>'
         f"<div>{info_html}{thumb_html}</div>"
-        "</div>" + fallback
+        "</div>" + fallback + music_html
     )
 
 
@@ -1424,6 +1486,238 @@ def _error_page(title: str, message: str, status_code: int = 404) -> HTMLRespons
         + '<p class="note"><a href="/creator/pipeline">Back to the pipeline →</a></p>'
     )
     return HTMLResponse(_page(title, "/creator/pipeline", body, None), status_code=status_code)
+
+
+# --------------------------------------------------------------------------- #
+# Stock, copy and item-action helpers.
+# --------------------------------------------------------------------------- #
+
+
+def _safe_http_url(value):
+    """Only http(s) URLs are rendered as links/images; anything else is plain text."""
+    text = "" if value is None else str(value).strip()
+    if not text.lower().startswith(("http://", "https://")):
+        return None
+    return text
+
+
+def _media_file_url(value):
+    """Flat file under MEDIA -> /media/<name>; None for any path traversal or subdir."""
+    text = "" if value is None else str(value).strip()
+    if not text or "/" in text or "\\" in text or ".." in text:
+        return None
+    if not all(ch.isalnum() or ch in "._-" for ch in text):
+        return None
+    return "/media/" + text
+
+
+def _stock_problem(exc) -> str:
+    """Safe banner text for a stock failure: env names for a missing key, else the message."""
+    env_names = getattr(exc, "env_names", None)
+    if env_names:
+        return "not configured — set " + "/".join(str(name) for name in env_names)
+    text = str(exc).strip()
+    return _clip(text, 200) if text else type(exc).__name__
+
+
+def _stock_status_line(status_table) -> str:
+    if not isinstance(status_table, dict):
+        return ""
+    parts = []
+    for provider_name in ("pexels", "pixabay"):
+        info = status_table.get(provider_name)
+        info = info if isinstance(info, dict) else {}
+        if info.get("configured") is True:
+            parts.append(f"{provider_name.capitalize()}: configured")
+        else:
+            env_names = [str(name) for name in (info.get("env_required") or [])]
+            suffix = f" (set {', '.join(env_names)})" if env_names else ""
+            parts.append(f"{provider_name.capitalize()}: not configured{suffix}")
+    return " · ".join(parts)
+
+
+def _content_options(rows) -> str:
+    """Attach-to options for the latest review/ideation content versions."""
+    if rows is None:
+        return '<option value="">content list unavailable</option>'
+    if not rows:
+        return '<option value="">— no review/ideation content —</option>'
+    options = ['<option value="">— do not attach —</option>']
+    for row in rows:
+        content_id = row.get("id")
+        if content_id is None:
+            continue
+        label = _clip(row.get("title") or "Untitled", 80)
+        status = str(row.get("status") or "")
+        options.append(
+            f'<option value="{_esc(content_id)}">{_esc(label)} ({_esc(status)})</option>'
+        )
+    return "".join(options)
+
+
+def _stock_search_form(provider: str, query: str) -> str:
+    def selected(value: str) -> str:
+        return " selected" if provider == value else ""
+
+    return (
+        '<form class="stocksearch" method="get" action="/creator/stock">'
+        '<div class="formgrid">'
+        '<div class="field"><label for="stock-provider">Provider</label>'
+        '<select id="stock-provider" name="provider">'
+        f'<option value="pexels"{selected("pexels")}>Pexels</option>'
+        f'<option value="pixabay"{selected("pixabay")}>Pixabay</option>'
+        "</select></div>"
+        '<div class="field"><label for="stock-q">Search</label>'
+        f'<input id="stock-q" name="q" type="text" maxlength="200" value="{_esc(query)}" '
+        "required></div></div>"
+        '<div class="formactions"><button class="btn" type="submit">Search</button></div>'
+        "</form>"
+    )
+
+
+def _stock_card(result, index: int, options_html: str, provider: str) -> str:
+    preview = _safe_http_url(result.get("preview_url")) or _safe_http_url(result.get("url"))
+    image_html = (
+        f'<img src="{_esc(preview)}" alt="Stock photo preview" loading="lazy" '
+        'referrerpolicy="no-referrer">'
+        if preview
+        else '<p class="empty">No preview image.</p>'
+    )
+    photographer = _esc(_clip(result.get("photographer") or "unknown photographer", 80))
+    width, height = result.get("width"), result.get("height")
+    dimension_html = ""
+    if (isinstance(width, int) and not isinstance(width, bool)
+            and isinstance(height, int) and not isinstance(height, bool)):
+        dimension_html = f" · {_esc(width)}×{_esc(height)}"
+    source = _safe_http_url(result.get("source_page"))
+    source_html = (
+        f' · <a href="{_esc(source)}" rel="noreferrer noopener">source page</a>'
+        if source else ""
+    )
+    try:
+        payload = json.dumps(result, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        payload = "{}"
+    select_id = f"attach-{provider}-{index}"
+    return (
+        f'<article class="stockcard">{image_html}'
+        f'<p class="photog">{photographer}{dimension_html}</p>'
+        f'<p class="meta">{_badge(result.get("licence"))}{source_html}</p>'
+        '<form method="post" action="/creator/stock/import-form" '
+        'enctype="application/x-www-form-urlencoded">'
+        f'<input type="hidden" name="provider" value="{_esc(provider)}">'
+        f'<input type="hidden" name="result" value="{_esc(payload)}">'
+        f'<div class="field"><label for="{select_id}">Attach to</label>'
+        f'<select id="{select_id}" name="attach_to">{options_html}</select></div>'
+        '<button class="btn" type="submit">Import</button></form></article>'
+    )
+
+
+def _hashtag_text(value) -> str:
+    if isinstance(value, (list, tuple)):
+        return " ".join(str(tag).strip() for tag in value if str(tag).strip())
+    return str(value or "").strip()
+
+
+def _copy_block(meta) -> str:
+    """meta.copy (caption/hashtags/alt_text) exactly as stored; nothing invented."""
+    copy_meta = _meta_dict(meta.get("copy"))
+    caption = _clip(copy_meta.get("caption") or "", 4000)
+    hashtags = _clip(_hashtag_text(copy_meta.get("hashtags")), 1000)
+    alt_text = _clip(copy_meta.get("alt_text") or "", 1000)
+    if not (caption or hashtags or alt_text):
+        return '<p class="empty">No generated copy yet.</p>'
+    rows = (
+        '<dt>Caption</dt><dd class="copytext">'
+        + (_esc(caption) if caption else "—") + "</dd>"
+        '<dt>Hashtags</dt><dd class="copytext">'
+        + (_esc(hashtags) if hashtags else "—") + "</dd>"
+        '<dt>Alt text</dt><dd>'
+        + (_esc(alt_text) if alt_text else "—") + "</dd>"
+    )
+    return '<dl class="facts">' + rows + "</dl>"
+
+
+def _music_meta_block(render_meta) -> str:
+    """meta.render_meta.music, rendered generically (the shape lands with the render job)."""
+    music_meta = render_meta.get("music")
+    if not music_meta:
+        return ""
+    rows = []
+    file_value = None
+    if isinstance(music_meta, dict):
+        for key in sorted(music_meta):
+            value = music_meta[key]
+            if key in ("file", "path", "url") and value and file_value is None:
+                file_value = str(value)
+            if isinstance(value, (dict, list)):
+                text = _clip(json.dumps(value, ensure_ascii=False, sort_keys=True), 200)
+            else:
+                text = "" if value is None else str(value)
+            rows.append(f"<dt>{_esc(key)}</dt><dd>{_esc(text)}</dd>")
+    else:
+        file_value = str(music_meta)
+        rows.append(f"<dt>music</dt><dd>{_esc(_clip(music_meta, 300))}</dd>")
+    audio_url = _media_file_url(file_value) or _safe_http_url(file_value)
+    audio_html = (
+        f'<audio controls preload="metadata" src="{_esc(audio_url)}"></audio>'
+        if audio_url else ""
+    )
+    return (
+        '<div class="musicblock"><h3>Music</h3>'
+        '<dl class="facts">' + "".join(rows) + "</dl>" + audio_html + "</div>"
+    )
+
+
+def _item_actions(content_id: str) -> str:
+    """The four item action forms; every POST target is owned by main.py, not this module."""
+    cid = _esc(content_id)
+    captions_note = "" if copy_module is not None else (
+        '<p class="note">copy module not installed — caption generation unavailable.</p>'
+    )
+    music_note = ""
+    if music is not None:
+        try:
+            state = music.describe()
+        except Exception:
+            state = {}
+        if not isinstance(state, dict) or state.get("configured") is not True:
+            music_note = (
+                '<p class="note">Music backend is not configured — set MUSIC_URL or '
+                "COMFY_URL before generating.</p>"
+            )
+    return f"""<div class="actiongrid">
+<div class="actioncard"><h3>Generate music</h3>
+<form method="post" action="/creator/music-form"
+      enctype="application/x-www-form-urlencoded">
+<input type="hidden" name="content_version_id" value="{cid}">
+<div class="field"><label for="music-brief">Brief</label>
+<input id="music-brief" name="brief" type="text" maxlength="2000" required></div>
+<div class="field"><label for="music-seconds">Seconds</label>
+<input id="music-seconds" name="seconds" type="number" min="1" max="300" step="1"
+       value="30" required></div>
+<button class="btn" type="submit">Generate music</button></form>{music_note}</div>
+<div class="actioncard"><h3>Attach an asset</h3>
+<form method="post" action="/creator/asset-attach"
+      enctype="application/x-www-form-urlencoded">
+<input type="hidden" name="content_version_id" value="{cid}">
+<div class="field"><label for="attach-asset-id">Asset id</label>
+<input id="attach-asset-id" name="asset_id" type="number" min="1" step="1" required></div>
+<button class="btn" type="submit">Attach asset</button></form></div>
+<div class="actioncard"><h3>Generate captions</h3>
+<form method="post" action="/creator/caption-form"
+      enctype="application/x-www-form-urlencoded">
+<input type="hidden" name="content_version_id" value="{cid}">
+<button class="btn" type="submit">Generate captions</button></form>{captions_note}</div>
+<div class="actioncard"><h3>Render</h3>
+<form method="post" action="/creator/render-form/{cid}"
+      enctype="application/x-www-form-urlencoded">
+<div class="field"><label for="render-music-id">Music asset id (optional)</label>
+<input id="render-music-id" name="music_asset_id" type="number" min="1" step="1"></div>
+<button class="btn" type="submit">Queue render</button></form>
+<p class="note">Queues the TTS + ffmpeg render job. The render block above updates when it
+lands.</p></div>
+</div>"""
 
 
 # --------------------------------------------------------------------------- #
@@ -1795,6 +2089,98 @@ def provider_status_page(request: Request):
     return HTMLResponse(_page("Providers", "/creator/provider-status", body, workspace))
 
 
+@router.get("/creator/stock", response_class=HTMLResponse)
+def stock_page(request: Request):
+    """Stock search (Pexels/Pixabay) with one import form per result."""
+    src = _Source()
+    workspace = _workspace(src)
+    raw_provider = str(request.query_params.get("provider") or "").strip().lower()
+    provider = raw_provider if raw_provider in ("pexels", "pixabay") else "pexels"
+    query = _clip(request.query_params.get("q") or "", 200)
+    content_rows = src.rows(_STOCK_CONTENT_SQL, (WS,), table="content_version")
+    options_html = _content_options(content_rows)
+
+    status_table = None
+    problem = ""
+    config_problem = False
+    if stock is None:
+        problem = "stock module not installed — search and import are unavailable"
+    else:
+        try:
+            status_table = stock.describe()
+        except Exception as exc:
+            problem = type(exc).__name__
+        if status_table is not None and not isinstance(status_table, dict):
+            status_table, problem = None, "stock.describe() returned no provider table"
+
+    info = status_table.get(provider) if isinstance(status_table, dict) else None
+    info = info if isinstance(info, dict) else {}
+    configured = info.get("configured") is True
+    results = None
+    if problem == "":
+        if not configured:
+            config_problem = True
+            env_names = [str(name) for name in (info.get("env_required") or [])]
+            problem = "not configured — set " + (
+                "/".join(env_names) if env_names else "PEXELS_API_KEY/PIXABAY_API_KEY"
+            )
+        elif query:
+            try:
+                results = stock.search(provider, query)
+            except Exception as exc:  # stock.py messages are typed and scrubbed
+                problem = _stock_problem(exc)
+            if results is not None and not isinstance(results, list):
+                problem, results = "stock.search() returned no result list", None
+
+    banner_html = ""
+    if problem:
+        css = "banner" if config_problem else "banner err"
+        banner_html = (
+            f'<div class="{css}" role="status"><strong>Stock search</strong> — '
+            + _esc(problem) + "</div>"
+        )
+
+    if results is not None:
+        items = [item for item in results if isinstance(item, dict)]
+        if items:
+            cards = "".join(
+                _stock_card(item, index, options_html, provider)
+                for index, item in enumerate(items)
+            )
+            results_html = (
+                '<section aria-labelledby="stock-results">'
+                f'<h2 id="stock-results">Results ({len(items):,})</h2>'
+                f'<div class="stockgrid">{cards}</div>'
+                '<p class="note">Import downloads the chosen image into MEDIA and records its '
+                "provider, licence and source page.</p></section>"
+            )
+        else:
+            results_html = '<p class="empty">No results. Try another query.</p>'
+    elif problem == "" and not query:
+        results_html = (
+            '<p class="note">Enter a query and search — results are fetched live, never cached.'
+            "</p>"
+        )
+    else:
+        results_html = ""
+
+    status_line = _stock_status_line(status_table)
+    body = (
+        _heading(
+            "Stock",
+            "Search Pexels or Pixabay, then import a result with its licence and source page "
+            "attached. Imports write an asset row with provenance.",
+        )
+        + _banner(src)
+        + _flash(request)
+        + _stock_search_form(provider, query)
+        + (f'<p class="note">{_esc(status_line)}</p>' if status_line else "")
+        + banner_html
+        + results_html
+    )
+    return HTMLResponse(_page("Stock", "/creator/stock", body, workspace))
+
+
 @router.get("/creator/item/{content_version_id}", response_class=HTMLResponse)
 def content_item_page(content_version_id: str, request: Request):
     """HTML content detail: script, approval, publications, render and learning form."""
@@ -1835,6 +2221,7 @@ def content_item_page(content_version_id: str, request: Request):
     if version is not None and str(version).strip():
         bits.append(f"<span>v{_esc(version)}</span>")
     script = str(content.get("script") or "")
+    meta = _meta_dict(content.get("meta"))
     body = (
         f'<div class="itemhead"><h1>{title}</h1>{"".join(bits)}</div>'
         f'<p class="itemmeta">content version <span class="mono">{_esc(content_id)}</span>'
@@ -1860,6 +2247,12 @@ def content_item_page(content_version_id: str, request: Request):
         + "</section>"
         + '<section aria-labelledby="item-render"><h2 id="item-render">Render</h2>'
         + _render_block(content)
+        + "</section>"
+        + '<section aria-labelledby="item-copy"><h2 id="item-copy">Copy</h2>'
+        + _copy_block(meta)
+        + "</section>"
+        + '<section aria-labelledby="item-actions"><h2 id="item-actions">Actions</h2>'
+        + _item_actions(content_id)
         + "</section>"
         + _learning_form(content_id)
         + '<p class="note"><a href="/creator/pipeline">Back to the pipeline →</a></p>'

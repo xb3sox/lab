@@ -11,7 +11,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py db.py creator_schema.py jobs.py creator_ui.py creator_api.py approval.py publisher.py dispatch.py provenance.py report.py providers.py render.py learning.py stock.py music.py ./
+COPY main.py db.py creator_schema.py jobs.py creator_ui.py creator_api.py approval.py publisher.py dispatch.py provenance.py report.py providers.py render.py learning.py stock.py music.py caption.py ./
 RUN useradd -u 10001 -m app
 USER 10001
 EXPOSE 8000

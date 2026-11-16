@@ -22,6 +22,7 @@ import render as creator_render  # noqa: F401 - import registers the "render" jo
 import learning as creator_learning
 import stock as creator_stock
 import music as creator_music
+import caption as creator_caption
 from urllib.parse import urlencode
 
 DSN = os.environ["DATABASE_URL"]
@@ -64,6 +65,7 @@ def creator_providers_status():
         "providers": creator_providers.describe(),
         "stock": creator_stock.describe(),
         "music": creator_music.describe(),
+        "caption": creator_caption.describe(),
     }
 
 
@@ -114,9 +116,158 @@ async def creator_music_generate(request: Request):
 
 
 @app.post("/creator/render/{content_version_id}")
-def creator_render_queue(content_version_id: str, force: bool = False):
-    """Queue a render (TTS + ffmpeg) for one content version; returns the job id."""
-    return {"job_id": creator_render.enqueue_render(content_version_id, force=force)}
+async def creator_render_queue(content_version_id: str, request: Request):
+    """Queue a render (TTS + ffmpeg, optional music bed) for one content version."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    raw = await request.json() if is_json else dict(await request.form())
+    payload = raw if isinstance(raw, dict) else {}
+    force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
+    try:
+        return {
+            "job_id": creator_render.enqueue_render(
+                content_version_id,
+                force=force,
+                music_asset_id=payload.get("music_asset_id"),
+                music_brief=payload.get("music_brief"),
+                music_seconds=payload.get("music_seconds") or 30,
+            )
+        }
+    except ValueError as exc:  # malformed id/brief/seconds -> 400, never 500
+        raise HTTPException(400, str(exc))
+
+
+def _attach_asset(content_version_id: str, asset_id: int) -> None:
+    """Append one asset to a content version's asset_ids without duplicates."""
+    rows = creator_db.query(
+        creator_db.WS,
+        "select asset_ids from content_version where workspace_id = %s::uuid and id = %s::uuid",
+        (creator_db.WS, content_version_id),
+    )
+    if not rows:
+        raise ValueError("content version not found")
+    ids = list(rows[0].get("asset_ids") or [])
+    if int(asset_id) not in ids:
+        ids.append(int(asset_id))
+    creator_db.execute(
+        creator_db.WS,
+        "update content_version set asset_ids = %s, updated_at = now() "
+        "where workspace_id = %s::uuid and id = %s::uuid",
+        (ids, creator_db.WS, content_version_id),
+    )
+
+
+@app.post("/creator/asset-attach")
+async def creator_asset_attach(request: Request):
+    """Attach an existing asset (stock import, generated image, music) to a content version."""
+    form = dict(await request.form())
+    content_id = str(form.get("content_version_id") or "")
+    try:
+        _attach_asset(content_id, int(form.get("asset_id") or 0))
+    except (ValueError, TypeError) as exc:
+        return RedirectResponse("/creator?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    return RedirectResponse(f"/creator/item/{content_id}?msg=attached", status_code=303)
+
+
+@app.post("/creator/stock/import-form")
+async def creator_stock_import_form(request: Request):
+    """Import one stock search result (form carries the result JSON) and optionally attach it."""
+    form = dict(await request.form())
+    provider = str(form.get("provider") or "")
+    attach_to = str(form.get("attach_to") or "")
+    try:
+        result = json.loads(str(form.get("result") or "{}"))
+        imported = creator_stock.import_asset(provider, result)
+    except creator_stock.StockUnavailable as exc:
+        return RedirectResponse("/creator/stock?" + urlencode({"msg": "error", "detail": "not configured: " + ", ".join(exc.env_names)}), status_code=303)
+    except (ValueError, json.JSONDecodeError, creator_stock.StockRequestError) as exc:
+        return RedirectResponse("/creator/stock?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    if attach_to:
+        try:
+            _attach_asset(attach_to, int(imported["asset_id"]))
+        except (ValueError, TypeError, KeyError):
+            return RedirectResponse("/creator/stock?msg=asset", status_code=303)
+        return RedirectResponse(f"/creator/item/{attach_to}?msg=asset", status_code=303)
+    return RedirectResponse("/creator/stock?msg=asset", status_code=303)
+
+
+@app.post("/creator/music-form")
+async def creator_music_form(request: Request):
+    """Generate an ACE-Step track from the dashboard and attach it to a content version."""
+    form = dict(await request.form())
+    content_id = str(form.get("content_version_id") or "")
+    try:
+        result = creator_music.generate(
+            str(form.get("brief") or ""),
+            seconds=int(form.get("seconds") or 30),
+        )
+    except creator_music.MusicUnavailable as exc:
+        detail = "music lane not configured: " + (", ".join(exc.env_names) or "MUSIC_URL, COMFY_URL")
+        return RedirectResponse("/creator?" + urlencode({"msg": "error", "detail": detail}), status_code=303)
+    except (creator_music.MusicRequestError, ValueError) as exc:
+        return RedirectResponse("/creator?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    if content_id:
+        try:
+            _attach_asset(content_id, int(result["asset_id"]))
+        except (ValueError, TypeError, KeyError):
+            pass
+        return RedirectResponse(f"/creator/item/{content_id}?msg=music", status_code=303)
+    return RedirectResponse("/creator?msg=music", status_code=303)
+
+
+@app.post("/creator/caption-form")
+async def creator_caption_form(request: Request):
+    """Generate caption/hashtags/alt text for a content version and store it in meta.copy."""
+    form = dict(await request.form())
+    content_id = str(form.get("content_version_id") or "")
+    try:
+        creator_caption.generate_for_content(content_id)
+    except creator_caption.CaptionUnavailable as exc:
+        detail = "caption lane not configured: " + ", ".join(exc.env_names)
+        return RedirectResponse(f"/creator/item/{content_id}?" + urlencode({"msg": "error", "detail": detail}), status_code=303)
+    except (creator_caption.CopyError, ValueError) as exc:
+        return RedirectResponse(f"/creator/item/{content_id}?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    except Exception:  # DB/template failure on the form path: banner, never a 500
+        return RedirectResponse(f"/creator/item/{content_id}?" + urlencode({"msg": "error", "detail": "caption generation unavailable"}), status_code=303)
+    return RedirectResponse(f"/creator/item/{content_id}?msg=captions", status_code=303)
+
+
+@app.post("/creator/caption")
+async def creator_caption_json(request: Request):
+    """JSON caption generation: {content_version_id} (saves) or {script, channel, tone} (returns)."""
+    payload = await request.json()
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        if body.get("content_version_id"):
+            return creator_caption.generate_for_content(
+                str(body["content_version_id"]),
+                channel=body.get("channel") or None,
+                tone=body.get("tone") or "",
+            )
+        return creator_caption.generate(body.get("script") or "", channel=body.get("channel") or "youtube", tone=body.get("tone") or "")
+    except creator_caption.CaptionUnavailable as exc:
+        raise HTTPException(503, "caption lane not configured: " + ", ".join(exc.env_names))
+    except creator_caption.CopyError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:  # DB failure must not surface as a traceback
+        raise HTTPException(503, "caption generation unavailable")
+
+
+@app.post("/creator/render-form/{content_version_id}")
+async def creator_render_form(content_version_id: str, request: Request):
+    """Dashboard render button: optional music bed, forced when a bed was posted."""
+    form = dict(await request.form())
+    music_id = form.get("music_asset_id") or None
+    try:
+        job = creator_render.enqueue_render(
+            content_version_id,
+            force=bool(music_id),
+            music_asset_id=music_id,
+        )
+    except ValueError as exc:
+        return RedirectResponse(f"/creator/item/{content_version_id}?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    return RedirectResponse(f"/creator/item/{content_version_id}?msg=render_queued", status_code=303)
 
 
 @app.get("/creator/render/{content_version_id}")
