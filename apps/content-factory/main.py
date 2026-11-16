@@ -16,6 +16,7 @@ import provenance as creator_provenance
 import dispatch as creator_dispatch
 import db as creator_db
 import jobs as creator_jobs
+import report as creator_report  # noqa: F401 - import registers the "report" job handler
 
 DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
@@ -87,6 +88,21 @@ def _ensure_maintenance() -> None:
 
 
 creator_jobs.register("maintenance", _maintenance_tick)
+
+
+def _ensure_weekly_report() -> None:
+    """Start exactly one weekly report chain, even across restarts."""
+    try:
+        rows = creator_db.query(
+            creator_db.WS,
+            "select 1 from jobs where workspace_id = %s::uuid and kind = 'report' "
+            "and status in ('queued','running') limit 1",
+            (creator_db.WS,),
+        )
+        if not rows:
+            creator_jobs.enqueue("report", {})
+    except Exception:
+        pass
 TOKEN = os.environ["API_TOKEN"]
 if not TOKEN.strip():
     raise RuntimeError("API_TOKEN must be set")
@@ -197,6 +213,7 @@ def init_db():
                 creator_schema.seed_workspace(c)
             creator_jobs.start_worker()
             _ensure_maintenance()
+            _ensure_weekly_report()
             return
         except Exception:
             time.sleep(2)

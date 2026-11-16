@@ -58,6 +58,25 @@ pass (`test_approval`, `test_publisher`, `test_dispatch`, `test_provenance`, `te
 Next: week 4 — Buffer key (real publish), render job wired to ComfyUI/ffmpeg, dashboard create/schedule
 forms, weekly report.
 
+## Shipped — week 4 (2026-11-16)
+
+`creator_ui.py` gained the "New content" form on `/creator` and per-card Schedule forms on
+`/creator/pipeline` (only for review content with a valid approval; invalidated approvals say so),
+flash messages `created`/`scheduled`. `report.py` adds `summary`, `render_text`, `send_telegram`
+(absent env -> honest False), and a self-arming weekly `report` job; `main.py` seeds exactly one
+report chain at startup. `scripts/creator-selftest.py` is the repeatable end-to-end check.
+
+Evidence: pages render both forms (all six channels, UTC label); startup log shows
+`report: next report queued for 2026-11-23`; job table holds one `report` queued 7 days out, one
+maintenance tick queued; `CREATOROS SELFTEST PASSED` (15/15); 356 hermetic tests; `lint.ps1` clean;
+`selftest.ps1` 8/8 PASS.
+
+Known limits: publish time is entered in **UTC** (Riyadh is UTC+3); publishing is dry-run until a
+Buffer key exists; real Telegram reports need `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` in the
+content-factory environment.
+
+Next: Buffer key (real publish), render job wired to ComfyUI/ffmpeg, report surfaced on the dashboard.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

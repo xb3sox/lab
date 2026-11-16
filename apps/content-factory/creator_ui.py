@@ -23,7 +23,7 @@ the SQL constants below, they are the single place the schema touches this file.
 
 import html
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
@@ -301,6 +301,24 @@ cursor:pointer}
 .btn.no:hover{background:#452a27}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn:disabled:hover{border-color:var(--line);background:#1d2a21}
+.formpanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.newcontent{display:grid;gap:12px;max-width:720px}
+.formgrid{display:grid;gap:12px}
+@media(min-width:720px){.formgrid{grid-template-columns:1fr 1fr}.formgrid .wide{grid-column:1/-1}}
+.formactions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:12px;color:var(--muted);letter-spacing:.02em}
+input[type="text"],input[type="datetime-local"],textarea,select{
+font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+background:#0c140f;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+width:100%;max-width:100%}
+textarea{resize:vertical;min-height:88px}
+input:focus-visible,textarea:focus-visible,select:focus-visible{
+outline:2px solid var(--accent);outline-offset:1px;border-color:#3f7457}
+.schedule{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:10px 0 0}
+.schedule .field{flex:1 1 190px}
+.schedule .btn{flex:0 0 auto}
+.schedule input{max-width:220px}
 footer.site{border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
 color:var(--dim);font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px 18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -571,12 +589,15 @@ def _banner(src: _Source) -> str:
 _FLASH = {
     "approved": ("ok", "Approved.", "The approval was recorded with its snapshot hash."),
     "rejected": ("ok", "Rejected.", "The rejection was recorded."),
+    "created": ("ok", "Created.", "The content version is in the pipeline with status review."),
+    "scheduled": ("ok", "Scheduled.",
+                  "The publication is scheduled; dispatch re-checks the approval before sending."),
     "error": ("err", "Action failed.", "The approval action could not be completed."),
 }
 
 
 def _flash(request: Request) -> str:
-    """Top banner for ?msg=approved|rejected|error (+ optional escaped detail)."""
+    """Top banner for ?msg=approved|rejected|created|scheduled|error (+ escaped detail)."""
     msg = str(request.query_params.get("msg") or "").strip().lower()
     if msg not in _FLASH:
         return ""
@@ -695,6 +716,78 @@ def _pipeline_rows(src: _Source):
     return src.rows(_PIPELINE_SQL, (WS,), table="content_version")
 
 
+_NEW_CHANNELS = (
+    ("youtube", "YouTube"),
+    ("instagram", "Instagram"),
+    ("tiktok", "TikTok"),
+    ("linkedin", "LinkedIn"),
+    ("x", "X"),
+    ("threads", "Threads"),
+)
+
+
+def _new_content_form() -> str:
+    """Compact create form; posts urlencoded to creator_api's POST /creator/content."""
+    options = "".join(
+        f'<option value="{_esc(value)}">{_esc(label)}</option>'
+        for value, label in _NEW_CHANNELS
+    )
+    return f"""<section class="formpanel" aria-labelledby="new-content">
+<h2 id="new-content">New content</h2>
+<form class="newcontent" method="post" action="/creator/content"
+      enctype="application/x-www-form-urlencoded">
+<div class="formgrid">
+<div class="field wide"><label for="new-title">Title</label>
+<input id="new-title" name="title" type="text" maxlength="200" required
+       autocomplete="off"></div>
+<div class="field wide"><label for="new-script">Script</label>
+<textarea id="new-script" name="script" rows="4" maxlength="8000" required></textarea></div>
+<div class="field"><label for="new-channel">Channel</label>
+<select id="new-channel" name="channel" required>{options}</select></div>
+</div>
+<div class="formactions"><button class="btn ok" type="submit">Create for review</button></div>
+</form>
+<p class="note">Created versions enter the pipeline with status review. Nothing publishes
+without an approval.</p>
+</section>"""
+
+
+def _schedule_ready(row) -> bool:
+    """Review card may be scheduled only when its latest approval is still valid."""
+    if approval is None:
+        return False
+    if str(row.get("approval_status") or "") != "approved":
+        return False
+    approval_id = row.get("approval_id")
+    if approval_id is None:
+        return False
+    return _approval_valid(approval_id)
+
+
+def _schedule_form(row) -> str:
+    """Datetime-local schedule form; posts urlencoded to POST /creator/schedule/{id}.
+
+    creator_api reads a timestamp without an offset as UTC, so the field is
+    labelled UTC and the browser hint (min) uses the UTC clock too.
+    """
+    cv_id = "" if row.get("id") is None else str(row.get("id"))
+    if not cv_id:
+        return ""
+    action_id = _esc(cv_id)
+    input_id = f"due-{action_id}"
+    floor = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    return (
+        '<form class="schedule" method="post" '
+        f'action="/creator/schedule/{action_id}" '
+        'enctype="application/x-www-form-urlencoded">'
+        f'<div class="field"><label for="{input_id}">Publish at (UTC — Riyadh is UTC+3)</label>'
+        f'<input id="{input_id}" name="due_at" type="datetime-local" '
+        f'min="{_esc(floor)}" required></div>'
+        '<button class="btn" type="submit">Schedule</button>'
+        "</form>"
+    )
+
+
 def _card_meta(row) -> str:
     bits = [_badge(row.get("status"))]
     version = row.get("version")
@@ -729,7 +822,7 @@ def _approval_forms(row) -> str:
     )
 
 
-def _card(row) -> str:
+def _card(row, allow_schedule: bool = False) -> str:
     lines = [
         f'<h3 class="t">{_esc(_clip(row.get("title") or "Untitled", 120))}</h3>',
         _card_meta(row),
@@ -748,6 +841,14 @@ def _card(row) -> str:
         else:
             lines.append('<p class="excerpt"><span class="dim">no approval request</span></p>')
         lines.append(_approval_forms(row))
+        if allow_schedule and str(row.get("approval_status") or "") == "approved":
+            if _schedule_ready(row):
+                lines.append(_schedule_form(row))
+            else:
+                lines.append(
+                    '<p class="note">The latest approval is no longer valid (expired or the '
+                    "content changed) — approve it again before scheduling.</p>"
+                )
     elif status == "scheduled":
         if row.get("publication_state") is not None:
             lines.append(
@@ -759,7 +860,7 @@ def _card(row) -> str:
     return '<article class="card">' + "".join(lines) + "</article>"
 
 
-def _column(status: str, label: str, rows, limit) -> str:
+def _column(status: str, label: str, rows, limit, schedule_forms: bool = False) -> str:
     if rows is None:
         count = "—"
         body = _not_connected("This column reads content_version, approval and publication.")
@@ -770,7 +871,7 @@ def _column(status: str, label: str, rows, limit) -> str:
             body = '<p class="empty">No cards in this column.</p>'
         else:
             shown = matching[:limit] if limit else matching
-            body = "".join(_card(row) for row in shown)
+            body = "".join(_card(row, schedule_forms) for row in shown)
             if limit and len(matching) > limit:
                 body += (
                     f'<p class="empty">+{len(matching) - limit:,} more — '
@@ -783,8 +884,11 @@ def _column(status: str, label: str, rows, limit) -> str:
     )
 
 
-def _kanban(rows, limit=None) -> str:
-    columns = "".join(_column(status, label, rows, limit) for status, label in _PIPELINE_COLUMNS)
+def _kanban(rows, limit=None, schedule_forms: bool = False) -> str:
+    columns = "".join(
+        _column(status, label, rows, limit, schedule_forms)
+        for status, label in _PIPELINE_COLUMNS
+    )
     return '<div class="kanban">' + columns + "</div>"
 
 
@@ -961,6 +1065,7 @@ def command_center(request: Request):
         + _banner(src)
         + _flash(request)
         + _kpis(src)
+        + _new_content_form()
         + '<section aria-labelledby="pipeline">'
           '<h2 id="pipeline">Pipeline snapshot</h2>'
         + _kanban(rows, limit=4)
@@ -988,16 +1093,19 @@ def pipeline_page(request: Request):
         _heading(
             "Pipeline",
             "Kanban by content_version.status. Review cards show the latest approval row and "
-            "approve/reject actions; scheduled cards the latest publication row.",
+            "approve/reject actions; an approved card also gets a schedule form. Scheduled "
+            "cards show the latest publication row.",
         )
         + _banner(src)
         + _flash(request)
         + '<section aria-labelledby="board"><h2 id="board">Content pipeline</h2>'
-        + _kanban(rows)
+        + _kanban(rows, schedule_forms=True)
         + "</section>"
         + (f'<p class="note">{_esc(note)}</p>' if note else "")
-        + '<p class="note">Approval actions post from the review cards; publishing is not '
-          "connected yet.</p>"
+        + '<p class="note">A schedule form appears only when the latest approval is still '
+          "valid. Publish-at values are UTC (a timestamp without an offset is read as UTC).</p>"
+        + '<p class="note">Approval actions post from the review cards; the dispatcher '
+          "re-checks the approval hash before publishing.</p>"
     )
     return HTMLResponse(_page("Pipeline", "/creator/pipeline", body, workspace))
 
