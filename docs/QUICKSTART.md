@@ -9,8 +9,10 @@ fired during verification.
 Every "blocked on a key" fix is the same three steps: add the env var to
 `C:\lab\compose\apps\content-factory\.env` → `docker compose --project-directory
 C:\lab\compose\apps\content-factory up -d --build` → `pwsh -File C:\lab\scripts\go-live-check.ps1`
-(names it lane by lane). Today: publishing is **dry-run** (`PUBLISH_DRY_RUN=1`, no `BUFFER_TOKEN`)
-and stock is **not configured** (no `PEXELS_API_KEY`/`PIXABAY_API_KEY`); everything else is ready.
+(names it lane by lane). **Publishing is real as of 2026-11-16** (`BUFFER_TOKEN` set,
+`PUBLISH_DRY_RUN=0`): a due publication is posted to the matching Buffer channel (LinkedIn,
+Instagram, X are connected; a channel with no Buffer connection fails closed with a clear error).
+Stock is **not configured** (no `PEXELS_API_KEY`/`PIXABAY_API_KEY`); everything else is ready.
 
 ## 0. Before the first click
 
