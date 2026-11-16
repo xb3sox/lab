@@ -1,0 +1,51 @@
+name: tts
+
+# Kokoro TTS (SpeakCrate, hwdsl2/kokoro-server) — internal-only voice service for content-factory.
+# No Caddy vhost: reached from core_edge as http://tts:8880. See docs/APP-TTS.md.
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+
+x-hard: &hard
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  # Docker's internal resolver fails under WARP + mirrored networking; pin public DNS.
+  dns: [1.1.1.1, 8.8.8.8]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  tts:
+    <<: *hard
+    # Digest pinned 2026-11-16; bump = pull, then `docker image inspect --format '{{index .RepoDigests 0}}'`.
+    image: hwdsl2/kokoro-server@sha256:f4d8160cabfa88c2d1cc61d962e22e69fbb507ad324e4c0ed32336e327b21d2e
+    container_name: tts
+    environment:
+      TZ: Asia/Riyadh
+      KOKORO_VOICE: ${TTS_VOICE:-af_heart}
+      # Lab network is trusted and internal-only, so auth is disabled by default: an explicitly
+      # empty KOKORO_API_KEY turns the auto-generated Bearer token off (the image would otherwise
+      # create one for a fresh persistent volume). To enable it, put KOKORO_API_KEY in ./.env and
+      # set the same value as TTS_API_KEY for content-factory — never commit ./.env.
+      KOKORO_API_KEY: ${KOKORO_API_KEY:-}
+      # No anonymous GitHub release-asset usage counting from the lab.
+      KOKORO_DISABLE_USAGE_COUNTS: "1"
+    # The image declares /var/lib/kokoro (model cache ~320 MB + .api_key/.port state); named volume,
+    # no host path, never backed up because the model re-downloads on demand.
+    volumes:
+      - ttsdata:/var/lib/kokoro
+    networks: [edge]
+    expose: ["8880"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8880/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+volumes:
+  ttsdata:

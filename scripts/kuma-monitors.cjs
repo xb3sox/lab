@@ -24,6 +24,9 @@ const desired = [
   { name: 'changedetection', type: 'http', url: 'http://changedetection:5000' },
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
   { name: 'phoenix', type: 'http', url: 'http://phoenix:6006' },
+  // Kokoro TTS (compose/apps/tts) is an internal-only service on core_edge, same as Kuma, so the
+  // container name resolves. /health returns {"status":"ok","engine":"kokoro"} (verified live).
+  { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
 ];
 // Monitors that would be permanently false-DOWN by design; remove them if a previous run created them.
 // vane was removed from the platform (2026-11-15): no container -> the monitor would be a permanent DOWN.

@@ -5,8 +5,9 @@ shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tails
 Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (never in git).
 Workflows are code.
 
-Baseline — re-verify, never trust prose: **22 containers in 12 stacks · 13 Caddy sites, 13 live
-vhosts · 15 Uptime Kuma monitors, all UP · 156 CRITICAL (120 fixable) / 3561 HIGH over 21 images.**
+Baseline — re-verify, never trust prose: **23 containers in 13 stacks · 13 Caddy sites, 13 live
+vhosts · 16 Uptime Kuma monitors, all UP · 156 CRITICAL (120 fixable) / 3561 HIGH over 21 images
+(`tts` not scanned yet).**
 `open-webui` is a local build (`open-webui:local`, v0.13.3). Details and tables: `README.md`
 (services, URLs) and `docs/ARCHITECTURE.md` (wiring, data, monitoring).
 
@@ -80,7 +81,7 @@ vhosts · 15 Uptime Kuma monitors, all UP · 156 CRITICAL (120 fixable) / 3561 H
 ## Verify
 
 ```powershell
-pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (12 compose files, 13 Caddy sites)
+pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (13 compose files, 13 Caddy sites)
 pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```

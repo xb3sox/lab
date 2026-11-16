@@ -3,7 +3,7 @@
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
 
-**22 containers in 12 stacks · 13 Caddy sites, 13 live vhosts · 15 Uptime Kuma monitors, all UP.**
+**23 containers in 13 stacks · 13 Caddy sites, 13 live vhosts · 16 Uptime Kuma monitors, all UP.**
 Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a local build
 (`open-webui:local`, v0.13.3) because its ghcr layers do not fetch from this host.
 
@@ -49,11 +49,13 @@ by container name. Expected codes are the live baseline (see `docs/VERIFICATION.
 | open-webui | https://chat.lab.internal | 200 (local `open-webui:local` build, v0.13.3) |
 | whisper-asr | internal `http://whisper-asr:9000` | no vhost; local `whisper-cpp:local` build |
 | phoenix | internal `http://phoenix:6006` | no vhost; LiteLLM OTel trace collector |
+| tts | internal `http://tts:8880` | no vhost; Kokoro TTS (CPU), OpenAI-compatible `/v1/audio/speech`, `/health` |
 
 Stacks: `core` (caddy, postgres, redis, uptime-kuma, vaultwarden, garage) · `work` (n8n, litellm,
 ollama, browserless) · `heavy` (comfyui) · `apps/content-factory` · `apps/postiz` (postiz + temporal) ·
 `apps/twenty` (twenty + twenty-worker) · `apps/searxng` · `apps/umami` · `apps/changedetection` ·
-`apps/whisper` · `apps/phoenix` · `apps/open-webui` (local build, `open-webui:local`).
+`apps/whisper` · `apps/phoenix` · `apps/open-webui` (local build, `open-webui:local`) · `apps/tts`
+(Kokoro TTS, CPU).
 
 Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps`. MinIO was dropped
 (stopped publishing images 23 Oct 2025).

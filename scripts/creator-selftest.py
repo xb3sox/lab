@@ -1,16 +1,20 @@
 """CreatorOS Lite end-to-end self-test (run INSIDE the content-factory container).
 
-    docker exec -i content-factory python - < C:\\lab\\scripts\\creator-selftest.py
+    Get-Content C:\\lab\\scripts\\creator-selftest.py -Raw | docker exec -i content-factory python -
 
-Exercises the real HTTP API and the real database, in the honest dry-run mode:
-create content -> approve -> schedule -> dispatch_due -> publish job -> publication processing.
-Every row it creates is deleted again; it exits non-zero on the first failed assertion.
+Exercises the real HTTP API, the real database, the real Kokoro TTS service and the real ffmpeg
+render path, in the honest dry-run publishing mode:
 
+  create -> approve -> schedule -> dispatch_due -> publish job -> publication processing
+  providers -> TTS configured -> render (TTS + ffmpeg) -> MP4 + thumbnail + provenance + ledger
+
+Every row and file it creates is deleted again; it exits non-zero on the first failed assertion.
 It is NOT part of selftest.ps1: it mutates the database (then cleans up), so it stays a
 deliberate, separate check.
 """
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -44,7 +48,7 @@ def request(method, path, data=None, form=False):
             headers["content-type"] = "application/json"
     req = urllib.request.Request(BASE + path, data=body, headers=headers, method=method)
     try:
-        resp = urllib.request.urlopen(req, timeout=25)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read().decode()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode()
@@ -54,13 +58,21 @@ def cleanup(cid):
     if not cid:
         return
     for sql in (
+        "delete from usage_entry where content_version_id = %s::uuid",
+        "delete from asset where file like %s",
         "delete from publication where content_version_id = %s::uuid",
         "delete from approval where content_version_id = %s::uuid",
         "delete from content_version where id = %s::uuid",
     ):
+        params = (f"renders/{cid}%",) if "asset" in sql else (cid,)
         try:
-            execute(WS, sql, (cid,))
+            execute(WS, sql, params)
         except Exception:
+            pass
+    for suffix in (".mp4", ".png", ".wav"):
+        try:
+            os.remove("/media/renders/" + cid + suffix)
+        except FileNotFoundError:
             pass
 
 
@@ -71,9 +83,13 @@ def main():
     check("schema ready", health.get("schema") == "ready", health)
     check("workspace bound", health.get("workspace_id") == WS, health.get("workspace_id"))
 
-    status, body = request("POST", "/brands", {"name": TITLE})
-    brand_ok = status == 200
-    check("brand create", brand_ok, status)
+    status, body = request("GET", "/creator/providers")
+    providers = {p["id"]: p for p in json.loads(body).get("providers", [])} if status == 200 else {}
+    check("providers endpoint", status == 200 and bool(providers), status)
+    check("kokoro tts configured", providers.get("kokoro", {}).get("configured") is True)
+
+    status, _ = request("POST", "/brands", {"name": TITLE})
+    check("brand create", status == 200, status)
 
     cid = None
     try:
@@ -112,11 +128,45 @@ def main():
         check("published via dry-run", state == "processing", state)
         check("dry-run provider id", bool(provider) and provider.startswith("dryrun:"), provider)
         check("not falsely confirmed", state != "confirmed", state)
+
+        # --- local media lane: render with real Kokoro TTS + real ffmpeg ---
+        images = [row["id"] for row in query(
+            WS, "select id from asset where licence is not null and file like %s order by id desc limit 2",
+            ("%.png",))]
+        check("two image assets available", len(images) == 2, images)
+        if len(images) == 2:
+            execute(WS, "update content_version set asset_ids = %s where id = %s::uuid", (images, cid))
+            status, body = request("POST", "/creator/render/" + cid)
+            check("render queued", status == 200, body[:160])
+
+            deadline = time.time() + 240
+            rendered = {}
+            while time.time() < deadline:
+                status, body = request("GET", "/creator/render/" + cid)
+                rendered = json.loads(body) if status == 200 else {}
+                if rendered.get("rendered"):
+                    break
+                time.sleep(3)
+            check("render produced a file", rendered.get("rendered") is True, rendered)
+
+            mp4 = "/media/renders/" + cid + ".mp4"
+            check("mp4 exists", os.path.exists(mp4), mp4)
+            if os.path.exists(mp4):
+                probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                                        "stream=codec_name,width,height", "-of", "csv=p=0", mp4],
+                                       capture_output=True, text=True)
+                flat = (probe.stdout or "").replace(" ", "")
+                check("mp4 is h264 1080x1920", probe.returncode == 0 and "h264,1080,1920" in flat, probe.stdout[:120])
+                check("mp4 carries audio", "aac" in flat, probe.stdout[:120])
+            check("thumbnail exists", os.path.exists("/media/renders/" + cid + ".png"))
+            check("render ledger row", bool(query(
+                WS, "select 1 from usage_entry where content_version_id = %s::uuid and kind = 'render'", (cid,))))
+            check("render provenance row", bool(query(
+                WS, "select 1 from asset where file like %s and licence = 'lab-owned'", (f"renders/{cid}%",))))
     finally:
         cleanup(cid)
         try:
             execute(WS, "delete from brand where name = %s", (TITLE,))
-            execute(WS, "delete from jobs where kind = %s and payload->>'publication_id' is null", ("publish",))
         except Exception:
             pass
 

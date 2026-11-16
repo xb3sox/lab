@@ -7,11 +7,11 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 
 ## State at handoff (verified 2026-11-16, re-verify before trusting)
 
-- 22 containers in 12 stacks, none unhealthy; only Caddy publishes ports.
+- 23 containers in 13 stacks, none unhealthy; only Caddy publishes ports.
 - 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
   `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200,
   `chat` 200 (open-webui, locally built).
-- 15 Uptime Kuma monitors, all UP including `open-webui`. Watchdog: Kuma liveness + backup
+- 16 Uptime Kuma monitors, all UP including `open-webui` and `tts`. Watchdog: Kuma liveness + backup
   freshness/failure + all 13 Caddy vhosts.
 - CVEs: **156 CRITICAL (120 fixable) / 3561 HIGH** over 21 images (open-webui:local alone is 13/4/381).
   ComfyUI alone is 106/1972.

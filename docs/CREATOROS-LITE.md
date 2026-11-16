@@ -77,6 +77,31 @@ content-factory environment.
 
 Next: Buffer key (real publish), render job wired to ComfyUI/ffmpeg, report surfaced on the dashboard.
 
+## Round 2 — local media lane (2026-11-16)
+
+Services from the plan are now real, not recommendations:
+
+- **Kokoro TTS** (`compose/apps/tts`, container `tts`): CPU, digest-pinned
+  `hwdsl2/kokoro-server@sha256:f4d8160c…`, 2.04 GB, internal only (`expose 8880`), healthcheck,
+  313 MB model-cache volume, Kuma monitor #16. Verified: 5.85 s of WAV in 2.17 s wall, 1.45 GiB RAM.
+- **ffmpeg 7.1.5** added to the content-factory image (the one non-Python runtime dep).
+- **`render.py`**: content → Kokoro voiceover → ffmpeg 1080×1920 slideshow → MP4 + PNG thumbnail,
+  provenance asset row (`ffmpeg+kokoro`, `lab-owned`) and a `usage_entry` render row in one
+  transaction; idempotent via `meta.render`; `POST/GET /creator/render/{id}`.
+- **`providers.py` + `GET /creator/providers`**: the honest registry of the recommended services —
+  local first (kokoro, comfyui), free GPU (Modal, Kaggle), paid (kie, WaveSpeed, Fish), stock
+  (Pexels, Pixabay), publish (Buffer). Live status: kokoro + comfyui configured; the rest show
+  `configured: false` until their env keys exist. Env names only, never values.
+- Also fixed: `GET /media/renders/{name}` (the flat media route rejects slashes).
+
+Evidence: `CREATOROS SELFTEST PASSED` **26/26** (adds providers, TTS, render, ffprobe, ledger and
+provenance checks); rendered MP4 verified `h264 1080x1920` + `aac`, 240 KB, 2.7 s, served
+`200 video/mp4`; 456 hermetic tests; `lint.ps1` clean (13 compose files); `selftest.ps1` 8/8.
+
+Still blocked on owner: Buffer key (real publish), platform developer apps, Modal/Kaggle/kie/
+WaveSpeed/Fish/Pexels keys (the registry turns them on the moment they exist). Not deployed yet:
+ACE-Step music (needs a GPU lane build), report panel on the dashboard.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

@@ -14,7 +14,7 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 ## Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
-| 22 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `22`, `open-webui` included (locally built `open-webui:local`, v0.13.3 — ghcr layers never fetch here) |
+| 23 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `23`, `open-webui` and `tts` included (locally built `open-webui:local`, v0.13.3 — ghcr layers never fetch here) |
 | No unhealthy | `docker ps --filter health=unhealthy -q` | empty |
 | Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
 | Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
@@ -30,8 +30,10 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Brand + draft | `POST /brands {"name":"x"}` then `POST /generate {"brand":"x","brief":"…","model":"local-fast"}` | `draft_id`, body text (measured 1 s) |
 | Image (SDXL) | `POST /generate-image {"brand":"x","prompt":"…","engine":"sdxl"}` | `asset_id`, PNG. Cold first inference ~133 s (loads the 6.5 GB checkpoint); warm ~42 s (measured twice, 2026-11-14) |
 | Review flow | `POST /drafts/{id}/review {"status":"approved"}` | `{"status":"approved"}`; `{"status":"banana"}` → `400 status must be approved, rejected or pending` |
-| CreatorOS end-to-end | `Get-Content C:\lab\scripts\creator-selftest.py -Raw \| docker exec -i content-factory python -` | 15 `PASS` lines and `CREATOROS SELFTEST PASSED`, exit 0; creates and deletes its own content, approval and publication |
+| CreatorOS end-to-end | `Get-Content C:\lab\scripts\creator-selftest.py -Raw \| docker exec -i content-factory python -` | 26 `PASS` lines and `CREATOROS SELFTEST PASSED`, exit 0; creates and deletes its own content, approval, publication, render asset and files. Proves the dry-run publish path **and** the real Kokoro TTS + ffmpeg render (`h264 1080x1920` + `aac`) |
 | CreatorOS dashboard | `curl -sk -H "x-api-key: $env:CF_TOKEN" https://factory.lab.internal/creator` (or the `cf_token` cookie in a browser) | `200`; `/creator/health` → `"schema":"ready"`, one workspace |
+| Kokoro TTS | `docker exec content-factory python -c` POST `http://tts:8880/v1/audio/speech` with `{"input":"test","voice":"af_heart","response_format":"wav"}` | `200 audio/wav`, tens of KB; `GET http://tts:8880/health` → `{"status":"ok","engine":"kokoro"}`; container `tts` healthy, no published ports |
+| Render (TTS + ffmpeg) | `POST /creator/render/{id}` then `GET /creator/render/{id}` | `rendered: true`, MP4 under `D:\lab-data\media\content-factory\renders\`, `ffprobe` → h264 1080x1920 + aac, thumbnail PNG, `usage_entry kind=render`, asset row `model=ffmpeg+kokoro licence=lab-owned` |
 | Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
 | Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |

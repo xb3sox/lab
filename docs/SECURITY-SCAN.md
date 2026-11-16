@@ -19,6 +19,12 @@ below is the 20-image total plus that one row (a full re-run of `scan-images.ps1
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
 
+**Not yet scanned (2026-11-16, CreatorOS round 2):** `hwdsl2/kokoro-server@sha256:f4d8160c…`
+(2.04 GB, internal-only `tts`, CPU) and the rebuilt `content-factory:0.1.0`, which now ships
+**ffmpeg 7.1.5** from Debian 13 plus its codec/dependency tree. Run `pwsh -File scripts\scan-images.ps1`
+and add both rows before quoting a platform total; the 156/120/3561 figure above is the 21-image set
+and does not include them.
+
 | Image | CRITICAL | fixable | HIGH | note |
 |---|---:|---:|---:|---|
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | **106** | 90 | 1972 | ai-dock has no newer base (all 48 tags = CUDA 12.1.1 / Ubuntu 22.04); dominates the total |

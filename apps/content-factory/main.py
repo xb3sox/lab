@@ -17,6 +17,8 @@ import dispatch as creator_dispatch
 import db as creator_db
 import jobs as creator_jobs
 import report as creator_report  # noqa: F401 - import registers the "report" job handler
+import providers as creator_providers
+import render as creator_render  # noqa: F401 - import registers the "render" job handler
 
 DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
@@ -46,6 +48,24 @@ app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
 app.include_router(creator_api.router)
+
+
+@app.get("/creator/providers")
+def creator_providers_status():
+    """Which free/OSS services this process can use right now; env names + booleans only."""
+    return {"jobs": list(creator_providers.JOBS), "providers": creator_providers.describe()}
+
+
+@app.post("/creator/render/{content_version_id}")
+def creator_render_queue(content_version_id: str, force: bool = False):
+    """Queue a render (TTS + ffmpeg) for one content version; returns the job id."""
+    return {"job_id": creator_render.enqueue_render(content_version_id, force=force)}
+
+
+@app.get("/creator/render/{content_version_id}")
+def creator_render_state(content_version_id: str):
+    """What has been rendered for one content version (honest about the filesystem)."""
+    return creator_render.render_status(content_version_id)
 
 
 # ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----
@@ -411,6 +431,18 @@ def media(name: str):
     if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)
+    return FileResponse(p)
+
+
+@app.get("/media/renders/{name}")
+def media_render(name: str):
+    """Rendered MP4/thumbnail under MEDIA/renders (the flat /media route rejects slashes)."""
+    if "/" in name or "\\" in name or ".." in name or not name:
+        raise HTTPException(404)
+    renders = (MEDIA / "renders").resolve()
+    p = (renders / name).resolve()
+    if not str(p).startswith(str(renders)) or not p.is_file():
+        raise HTTPException(404)
     return FileResponse(p)
 
 
