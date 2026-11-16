@@ -81,6 +81,47 @@ image is a project of its own, not a security patch.
 | `comfyui` 106 | see above. |
 | `open-webui` 13 crit (4 fixable) | Upstream Python pins (Authlib, PyJWT, sentence-transformers, unstructured) — patching them means differencing the app image, and the Debian 13 criticals are no-fix. Tracked in the ledger, rebuilt from the release tarball on a base bump. |
 
+## Round-10 (2026-11-16): postiz + open-webui already at the newest upstream release
+
+Round-10 measured whether a bump would help here. Both images are already at their newest upstream
+release, so the rows and totals above are unchanged by measurement, not by omission. Both rows were
+re-scanned today with the pinned Trivy (`aquasec/trivy:0.58.1 image --image-src docker
+--skip-db-update --timeout 30m`, scanned by image id, JSON size checked before parsing: 1.73 MB and
+1.33 MB) and reproduce exactly — postiz 6 crit / 3 fixable / 366 HIGH, open-webui 13 / 4 / 381. Raw
+JSON: `D:\lab-data\reports\trivy\20261116-1734\postiz-baseline.json` and
+`D:\lab-data\reports\trivy\20261116-1740\openwebui-baseline.json`. **No total changes.**
+
+**postiz — the pin already is the newest release.** `ghcr.io/gitroomhq/postiz-app@sha256:2ddef321724f…`
+is the `linux/amd64` manifest of **v2.26.0** (tag index `sha256:875e61ac…`, identical to `latest`;
+released 2026-11-13, image built 2026-11-13T18:32Z). The registry tag list is 561 tags and **nothing is
+above v2.26.0**; GitHub lists no newer release. The 3 fixable CRITICALs are app dependencies bundled
+inside the prebuilt image — `@sentry/nextjs` 10.56.0 (CVE-2026-114139, fix 10.75.2), `tar` 7.4.3
+(CVE-2026-59873, fix 7.5.19) and the Rust `zip` 4.6.1 (CVE-2026-115905, fix 9.0.5) — so no tag can
+clear them; that needs an upstream rebuild or a forked layer, i.e. a project, not a pin bump. The other
+3 CRITICALs are no-fix Debian 12 packages (libsqlite3, linux-libc-dev, zlib). The rolling `main` tag
+(index `sha256:b102c301…`) is a development build, not a release, and was deliberately not evaluated: it
+would need a 4.9 GB pull plus full behavioural re-verification with no release notes to check. Left
+unchanged; verified after the investigation: `postiz.lab.internal` 307, `/auth` 200, pm2
+frontend+backend+orchestrator all `online`, 0 migration lines in 2494 log lines for the current run.
+
+**open-webui — no newer release exists and the pins are not fixed upstream.** v0.13.3 is both the newest
+GitHub tag and the newest release (2026-11-08); there is no v0.14+. The rebuild gate was "do the
+requirement pins show the 4 fixable CRITICALs resolved" and they do not: upstream `main`'s
+`backend/requirements.txt` is **byte-identical** to v0.13.3's (SHA256 `947F986D…` for both
+`requirements.txt` and `requirements-slim.txt`) and still pins `authlib==1.7.2` (CVE-2026-96760, fix
+1.9.0), `PyJWT[crypto]==2.13.0` (CVE-2026-102268, fix 2.14.0), `sentence-transformers==5.5.1`
+(CVE-2026-68770, fix 5.6.0) and `unstructured==0.22.31` (CVE-2026-71428, fix 0.24.0). Upstream
+dependabot proposed every one of those bumps and **all were closed, none merged** (#33516/#33483
+authlib→1.9.1, #31725 pyjwt→2.15.0, #31737/#31713 sentence-transformers→6.1.0, #31760/#29359
+unstructured→0.27.x, plus #27942/#27899 which proposed versions above the fix line) — the pins are
+load-bearing on purpose. A multi-GB rebuild from any ref would reproduce the identical 4 fixable
+CRITICALs, so it was **not attempted**. Left unchanged; `chat.lab.internal` 200, container healthy with
+0 restarts, `/health` `{"status":true}`. The four CVEs are real (Authlib JWS verification bypass, PyJWT
+auth bypass, sentence-transformers RCE via the import guard, unstructured SSRF in URL partitioning), but
+the exposed surface is one internal single-user instance: Caddy-only ingress, `WEBUI_AUTH=true`,
+`ENABLE_SIGNUP=false`, no published port. The fix has to come from an upstream release that accepts
+these bumps, or from a fork — a decision, not a patch.
+
 ## History — original scan before any patch
 
 | Image | CRITICAL | of which fixable | HIGH | Note |
