@@ -2122,5 +2122,25 @@ class MediaHelperTests(RenderTESTBase):
         self.assertTrue(self.renders_dir().is_dir())
 
 
+class UuidCanonicalisationTests(unittest.TestCase):
+    """QA round-9 regression: urn:/brace UUID forms must reach Postgres canonicalised."""
+
+    def test_urn_uuid_is_canonicalised(self):
+        self.assertEqual(
+            render._uuid_text("urn:uuid:00000000-0000-4000-8000-000000000001", "id"),
+            "00000000-0000-4000-8000-000000000001",
+        )
+
+    def test_braced_uuid_is_canonicalised(self):
+        self.assertEqual(
+            render._uuid_text("{00000000-0000-4000-8000-000000000001}", "id"),
+            "00000000-0000-4000-8000-000000000001",
+        )
+
+    def test_garbage_is_still_refused(self):
+        with self.assertRaises(ValueError):
+            render._uuid_text("not-a-uuid", "id")
+
+
 if __name__ == "__main__":
     unittest.main()

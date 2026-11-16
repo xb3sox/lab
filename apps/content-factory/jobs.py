@@ -27,9 +27,10 @@ import logging
 import re
 import threading
 import time
+import zlib
 from typing import Callable
 
-from db import execute, query, WS
+from db import execute, query, tx, WS
 
 # Poll cadence of the single worker thread.
 POLL_SECONDS = 2.0
@@ -41,13 +42,20 @@ MAX_ATTEMPTS = 5
 BACKOFF_CAP_S = 3600
 # Stored error text is truncated to this many characters.
 ERROR_CHARS = 500
+# A payload larger than this is rejected instead of stored (no route needs more).
+MAX_PAYLOAD_CHARS = 64 * 1024
+# A running job older than this is treated as orphaned by a dead process.
+STALE_RUNNING_SECONDS = 600
+# Singleton chain kinds: at most one queued/running row per kind.
+SINGLETON_KINDS = ("maintenance", "report", "cleanup")
 
 # One statement, no ';' inside, no DO $$ blocks: safe for any SQL splitter. The
 # inner SELECT locks the row it picks and skips rows another worker already
-# locked, so two containers cannot claim the same job.
+# locked, so two containers cannot claim the same job. locked_at is the lease
+# mark a restart uses to recover jobs orphaned by a dead process.
 CLAIM_SQL = """
 UPDATE jobs
-SET status = 'running', updated_at = now()
+SET status = 'running', locked_at = now(), updated_at = now()
 WHERE id = (
     SELECT id
     FROM jobs
@@ -65,7 +73,7 @@ RETURNING id, workspace_id, kind, payload, attempts
 # writes from an overrun watchdog thread or an operator edit).
 DONE_SQL = """
 UPDATE jobs
-SET status = 'done', last_error = NULL, updated_at = now()
+SET status = 'done', last_error = NULL, locked_at = NULL, updated_at = now()
 WHERE id = %s::uuid AND workspace_id = %s::uuid AND status = 'running'
 """
 
@@ -77,6 +85,7 @@ SET attempts = attempts + 1,
     status = %s,
     run_after = now() + make_interval(secs => %s::double precision),
     last_error = %s,
+    locked_at = NULL,
     updated_at = now()
 WHERE id = %s::uuid AND workspace_id = %s::uuid AND status = 'running'
 """
@@ -85,6 +94,84 @@ ENQUEUE_SQL = """
 INSERT INTO jobs (workspace_id, kind, payload, status, run_after)
 VALUES (%s::uuid, %s, %s::jsonb, 'queued', COALESCE(%s::timestamptz, now()))
 RETURNING id
+"""
+
+# Singleton chains: at most one queued/running row per kind, excluding the job
+# that is currently running its own re-arm (a tick must not see itself and skip
+# its successor). Two startup processes racing are serialised by a
+# transaction-scoped advisory lock.
+CHAIN_EXISTS_SQL = """
+SELECT 1 FROM jobs
+WHERE workspace_id = %s::uuid AND kind = %s AND status IN ('queued','running')
+  AND id IS DISTINCT FROM %s::uuid
+LIMIT 1
+"""
+
+# A job whose process died mid-run keeps status='running' forever without this.
+RECOVER_STALE_SQL = """
+UPDATE jobs
+SET status = 'queued',
+    attempts = attempts + 1,
+    run_after = now(),
+    locked_at = NULL,
+    last_error = %s,
+    updated_at = now()
+WHERE id IN (
+    SELECT id FROM jobs
+    WHERE workspace_id = %s::uuid
+      AND status = 'running'
+      AND coalesce(locked_at, updated_at) < now() - make_interval(secs => %s::double precision)
+      AND attempts + 1 < %s
+    ORDER BY updated_at
+    LIMIT %s
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id
+"""
+
+RECOVER_TERMINAL_SQL = """
+UPDATE jobs
+SET status = 'failed',
+    attempts = attempts + 1,
+    locked_at = NULL,
+    last_error = %s,
+    updated_at = now()
+WHERE id IN (
+    SELECT id FROM jobs
+    WHERE workspace_id = %s::uuid
+      AND status = 'running'
+      AND coalesce(locked_at, updated_at) < now() - make_interval(secs => %s::double precision)
+      AND attempts + 1 >= %s
+    ORDER BY updated_at
+    LIMIT %s
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id
+"""
+
+QUEUED_CHAIN_SQL = """
+SELECT id FROM jobs
+WHERE workspace_id = %s::uuid AND kind = %s AND status = 'queued'
+ORDER BY run_after, created_at
+"""
+
+PRUNE_SQL = """
+UPDATE jobs
+SET status = 'failed',
+    locked_at = NULL,
+    last_error = %s,
+    updated_at = now()
+WHERE id = ANY(%s::uuid[]) AND status = 'queued'
+"""
+
+QUEUE_COUNTS_SQL = """
+SELECT
+    count(*) FILTER (WHERE status = 'queued') AS queued,
+    count(*) FILTER (WHERE status = 'running') AS running,
+    count(*) FILTER (WHERE status = 'running'
+                       AND coalesce(locked_at, updated_at) < now() - make_interval(secs => %s::double precision)) AS stale_running
+FROM jobs
+WHERE workspace_id = %s::uuid
 """
 
 # Self-contained logger: uvicorn configures the uvicorn.* loggers, not the app's,
@@ -101,6 +188,9 @@ _HANDLERS: dict[str, Callable[[dict], None]] = {}
 _REGISTRY_LOCK = threading.Lock()
 _WORKER_LOCK = threading.Lock()
 _WORKER: threading.Thread | None = None
+_LAST_BEAT: float = 0.0
+# The job currently executing in this thread (so a re-arm can exclude itself).
+_CURRENT = threading.local()
 
 # "scheme://user:password@host" -> "scheme://user:***@host" before anything is
 # stored or logged, in case an exception text ever carries a DSN.
@@ -169,10 +259,114 @@ def enqueue(kind: str, payload: dict, run_after=None) -> str:
     if not isinstance(payload, dict):
         raise TypeError("enqueue: payload must be a dict")
     body = json.dumps(payload, separators=(",", ":"))  # fails loudly, never stored lossy
+    if len(body) > MAX_PAYLOAD_CHARS:
+        raise ValueError(f"enqueue: payload is too large ({len(body)} chars, max {MAX_PAYLOAD_CHARS})")
     rows = query(WS, ENQUEUE_SQL, (WS, kind, body, run_after))
     if not rows:
         raise RuntimeError("enqueue: insert returned no id")
     return str(rows[0]["id"])
+
+
+def enqueue_if_absent(kind: str, payload: dict, run_after=None) -> str | None:
+    """Queue a singleton job unless one is already queued/running.
+
+    Race-safe across processes: a transaction-scoped advisory lock serialises the
+    existence check and the insert, so two startups cannot create two chains.
+    A job that is re-arming itself is excluded from the check, so a tick always
+    queues its successor. Returns the new job id, or None when a chain exists.
+    """
+    if not isinstance(kind, str) or not kind.strip():
+        raise ValueError("enqueue_if_absent: kind must be a non-empty string")
+    body = json.dumps(payload or {}, separators=(",", ":"))
+    if len(body) > MAX_PAYLOAD_CHARS:
+        raise ValueError(f"enqueue_if_absent: payload is too large ({len(body)} chars)")
+    current = getattr(_CURRENT, "job_id", None)
+    lock_key = zlib.crc32(("chain:" + kind).encode("utf-8")) & 0x7FFFFFFF
+    with tx(WS) as cur:
+        cur.execute("select pg_advisory_xact_lock(%s)", (lock_key,))
+        cur.execute(CHAIN_EXISTS_SQL, (WS, kind, current))
+        if cur.fetchone() is not None:
+            return None
+        cur.execute(ENQUEUE_SQL, (WS, kind, body, run_after))
+        row = cur.fetchone()
+    return str(row["id"]) if row else None
+
+
+def prune_duplicate_chains(kinds: tuple[str, ...] = SINGLETON_KINDS) -> dict[str, int]:
+    """Collapse extra queued rows per singleton kind (startup reconciliation).
+
+    Keeps the oldest queued row per kind and marks the rest ``failed`` with a
+    reason, so a stray enqueue cannot become a permanent extra chain.
+    """
+    pruned: dict[str, int] = {}
+    for kind in kinds:
+        try:
+            rows = query(WS, QUEUED_CHAIN_SQL, (WS, kind))
+        except Exception:
+            continue
+        extra = [str(row["id"]) for row in rows[1:]]
+        if not extra:
+            continue
+        try:
+            changed = execute(
+                WS,
+                PRUNE_SQL,
+                ("duplicate chain pruned at startup", extra),
+            )
+            pruned[kind] = max(0, int(changed))
+            if changed:
+                log.warning("pruned %s duplicate %s chain row(s)", changed, kind)
+        except Exception as exc:  # a pruning failure must never block startup
+            log.error("prune_duplicate_chains(%s): %s", kind, _describe(exc, 200))
+    return pruned
+
+
+def recover_stale_running(max_age_seconds: int = STALE_RUNNING_SECONDS, limit: int = 50) -> dict:
+    """Requeue jobs orphaned mid-run by a dead worker (lease expired).
+
+    Returns {"requeued": n, "failed": m}. Runs at startup and can be called any
+    time; handlers are expected to be idempotent.
+    """
+    out = {"requeued": 0, "failed": 0}
+    try:
+        out["requeued"] = int(execute(
+            WS,
+            RECOVER_STALE_SQL,
+            ("recovered: worker died mid-job", WS, max_age_seconds, MAX_ATTEMPTS, limit),
+        ))
+    except Exception as exc:
+        log.error("recover_stale_running(requeue): %s", _describe(exc, 200))
+    try:
+        out["failed"] = int(execute(
+            WS,
+            RECOVER_TERMINAL_SQL,
+            ("recovered: max attempts reached", WS, max_age_seconds, MAX_ATTEMPTS, limit),
+        ))
+    except Exception as exc:
+        log.error("recover_stale_running(fail): %s", _describe(exc, 200))
+    if out["requeued"] or out["failed"]:
+        log.warning("recovered stale running jobs: requeued=%s failed=%s", out["requeued"], out["failed"])
+    return out
+
+
+def worker_status() -> dict:
+    """Liveness + queue snapshot for health checks (never raises)."""
+    global _LAST_BEAT
+    now = time.monotonic()
+    status = {
+        "alive": bool(_WORKER is not None and _WORKER.is_alive()),
+        "last_beat_age_s": None if not _LAST_BEAT else round(now - _LAST_BEAT, 1),
+        "queued": None,
+        "running": None,
+        "stale_running": None,
+    }
+    try:
+        rows = query(WS, QUEUE_COUNTS_SQL, (STALE_RUNNING_SECONDS, WS))
+        if rows:
+            status.update({k: int(rows[0].get(k) or 0) for k in ("queued", "running", "stale_running")})
+    except Exception:
+        pass
+    return status
 
 
 def noop(payload: dict) -> None:
@@ -214,8 +408,11 @@ def _record_failure(row: dict, error, started: float) -> None:
     job_id, kind = str(row.get("id")), str(row.get("kind"))
     attempt, elapsed = int(row.get("attempts") or 0) + 1, time.monotonic() - started
     reason = _describe(error)  # truncated to ERROR_CHARS (500), credentials scrubbed
-    terminal = attempt >= MAX_ATTEMPTS
-    delay = _backoff_seconds(attempt)
+    # Handlers may mark a failure as permanent (e.g. RenderError(retryable=False)):
+    # retrying a deterministic failure five times only hides the status.
+    retryable = getattr(error, "retryable", True)
+    terminal = attempt >= MAX_ATTEMPTS or retryable is False
+    delay = 0 if terminal else _backoff_seconds(attempt)
     try:
         changed = execute(WS, FAIL_SQL, ("failed" if terminal else "queued", delay, reason, job_id, WS))
     except Exception as e:
@@ -248,10 +445,15 @@ def _run(row: dict) -> None:
     outcome: dict[str, BaseException] = {}
 
     def _call() -> None:
+        # The handler runs in this thread, so the re-arm from inside it can see
+        # which job is executing and exclude itself from the singleton check.
+        _CURRENT.job_id = str(row.get("id"))
         try:
             fn(payload)
         except BaseException as e:  # noqa: BLE001 - a handler may raise anything
             outcome["error"] = e
+        finally:
+            _CURRENT.job_id = None
 
     # Watchdog: a daemon thread we join with a timeout. Python cannot kill the
     # thread, so an overrunning handler is marked failed and retried while the
@@ -270,7 +472,9 @@ def _run(row: dict) -> None:
 def _loop() -> None:
     """Poll forever. DB errors and job errors are logged and slept off; no
     connection is open while sleeping."""
+    global _LAST_BEAT
     while True:
+        _LAST_BEAT = time.monotonic()
         try:
             row = _claim()
             if row is not None:
@@ -298,8 +502,10 @@ def start_worker() -> threading.Thread:
 
 
 __all__ = [
-    "enqueue", "register", "start_worker",
+    "enqueue", "enqueue_if_absent", "register", "start_worker",
+    "prune_duplicate_chains", "recover_stale_running", "worker_status",
     "noop", "render",
     "CLAIM_SQL", "DONE_SQL", "FAIL_SQL", "ENQUEUE_SQL",
     "POLL_SECONDS", "HANDLER_TIMEOUT", "MAX_ATTEMPTS", "BACKOFF_CAP_S", "ERROR_CHARS",
+    "MAX_PAYLOAD_CHARS", "STALE_RUNNING_SECONDS", "SINGLETON_KINDS",
 ]

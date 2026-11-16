@@ -151,8 +151,9 @@ if ($SkipLive) {
         if ($why) { $bad += $why }
         $why = Probe 'factory.lab.internal' '/rag/stats' @("x-api-key: $tok") '200'
         if ($why) { $bad += $why }
-        # The query-string token was removed in the 2026-11-14 hardening; it must stay refused.
-        $why = Probe 'factory.lab.internal' "/rag/stats?token=$tok" @() '401'
+        # The query-string token was removed in the 2026-11-14 hardening; it must stay
+        # refused. Use a decoy: passing the live token in a URL writes it to the access log.
+        $why = Probe 'factory.lab.internal' '/rag/stats?token=selftest-decoy-not-a-token' @() '401'
         if ($why) { $bad += $why }
         if ($bad) { return ($bad -join '; ') }
         return $null

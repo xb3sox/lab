@@ -1128,5 +1128,30 @@ class FastApiMountTest(ApiFixture):
         self.assertEqual(body["state"], "scheduled")
 
 
+class ContentFieldTextValidationTests(unittest.TestCase):
+    """QA round-9 regressions: client mistakes must be 422, never a DataError/503."""
+
+    def test_nul_byte_is_rejected_with_a_client_error(self):
+        fields, why = creator_api._content_fields(
+            {"title": "a\x00b", "script": "s", "channel": "youtube"}
+        )
+        self.assertIsNone(fields)
+        self.assertIn("control characters", why)
+
+    def test_non_string_script_is_rejected(self):
+        fields, why = creator_api._content_fields(
+            {"title": "t", "script": 5, "channel": "youtube"}
+        )
+        self.assertIsNone(fields)
+        self.assertIn("script must be text", why)
+
+    def test_plain_strings_still_validate(self):
+        fields, why = creator_api._content_fields(
+            {"title": "t", "script": "s", "channel": "youtube"}
+        )
+        self.assertEqual(why, "")
+        self.assertEqual(fields["script"], "s")
+
+
 if __name__ == "__main__":
     unittest.main()

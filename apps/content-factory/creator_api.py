@@ -295,11 +295,23 @@ async def _read_body(request: Any) -> tuple[dict | None, str]:
 
 
 # -- validation ----------------------------------------------------------------
+def _has_control(text: str) -> bool:
+    """True when the text carries C0 control characters other than tab/newline/CR.
+
+    A NUL byte reaches Postgres as a DataError (reported as a 503 outage); rejecting
+    it here keeps a client mistake a 422.
+    """
+    return any(ord(ch) < 32 and ch not in "\t\n\r" for ch in text)
+
+
 def _content_fields(payload: Mapping[str, Any]) -> tuple[dict | None, str]:
     """Validate the create-content payload; returns ``(fields, "")`` or ``(None, why)``."""
     for field in ("title", "script", "channel"):
-        if isinstance(payload.get(field), (Mapping, list, tuple, set)):
+        value = payload.get(field)
+        if value is not None and not isinstance(value, str):
             return None, f"{field} must be text"
+        if isinstance(value, str) and _has_control(value):
+            return None, f"{field} contains control characters"
     title = _text(payload.get("title"))
     script = _text(payload.get("script"))
     channel = _text(payload.get("channel")).lower()

@@ -40,6 +40,12 @@ $composeUp = 'docker compose --project-directory C:\lab\compose\apps\content-fac
 $script:echo = [bool]$Verbose
 $ansi = [regex]([string][char]27 + '\[[0-9;]*m')
 
+# A missing docker CLI is a usage/environment error (exit 2), not a lane failure.
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Write-Host 'FAIL docker: the docker CLI is not on PATH - start Docker Desktop and re-run this checklist'
+    exit 2
+}
+
 function Info([string]$Message) { Write-Host "INFO $Message" -ForegroundColor DarkCyan }
 function Warn([string]$Message) { Write-Host "WARN $Message" -ForegroundColor Yellow }
 

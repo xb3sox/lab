@@ -51,7 +51,7 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
 | Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
 | Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
-| CreatorOS system selftest (one command) | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0 (measured 15.3 s): containers (content-factory + tts healthy, comfyui up), `lint: clean`, `selftest: all steps PASS`, 26 E2E checks and `CREATOROS SELFTEST PASSED`, provider registry (kokoro/ace_step/comfyui/caption configured; stock and paid lanes only INFO), exactly 11 CreatorOS tables, newest backup `pg-20261116-0300.sql.gz` 5.2 h / 1023917 B, report job queued (next run 2026-11-23 01:02 UTC). `-SkipLabGate` skips lint + change gate; `-Verbose` echoes commands; the first failed check stops the run with exit 1 (verified: copy pointed at a bad database -> FAIL at check 6/8, exit 1) |
+| CreatorOS system selftest (one command) | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0 (measured ~20–30 s): containers (content-factory + tts healthy, comfyui up), `lint: clean`, `selftest: all steps PASS`, 26 E2E checks and `CREATOROS SELFTEST PASSED`, provider registry (kokoro/ace_step/comfyui/caption configured; stock and paid lanes only INFO), exactly 11 CreatorOS tables, newest backup inside its own < 26 h / > 1 KB gate (point-in-time age varies), report job queued (next run 2026-11-23 01:02 UTC). `-SkipLabGate` skips lint + change gate; `-Verbose` echoes commands; the first failed check stops the run with exit 1 (verified: copy pointed at a bad database -> FAIL at check 6/8, exit 1) |
 | Burned-in subtitles | `POST /creator/render/{id}` with a short script, then `GET /creator/render/{id}` | `rendered: true`, `subtitles: {file, segments, chars, language}`; `MEDIA/renders/<cid>.srt` exists and matches the spoken text (local Whisper at `/v1/audio/transcriptions`); MP4 rc 0 with `concat=…,subtitles='<abs srt>':force_style=…[outv]`; a frame at a cue shows text pixels in the subtitle band (live: 2.96% band pixels vs 0% without); ASR/filter failure falls back to an unsubtitled MP4 and records `meta.render_meta.subtitles.error`, never a failed job |
 | Lipsync lane (provisional) | `POST /creator/lipsync/{asset_id}` form `audio_asset_id=<id>` | without `HEDRA_API_KEY`: `503` `{"detail":"lipsync lane not configured: HEDRA_API_KEY"}`; missing audio id → `400`; `/creator/providers.lipsync` reports `provisional: true`, `configured: false`; the live API shape is **unverified** — first call must follow `docs/APP-LIPSYNC.md` |
 | Cloud motion (provisional) | `POST /creator/motion` form `provider=kling_kie&prompt=…` | without keys: `503` naming the env var; `/creator/providers.motion` shows both lanes `provisional: true`, `configured: false`, `supports.image_base64: false`; text-to-video is the only path that needs no public URL — a local `image_asset_id` without `image_url` is refused with a clear error once keys exist; first live call follows `docs/APP-MOTION.md` |
@@ -116,6 +116,22 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | DNS task | `Get-Content C:\lab\scripts\lab-dns.log -Tail 3` | recent queries answered |
 | WARP | `warp-cli status` | **Disconnected** (WARP + tailscaled conflict) |
 | RDP scope | `Get-NetFirewallRule -Group '@FirewallAPI.dll,-28752' \| Get-NetFirewallAddressFilter` and `(Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server').fDenyTSConnections` | every rule `100.64.0.0/10` (shows as `100.64.0.0/255.192.0.0`), `fDenyTSConnections=0`; established session remote starts `100.` |
+
+## QA hardening (2026-11-16, round 9) — regression checks
+
+| Case | Command | Expected |
+|---|---|---|
+| Negative ids are client errors | `POST /creator/upscale/0`, `/creator/lipsync/-1` | `400`, never `500` |
+| urn/braced UUID | `GET /creator/render/urn:uuid:<uuid>` | `200 {"found": false}` (canonicalised, no SQL error) |
+| Control characters | create content/learning with `\u0000` in title | `422 "contains control characters"` (never a 503) |
+| Non-string scalars | `script: 5` on create content | `422 "script must be text"` |
+| NUL media path | `/media/%00`, `/media/renders/%00` | `404` |
+| Slow lane isolation | start a caption request, then `GET /health` | health answers < 2 s while caption runs; `/health` carries `worker{...}` |
+| Queue singleton | `select count(*) from jobs where kind='maintenance' and status='queued'` | `1` (prune runs at startup and every tick) |
+| Non-retryable failure | render content without assets | job `failed` at `attempts=1` (not queued for 5 retries) |
+| Transient audio | render a normal content | no `renders/<id>.wav`/`.mp3` left afterwards |
+| No token in logs | after `selftest.ps1`, search `docker logs content-factory` for the API token | absent (the negative probe uses a decoy) |
+| Worker liveness | stop/omit the worker | `/health` returns `503 worker not healthy` |
 
 ## USER — still open (cannot be done from this shell)
 - `pwsh -File C:\lab\scripts\windows-rdp-harden.ps1` (admin): NLA/TLS/lockout/BitLocker checks.

@@ -224,6 +224,49 @@ reports `provisional: true`, `image_base64: false`; retention plan `scanned 8 / 
 orphans 0`, dry-run `deleted 0`, `days=-5` → 400; `cleanup` job queued for 2026-11-23;
 `lint.ps1` clean; `system-selftest.ps1` 8/8.
 
+## Round 9 — QA hardening (2026-11-16)
+
+Three independent QA agents attacked the deployed system (API/security, pipeline/data,
+ops/jobs/scripts/docs). Everything they found was fixed and verified live; **1,316 tests**, all five
+gates green.
+
+**HIGH**
+- **Duplicate job chains.** `_maintenance_tick` re-armed unconditionally and any stray
+  `enqueue("maintenance", …)` became a permanent extra 5-minute chain — three chains were running
+  (36 ticks/h instead of 12). Fixed: `jobs.enqueue_if_absent()` (advisory-lock + existence check,
+  self-excluded so a tick still queues its successor), `prune_duplicate_chains()` at startup and on
+  every tick, and all `_ensure_*` use the singleton enqueue.
+- **No recovery for orphaned `running` jobs.** A restart mid-job left a row `running` forever
+  (`locked_at` was never written). Fixed: claims stamp `locked_at`, `recover_stale_running()` requeues
+  or fails stale rows at startup, and `/health` now returns worker liveness/queue counts (503 when the
+  worker is dead or its beat is stale).
+- **Slow lanes blocked the whole server.** `POST /creator/music`, `/caption`, `/caption-form`,
+  `/lipsync` and the stock import form called blocking HTTP/polling on the asyncio loop: one music
+  request made every other route time out. Fixed with `run_in_threadpool`.
+- **Live API token in container logs.** `selftest.ps1` probed `/rag/stats?token=<real token>`; uvicorn
+  logged the URL. Fixed with a decoy token (verified: token absent from logs after rebuild).
+
+**MEDIUM**
+- Negative/zero asset ids on upscale/lipsync → 500; now 400.
+- `urn:uuid:` path ids were accepted by `UUID()` then bound raw → 500; `_uuid_text` now canonicalises.
+- NUL byte in title → DataError → 503; control chars and non-string scalars are now 422; media NUL
+  paths are 404.
+- **`retryable=False` was ignored by the queue**: a permanent render error retried 5× over ~30 min.
+  Handlers' flag is now honoured (terminal immediately), with regression tests.
+- Worker liveness invisible → added to `/health` (and a stale beat fails the healthcheck).
+- Doc drift: QUICKSTART said 11 providers / 13 lanes (now 12/14); stale backup-hours claim removed.
+- `go-live-check.ps1` now exits 2 with a clear message when docker is not on PATH.
+
+**LOW / accepted**
+- Transient TTS audio is now deleted after a successful render (was leaking ~200 KB per render).
+- Orphan `.srt` companions and historical jobs referencing deleted content are left to retention /
+  accepted as history; six orphan `.srt` files were removed during the pass.
+- `HEAD` on GET routes returns 405 (no HEAD mirror); stock import now also accepts `provider` in the
+  body; music `seconds=abc` returns a typed message.
+
+Evidence: `system-selftest` 8/8, `lint` clean, `selftest` 8/8, go-live 4/14 advisory; 15 live QA
+regression checks + 4 extra passed; provider registry and queue invariants re-checked; tree clean.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

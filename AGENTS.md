@@ -34,7 +34,9 @@ vhosts · 16 Uptime Kuma monitors, all UP · 158 CRITICAL (120 fixable) / 4162 H
   `docs/SECURITY-SCAN.md` before touching any image; update it after a bump. Locally built images
   (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) have no registry digest: a
   `build:` block is the documented exception, and their Dockerfiles pin the base images by digest.
-- Never print, commit, or move secrets (list under **Secrets**).
+- Never print, commit, or move secrets (list under **Secrets**). Never put a secret in a URL or query
+  string: the reverse proxy and uvicorn access logs record the whole path, so a negative auth test must
+  use a decoy (see `scripts/selftest.ps1`).
 - Workflows are code: edit `apps/verify/workflow-*.json` (keep the `id` field), commit, then run
   `scripts/n8n-sync.ps1` (import -> `n8n publish:workflow` -> restart -> diff against Postgres).
   Keep both workflows wired to `settings.errorWorkflow` (`workflow-error-handler.json`).

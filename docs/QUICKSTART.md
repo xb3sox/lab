@@ -84,7 +84,7 @@ publish → TTS/ffmpeg render) through the real HTTP API and deletes its own row
 | Stock | `/creator/stock` | Pexels/Pixabay search + import with licence and source page. Today: "not configured — set `PEXELS_API_KEY` / `PIXABAY_API_KEY`". |
 | Cost | `/creator/cost` | Our own usage ledger: integer minor units by currency, this month + latest 40 entries. Provider invoices are not connected. |
 | Report | `/creator/report` | 7- or 30-day (`?days=30`) real-row summary: pipeline, approvals, publications, settled spend, top learnings. |
-| Providers | `/creator/provider-status` | All 11 lanes grouped by job with a `configured` badge read from env **names** only. Today 3 of 11 are configured. |
+| Providers | `/creator/provider-status` | All 12 lanes grouped by job with a `configured` badge read from env **names** only. Today 3 of 11 are configured. |
 | Item | `/creator/item/{id}` | One version: script, approval, publications, render video, `meta.copy` captions, music metadata, and the action forms (music, attach asset, captions, render, learning note). |
 | Health (JSON) | `/creator/health` | `{"ok","db","db_ok","workspace_id","schema","counts","missing","errors"}` — footer link "health JSON". |
 
@@ -178,7 +178,7 @@ model-cache volume (`tts_ttsdata`, re-downloads on start).
 | Command | What it proves |
 |---|---|
 | `pwsh -File C:\lab\scripts\system-selftest.ps1` | 8 gated checks: containers healthy, `lint: clean`, change gate, CreatorOS E2E (real render, dry-run publish), provider registry, 11 schema tables, backup < 26 h, report chain. Stops at the first FAIL with exit 1; `-SkipLabGate` skips lint + change gate. |
-| `pwsh -File C:\lab\scripts\go-live-check.ps1` | The 13-lane owner checklist: lane / state / env needed / next action, the dry-run warning, env-vs-registry cross-check. Advisory exit 0; `-Require buffer` (or `-Require buffer,pexels`) is a hard gate (exit 1). Today it prints `4 of 13 lanes ready` and `exit 1` for `-Require buffer`. |
+| `pwsh -File C:\lab\scripts\go-live-check.ps1` | The 14-lane owner checklist: lane / state / env needed / next action, the dry-run warning, env-vs-registry cross-check. Advisory exit 0; `-Require buffer` (or `-Require buffer,pexels`) is a hard gate (exit 1). Today it prints `4 of 13 lanes ready` and `exit 1` for `-Require buffer`. |
 | `Get-Content C:\lab\scripts\creator-selftest.py -Raw \| docker exec -i content-factory python -` | The CreatorOS end-to-end check through the real HTTP API, DB, Kokoro TTS and ffmpeg; prints `PASS` lines and `CREATOROS SELFTEST PASSED`, then deletes everything it created. It mutates the DB temporarily, so run it deliberately. |
 
 ## 6. Troubleshooting

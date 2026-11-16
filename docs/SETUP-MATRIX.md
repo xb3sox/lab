@@ -82,6 +82,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Env pass-through | Deployed (round 6) — every owner lane name is now passed through by the content-factory compose file; `.env.example` documents all keys |
 | Cloud motion adapter (kie Kling / WaveSpeed Seedance) | Wired, PROVISIONAL (round 8) — `motion.py`, `POST /creator/motion`; verified cost from docs: Kling $0.0755/s 720p std, Seedance $0.18/s 480p / $0.36/s 720p; image-to-video requires a public URL (providers accept no base64) |
 | Media retention / orphan cleanup | Deployed (round 8) — `retention.py`, weekly dry-run cleanup job, `GET /creator/retention`, `POST /creator/retention/cleanup` (dry-run unless `dry_run=false`); never deletes a referenced file |
+| QA hardening (round 9) | Deployed — singleton job chains + stale-run recovery, worker liveness in `/health`, no blocking lanes, no token in logs, input hardening (negative ids, urn UUIDs, NUL/control chars, non-string scalars), retryable-aware queue, transient audio cleanup; 1,316 tests |
 
 ## What one person must do (nothing else blocks the system)
 

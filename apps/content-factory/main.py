@@ -95,7 +95,10 @@ def creator_stock_search(provider: str, q: str, kind: str = "photo", per_page: i
 
 
 @app.post("/creator/stock/import")
-def creator_stock_import(provider: str, result: dict, brand: str | None = None):
+def creator_stock_import(result: dict, provider: str | None = None, brand: str | None = None):
+    provider = str(provider or result.get("provider") or "").strip()
+    if not provider:
+        raise HTTPException(400, "provider is required (query or result.provider)")
     try:
         return creator_stock.import_asset(provider, result, brand=brand)
     except creator_stock.StockUnavailable as exc:
@@ -117,9 +120,15 @@ async def creator_music_generate(request: Request):
             form = await request.form()
             raw = {key: form.get(key) for key in form}
         payload = raw if isinstance(raw, dict) else {}
-        seconds = int(payload.get("seconds") or 30)
+        try:
+            seconds = int(payload.get("seconds") or 30)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "seconds must be an integer")
         force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
-        return creator_music.generate(payload.get("brief") or "", seconds=seconds, force=force)
+        # ComfyUI generation is blocking (up to 600 s): keep the event loop free.
+        return await run_in_threadpool(
+            creator_music.generate, payload.get("brief") or "", seconds=seconds, force=force
+        )
     except creator_music.MusicUnavailable as exc:
         raise HTTPException(503, f"music lane not configured: {', '.join(exc.env_names) or 'MUSIC_URL, COMFY_URL'}")
     except creator_music.MusicRequestError as exc:
@@ -148,6 +157,10 @@ def creator_upscale_image(asset_id: int, force: bool = False):
         raise HTTPException(400, str(exc))
     except creator_upscale.UpscaleRequestError as exc:
         raise HTTPException(502, str(exc))
+    except ValueError as exc:  # e.g. non-positive asset id from the path
+        raise HTTPException(400, str(exc))
+    except Exception:  # unexpected internal failure must not leak a traceback
+        return JSONResponse({"detail": "upscale failed"}, status_code=500)
 
 
 def _boolish(value):
@@ -158,6 +171,19 @@ def _boolish(value):
     if text in ("", "none", "default"):
         return None
     return text in ("1", "true", "yes", "on")
+
+
+async def _body(request: Request) -> dict:
+    """Parse a JSON object or a form body; a malformed body is a 400, never a 500."""
+    try:
+        if "application/json" in request.headers.get("content-type", ""):
+            raw = await request.json()
+        else:
+            form = await request.form()
+            raw = {key: form.get(key) for key in form}
+    except Exception:
+        raise HTTPException(400, "request body must be valid JSON or form data")
+    return raw if isinstance(raw, dict) else {}
 
 
 @app.get("/creator/retention")
@@ -194,13 +220,16 @@ async def creator_lipsync_generate(asset_id: int, request: Request):
         raise HTTPException(400, "audio_asset_id is required (an integer asset id)")
     force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
     try:
-        return creator_lipsync.generate(asset_id, audio_asset_id, force=force)
+        # Generation can poll for up to 900 s: keep the event loop free.
+        return await run_in_threadpool(creator_lipsync.generate, asset_id, audio_asset_id, force=force)
     except creator_lipsync.LipsyncUnavailable as exc:
         raise HTTPException(503, f"lipsync lane not configured: {', '.join(exc.env_names) or 'HEDRA_API_KEY'}")
     except creator_lipsync.LipsyncAssetError as exc:
         raise HTTPException(400, str(exc))
     except creator_lipsync.LipsyncRequestError as exc:
         raise HTTPException(502, str(exc))
+    except ValueError as exc:  # non-positive asset ids from the path
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/creator/motion")
@@ -268,6 +297,13 @@ async def creator_render_queue(content_version_id: str, request: Request):
 
 def _attach_asset(content_version_id: str, asset_id: int) -> None:
     """Append one asset to a content version's asset_ids without duplicates."""
+    asset_rows = creator_db.query(
+        creator_db.WS,
+        "select 1 from asset where id = %s",
+        (int(asset_id),),
+    )
+    if not asset_rows:
+        raise ValueError("asset not found")
     rows = creator_db.query(
         creator_db.WS,
         "select asset_ids from content_version where workspace_id = %s::uuid and id = %s::uuid",
@@ -306,7 +342,8 @@ async def creator_stock_import_form(request: Request):
     attach_to = str(form.get("attach_to") or "")
     try:
         result = json.loads(str(form.get("result") or "{}"))
-        imported = creator_stock.import_asset(provider, result)
+        # Downloading a stock file is blocking network I/O: keep the loop free.
+        imported = await run_in_threadpool(creator_stock.import_asset, provider, result)
     except creator_stock.StockUnavailable as exc:
         return RedirectResponse("/creator/stock?" + urlencode({"msg": "error", "detail": "not configured: " + ", ".join(exc.env_names)}), status_code=303)
     except (ValueError, json.JSONDecodeError, creator_stock.StockRequestError) as exc:
@@ -326,9 +363,14 @@ async def creator_music_form(request: Request):
     form = dict(await request.form())
     content_id = str(form.get("content_version_id") or "")
     try:
-        result = creator_music.generate(
+        seconds = int(form.get("seconds") or 30)
+    except (TypeError, ValueError):
+        return RedirectResponse("/creator?" + urlencode({"msg": "error", "detail": "seconds must be an integer"}), status_code=303)
+    try:
+        result = await run_in_threadpool(
+            creator_music.generate,
             str(form.get("brief") or ""),
-            seconds=int(form.get("seconds") or 30),
+            seconds=seconds,
         )
     except creator_music.MusicUnavailable as exc:
         detail = "music lane not configured: " + (", ".join(exc.env_names) or "MUSIC_URL, COMFY_URL")
@@ -350,7 +392,7 @@ async def creator_caption_form(request: Request):
     form = dict(await request.form())
     content_id = str(form.get("content_version_id") or "")
     try:
-        creator_caption.generate_for_content(content_id)
+        await run_in_threadpool(creator_caption.generate_for_content, content_id)
     except creator_caption.CaptionUnavailable as exc:
         detail = "caption lane not configured: " + ", ".join(exc.env_names)
         return RedirectResponse(f"/creator/item/{content_id}?" + urlencode({"msg": "error", "detail": detail}), status_code=303)
@@ -368,12 +410,18 @@ async def creator_caption_json(request: Request):
     body = payload if isinstance(payload, dict) else {}
     try:
         if body.get("content_version_id"):
-            return creator_caption.generate_for_content(
+            return await run_in_threadpool(
+                creator_caption.generate_for_content,
                 str(body["content_version_id"]),
                 channel=body.get("channel") or None,
                 tone=body.get("tone") or "",
             )
-        return creator_caption.generate(body.get("script") or "", channel=body.get("channel") or "youtube", tone=body.get("tone") or "")
+        return await run_in_threadpool(
+            creator_caption.generate,
+            body.get("script") or "",
+            channel=body.get("channel") or "youtube",
+            tone=body.get("tone") or "",
+        )
     except creator_caption.CaptionUnavailable as exc:
         raise HTTPException(503, "caption lane not configured: " + ", ".join(exc.env_names))
     except creator_caption.CopyError as exc:
@@ -411,13 +459,14 @@ def creator_render_state(content_version_id: str):
 async def creator_learning_add(request: Request):
     """Record one "what worked" note. Dashboard posts a form; API clients may post JSON."""
     is_json = "application/json" in request.headers.get("content-type", "")
+    payload = await _body(request)
     try:
-        if is_json:
-            raw = await request.json()
-        else:
-            form = await request.form()
-            raw = {key: form.get(key) for key in form}
-        payload = raw if isinstance(raw, dict) else {}
+        for field in ("title", "body", "source"):
+            value = payload.get(field)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{field} must be text")
+            if isinstance(value, str) and any(ord(ch) < 32 and ch not in "\t\n\r" for ch in value):
+                raise ValueError(f"{field} contains control characters")
         tags = payload.get("tags") or []
         if isinstance(tags, str):  # form field "tags": comma-separated
             tags = [part for part in tags.split(",") if part.strip()]
@@ -467,7 +516,12 @@ def _maintenance_tick(payload: dict) -> None:
         staled = creator_reconcile.reconcile_stale()
     except Exception:
         pass
-    creator_jobs.enqueue(
+    try:
+        # Self-heal: a stray enqueue must not become a permanent extra chain.
+        creator_jobs.prune_duplicate_chains()
+    except Exception:
+        pass
+    creator_jobs.enqueue_if_absent(
         "maintenance",
         {
             "reason": "tick",
@@ -483,14 +537,7 @@ def _maintenance_tick(payload: dict) -> None:
 def _ensure_weekly_cleanup() -> None:
     """Start exactly one weekly cleanup chain, even across restarts."""
     try:
-        rows = creator_db.query(
-            creator_db.WS,
-            "select 1 from jobs where workspace_id = %s::uuid and kind = 'cleanup' "
-            "and status in ('queued','running') limit 1",
-            (creator_db.WS,),
-        )
-        if not rows:
-            creator_jobs.enqueue("cleanup", {"reason": "startup"})
+        creator_jobs.enqueue_if_absent("cleanup", {"reason": "startup"})
     except Exception:
         pass
 
@@ -498,14 +545,7 @@ def _ensure_weekly_cleanup() -> None:
 def _ensure_maintenance() -> None:
     """Start exactly one maintenance chain, even across restarts."""
     try:
-        rows = creator_db.query(
-            creator_db.WS,
-            "select 1 from jobs where workspace_id = %s::uuid and kind = 'maintenance' "
-            "and status in ('queued','running') limit 1",
-            (creator_db.WS,),
-        )
-        if not rows:
-            creator_jobs.enqueue("maintenance", {"reason": "startup"})
+        creator_jobs.enqueue_if_absent("maintenance", {"reason": "startup"})
     except Exception:
         pass
 
@@ -517,14 +557,7 @@ creator_retention.register()  # weekly cleanup job; dry-run unless MEDIA_RETENTI
 def _ensure_weekly_report() -> None:
     """Start exactly one weekly report chain, even across restarts."""
     try:
-        rows = creator_db.query(
-            creator_db.WS,
-            "select 1 from jobs where workspace_id = %s::uuid and kind = 'report' "
-            "and status in ('queued','running') limit 1",
-            (creator_db.WS,),
-        )
-        if not rows:
-            creator_jobs.enqueue("report", {})
+        creator_jobs.enqueue_if_absent("report", {"reason": "startup"})
     except Exception:
         pass
 TOKEN = os.environ["API_TOKEN"]
@@ -635,6 +668,8 @@ def init_db():
                 # seed_workspace commits its own insert; must run while `c` is still open
                 # (the psycopg connection context manager closes on exit).
                 creator_schema.seed_workspace(c)
+            creator_jobs.recover_stale_running()
+            creator_jobs.prune_duplicate_chains()
             creator_jobs.start_worker()
             _ensure_maintenance()
             _ensure_weekly_report()
@@ -674,9 +709,14 @@ def health():
     try:
         with db() as c, c.cursor() as cur:
             cur.execute("select 1")
-        return {"ok": True}
     except Exception as e:
         raise HTTPException(503, f"db: {e}")
+    worker = creator_jobs.worker_status()
+    # A dead or wedged worker means the queue silently stops: fail the container
+    # healthcheck instead of reporting healthy forever.
+    if not worker["alive"] or (worker["last_beat_age_s"] or 0) > 60:
+        raise HTTPException(503, f"worker not healthy: {worker}")
+    return {"ok": True, "worker": worker}
 
 
 @app.post("/brands")
@@ -830,22 +870,27 @@ def generate_image(i: ImgIn):
 
 @app.get("/media/{name}")
 def media(name: str):
-    if "/" in name or "\\" in name or ".." in name or not name:
+    if "/" in name or "\\" in name or ".." in name or not name or "\x00" in name:
         raise HTTPException(404)
-    p = (MEDIA / name).resolve()
+    try:
+        p = (MEDIA / name).resolve()
+    except (ValueError, OSError):
+        raise HTTPException(404)  # e.g. an embedded NUL byte in the path
     if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
         raise HTTPException(404)
-    return FileResponse(p)
     return FileResponse(p)
 
 
 @app.get("/media/renders/{name}")
 def media_render(name: str):
     """Rendered MP4/thumbnail under MEDIA/renders (the flat /media route rejects slashes)."""
-    if "/" in name or "\\" in name or ".." in name or not name:
+    if "/" in name or "\\" in name or ".." in name or not name or "\x00" in name:
         raise HTTPException(404)
-    renders = (MEDIA / "renders").resolve()
-    p = (renders / name).resolve()
+    try:
+        renders = (MEDIA / "renders").resolve()
+        p = (renders / name).resolve()
+    except (ValueError, OSError):
+        raise HTTPException(404)
     if not str(p).startswith(str(renders)) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)

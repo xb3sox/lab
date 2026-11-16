@@ -230,8 +230,8 @@ class RenderError(RuntimeError):
     """A render that could not be completed.
 
     ``retryable`` records the intent (a TTS/ffmpeg outage is worth another attempt, a bad
-    content row is not). ``jobs.py`` itself retries every handler exception up to
-    ``MAX_ATTEMPTS`` with backoff; the flag is for callers and logs, not a queue contract.
+    content row is not). ``jobs.py`` honours it: a non-retryable error marks the job
+    ``failed`` immediately instead of burning the retry budget.
     """
 
     def __init__(self, message: str, *, retryable: bool = True):
@@ -314,15 +314,19 @@ def _ffprobe_bin() -> str:
 
 # --------------------------------------------------------------------------- small helpers
 def _uuid_text(value: Any, field: str) -> str:
-    """Validate a uuid argument before it reaches Postgres; raise ValueError."""
+    """Validate a uuid argument before it reaches Postgres; raise ValueError.
+
+    Returns the canonical hyphenated form: ``UUID()`` accepts ``urn:uuid:…`` and
+    brace forms, and binding the raw text to a uuid column would raise a psycopg
+    InvalidTextRepresentation instead of the intended not-found result.
+    """
     text = "" if value is None else str(value).strip()
     if not text:
         raise ValueError(f"{field} is required")
     try:
-        UUID(text)
+        return str(UUID(text))
     except (ValueError, AttributeError, TypeError):
         raise ValueError(f"{field} must be a valid UUID") from None
-    return text
 
 
 def _optional_uuid_text(value: Any) -> str | None:
@@ -1437,6 +1441,10 @@ def render(payload: dict) -> dict:
                 timeout=VIDEO_TIMEOUT,
             )
         thumbnail = _write_thumbnail(video_path, thumbnail_path, seconds)
+        # The voice file is transient: Whisper and ffmpeg have consumed it. Leaving it in
+        # MEDIA leaks one unmanaged wav per render (it is not referenced by meta.render) and
+        # the retention sweep would report it as an orphan later.
+        _cleanup(audio_path)
     except RenderError as error:
         _cleanup(video_path)
         _restore_after_failure(content_version_id, _safe_error(error))
@@ -1476,6 +1484,7 @@ def render(payload: dict) -> dict:
         "render_meta": {
             "path": video_rel,
             "audio": audio_rel,
+            "audio_removed": True,
             "thumbnail": thumbnail_rel,
             "audio_seconds": round(float(seconds), 3),
             "slides": len(images),
