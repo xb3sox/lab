@@ -359,12 +359,50 @@ mutation CreatePost($input: CreatePostInput!) {
     ... on PostActionSuccess {
       post { id status dueAt sentAt externalLink }
     }
-    ... on MutationError {
-      message
-    }
+    ... on InvalidInputError { message }
+    ... on LimitReachedError { message }
+    ... on UnauthorizedError { message }
+    ... on NotFoundError { message }
+    ... on UnexpectedError { message }
+    ... on RestProxyError { message }
   }
 }
 """
+
+# The account's organization id is the key channels are grouped by.
+ACCOUNT_ORGANIZATIONS_QUERY = """
+query {
+  account {
+    organizations { id name }
+  }
+}
+"""
+
+CHANNELS_QUERY = """
+query Channels($organizationId: OrganizationId!) {
+  channels(input: { organizationId: $organizationId }) {
+    id
+    service
+    displayName
+    isDisconnected
+  }
+}
+"""
+
+# Platform name (ours) -> Buffer service name.
+SERVICE_ALIASES = {
+    "x": "twitter",
+    "twitter": "twitter",
+    "instagram": "instagram",
+    "linkedin": "linkedin",
+    "youtube": "youtube",
+    "facebook": "facebook",
+    "tiktok": "tiktok",
+    "threads": "threads",
+    "bluesky": "bluesky",
+    "pinterest": "pinterest",
+    "mastodon": "mastodon",
+}
 
 GET_POST_QUERY = """
 query GetPost {
@@ -380,6 +418,8 @@ query GetPost {
 _GRAPHQL_PUBLISHED = frozenset({"sent"})
 _GRAPHQL_PROCESSING = frozenset({"scheduled", "sending"})
 _GRAPHQL_FAILED = frozenset({"error", "draft"})
+# Buffer asks the owner/team for approval: nothing was sent, and retrying would not help.
+_GRAPHQL_NEEDS_APPROVAL = frozenset({"needs_approval"})
 
 
 class BufferPublisher:
@@ -527,21 +567,75 @@ class BufferPublisher:
             )
 
     def _channel_id(self, payload: dict) -> str:
+        """Resolve the Buffer channel id.
+
+        Order: an explicit id in the payload/meta, BUFFER_CHANNEL_ID, a per-platform
+        BUFFER_CHANNEL_<PLATFORM> override, then a lookup of the account's channels matched
+        by service (x -> twitter). A platform *name* is never sent as a channel id.
+        """
         meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+        channel_name = str(payload.get("channel") or "").strip().lower()
         for candidate in (
             payload.get("buffer_channel_id"),
             meta.get("buffer_channel_id"),
             os.environ.get(BUFFER_CHANNEL_ENV),
-            payload.get("channel"),
         ):
             value = str(candidate or "").strip()
             if value:
                 return value
+        if channel_name:
+            override = os.environ.get("BUFFER_CHANNEL_" + channel_name.upper().replace("-", "_"))
+            if str(override or "").strip():
+                return str(override).strip()
+        return self._discover_channel_id(channel_name)
+
+    def _organization_id(self) -> str:
+        configured = str(os.environ.get("BUFFER_ORGANIZATION_ID") or "").strip()
+        if configured:
+            return configured
+        decoded = self._graphql(ACCOUNT_ORGANIZATIONS_QUERY, None, write=False)
+        organizations = ((decoded.get("data") or {}).get("account") or {}).get("organizations") or []
+        for org in organizations:
+            value = str((org or {}).get("id") or "").strip()
+            if value:
+                return value
         raise PublishError(
-            "No Buffer channel id: set publication.channel (Buffer channel id), "
-            "content_version.meta.buffer_channel_id or BUFFER_CHANNEL_ID.",
+            "No Buffer organization found for this API key; set BUFFER_ORGANIZATION_ID.",
             retryable=False,
         )
+
+    def _discover_channel_id(self, channel_name: str) -> str:
+        """Pick the Buffer channel whose service matches the content channel."""
+        if not channel_name:
+            raise PublishError(
+                "No Buffer channel id: set content channel, content_version.meta.buffer_channel_id, "
+                "BUFFER_CHANNEL_ID or BUFFER_CHANNEL_<PLATFORM>.",
+                retryable=False,
+            )
+        wanted = SERVICE_ALIASES.get(channel_name, channel_name)
+        organization_id = self._organization_id()
+        decoded = self._graphql(CHANNELS_QUERY, {"organizationId": organization_id}, write=False)
+        channels = (decoded.get("data") or {}).get("channels") or []
+        matches = [
+            channel
+            for channel in channels
+            if str((channel or {}).get("service") or "").lower() == wanted
+            and not (channel or {}).get("isDisconnected")
+        ]
+        if not matches:
+            available = sorted(
+                {
+                    f"{str((channel or {}).get('service') or '?')}:{str((channel or {}).get('displayName') or '')}"
+                    for channel in channels
+                }
+            )
+            raise PublishError(
+                f"No connected Buffer channel for service {wanted!r}. "
+                f"Available: {', '.join(available) or 'none'}. Connect it in Buffer or set "
+                f"BUFFER_CHANNEL_{channel_name.upper().replace('-', '_')}.",
+                retryable=False,
+            )
+        return str(matches[0].get("id") or "").strip()
 
     def create_post(self, payload: dict) -> dict:
         if not isinstance(payload, dict):
@@ -552,13 +646,20 @@ class BufferPublisher:
         if not text:
             raise PublishError("Nothing to post: the content has no text.", retryable=False)
 
+        # Validate the timestamp before any network call (a bad input costs nothing).
+        due_at = _parse_iso(payload.get("due_at"))
+        if payload.get("due_at") and due_at is None:
+            raise PublishError(
+                "due_at is not an ISO 8601 timestamp; refusing to publish at an unknown time.",
+                retryable=False,
+            )
+
         post_input: dict = {
             "channelId": self._channel_id(payload),
             "text": text,
             "schedulingType": "automatic",
         }
 
-        due_at = _parse_iso(payload.get("due_at"))
         if due_at is not None and due_at > datetime.now(timezone.utc):
             post_input["mode"] = "customScheduled"
             post_input["dueAt"] = due_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -567,9 +668,14 @@ class BufferPublisher:
 
         image_urls = payload.get("image_urls") or []
         if isinstance(image_urls, (list, tuple)):
-            images = [{"url": str(url)} for url in image_urls if str(url or "").strip()]
+            # CreatePostInput.assets is [AssetInput!], AssetInput.image is ImageAssetInput{url}.
+            images = [
+                {"image": {"url": str(url)}}
+                for url in image_urls
+                if str(url or "").strip()
+            ]
             if images:
-                post_input["assets"] = {"images": images}
+                post_input["assets"] = images
 
         decoded = self._graphql(CREATE_POST_MUTATION, {"input": post_input}, write=True)
         node = (decoded.get("data") or {}).get("createPost")
@@ -596,6 +702,11 @@ class BufferPublisher:
             return {"provider_id": provider_id, "url": post.get("externalLink"), "state": "published"}
         if status in _GRAPHQL_PROCESSING:
             return {"provider_id": provider_id, "url": post.get("externalLink"), "state": "processing"}
+        if status in _GRAPHQL_NEEDS_APPROVAL:
+            raise PublishError(
+                "Buffer requires an approver for this post (status needs_approval); nothing was sent.",
+                retryable=False,
+            )
         if status in _GRAPHQL_FAILED:
             raise PublishError(
                 f"Buffer reported the new post as {status!r}; it was not accepted for publishing.",

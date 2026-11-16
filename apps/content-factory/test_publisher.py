@@ -206,6 +206,11 @@ class PublisherTestCase(unittest.TestCase):
 
         self.addCleanup(restore_env)
 
+        # A default channel id keeps most tests off the account/channel discovery path;
+        # the resolution-order test overrides it explicitly.
+        os.environ[publisher.BUFFER_CHANNEL_ENV] = "test-chan"
+        self.addCleanup(lambda: os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None))
+
     def use_adapter(self, adapter):
         original = publisher.get_publisher
         publisher.get_publisher = lambda: adapter
@@ -412,7 +417,8 @@ class TestBufferGraphQL(PublisherTestCase):
         }}}
         adapter, calls = self.make_adapter(response)
         result = adapter.create_post({
-            "text": "hello world", "channel": "chan-1", "due_at": None,
+            "text": "hello world", "channel": "chan-1", "buffer_channel_id": "chan-1",
+            "due_at": None,
         })
         self.assertEqual(result, {"provider_id": "post-1", "url": None, "state": "processing"})
         self.assertEqual(len(calls), 1)
@@ -468,26 +474,70 @@ class TestBufferGraphQL(PublisherTestCase):
             "post": {"id": "post-5", "status": "scheduled"},
         }}}
 
+        # 1. explicit id in the payload wins over everything
         adapter, calls = self.make_adapter(response)
         adapter.create_post({"text": "t", "channel": "row-channel",
                              "buffer_channel_id": "explicit", "meta": {}})
         self.assertEqual(calls[0]["variables"]["input"]["channelId"], "explicit")
 
+        # 2. meta id
         adapter, calls = self.make_adapter(response)
         adapter.create_post({"text": "t", "channel": "row-channel",
                              "meta": {"buffer_channel_id": "from-meta"}})
         self.assertEqual(calls[0]["variables"]["input"]["channelId"], "from-meta")
 
+        # 3. BUFFER_CHANNEL_ID env
         with env(**{publisher.BUFFER_CHANNEL_ENV: "from-env"}):
             adapter, calls = self.make_adapter(response)
             adapter.create_post({"text": "t", "channel": "row-channel", "meta": {}})
         self.assertEqual(calls[0]["variables"]["input"]["channelId"], "from-env")
 
-        adapter, calls = self.make_adapter(response)
-        adapter.create_post({"text": "t", "channel": "row-channel"})
-        self.assertEqual(calls[0]["variables"]["input"]["channelId"], "row-channel")
+        # 4. per-platform env override (only when BUFFER_CHANNEL_ID is unset)
+        os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None)
+        with env(BUFFER_CHANNEL_LINKEDIN="chan-linkedin"):
+            adapter, calls = self.make_adapter(response)
+            adapter.create_post({"text": "t", "channel": "linkedin", "meta": {}})
+        self.assertEqual(calls[0]["variables"]["input"]["channelId"], "chan-linkedin")
+
+        # 5. no override: discover the channel by Buffer service name (x -> twitter)
+        with env(BUFFER_ORGANIZATION_ID="org-1"):
+            adapter, calls = self.make_adapter(response)
+
+            def discovery(query_text, variables, *, write):
+                calls.append({"query": query_text, "variables": variables, "write": write})
+                if "organizations" in query_text:
+                    return {"data": {"account": {"organizations": [{"id": "org-1"}]}}}
+                if "channels(input" in query_text:
+                    return {"data": {"channels": [
+                        {"id": "chan-tw", "service": "twitter",
+                         "displayName": "tw", "isDisconnected": False},
+                        {"id": "chan-li", "service": "linkedin",
+                         "displayName": "li", "isDisconnected": True},
+                    ]}}
+                return response
+
+            adapter._graphql = discovery
+            adapter.create_post({"text": "t", "channel": "x", "meta": {}})
+        self.assertEqual(calls[-1]["variables"]["input"]["channelId"], "chan-tw")
+
+    def test_missing_channel_for_platform_is_non_retryable(self):
+        adapter, _ = self.make_adapter({"data": {}})
+        os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None)
+
+        def discovery(query_text, variables, *, write):
+            if "organizations" in query_text:
+                return {"data": {"account": {"organizations": [{"id": "org-1"}]}}}
+            return {"data": {"channels": [{"id": "chan-tw", "service": "twitter",
+                                           "displayName": "tw", "isDisconnected": False}]}}
+
+        adapter._graphql = discovery
+        with self.assertRaises(publisher.PublishError) as caught:
+            adapter.create_post({"text": "t", "channel": "linkedin", "meta": {}})
+        self.assertFalse(caught.exception.retryable)
+        self.assertIn("twitter", str(caught.exception))
 
     def test_missing_channel_is_non_retryable(self):
+        os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None)
         adapter, calls = self.make_adapter({"data": {}})
         with self.assertRaises(publisher.PublishError) as caught:
             adapter.create_post({"text": "t"})
@@ -569,7 +619,7 @@ class TestBufferGraphQL(PublisherTestCase):
         adapter.create_post({"text": "t", "channel": "c",
                              "image_urls": ["https://img.test/a.png", ""]})
         self.assertEqual(calls[0]["variables"]["input"]["assets"],
-                         {"images": [{"url": "https://img.test/a.png"}]})
+                         [{"image": {"url": "https://img.test/a.png"}}])
 
     def test_token_never_in_graphql_variables_or_errors(self):
         adapter, calls = self.make_adapter({"errors": [{"message": "denied"}]})

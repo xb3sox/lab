@@ -48,7 +48,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 
 | Service | State | Flip it with |
 |---|---|---|
-| Buffer GraphQL + MCP | Adapter deployed, dry-run (round 2) | `BUFFER_TOKEN` — **the single key that makes publishing real** |
+| Buffer GraphQL + MCP | **VERIFIED LIVE** (2026-11-16) — real schema, real publish: `confirmed` with `provider_id` + LinkedIn `external_url`; channel resolved by service or `BUFFER_CHANNEL_ID` / `BUFFER_CHANNEL_<PLATFORM>` | `BUFFER_TOKEN` + `PUBLISH_DRY_RUN=0` |
 | Postiz (unlimited when platform apps exist) | Deployed; channels blocked | Meta/TikTok/LinkedIn/YouTube developer apps |
 | Echoia (free inbox/MCP trial) | Not wired | account, then MCP config |
 

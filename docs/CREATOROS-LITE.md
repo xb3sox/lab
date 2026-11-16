@@ -267,6 +267,14 @@ gates green.
 Evidence: `system-selftest` 8/8, `lint` clean, `selftest` 8/8, go-live 4/14 advisory; 15 live QA
 regression checks + 4 extra passed; provider registry and queue invariants re-checked; tree clean.
 
+**First real publish (2026-11-16, after the owner added `BUFFER_TOKEN` + `PUBLISH_DRY_RUN=0`).**
+The Buffer adapter was rewritten against the real GraphQL schema (`createPost(input: CreatePostInput!)`,
+`PostActionSuccess.post`, `channels(input:{organizationId})`, channel resolved by service or
+`BUFFER_CHANNEL_ID`/`BUFFER_CHANNEL_<PLATFORM>`). A full create → approve → schedule → dispatch ran
+live: publication `scheduled` → `processing` → `confirmed` with `provider_id` and a LinkedIn
+`external_url`; readback returned `published`. `deletePost` is refused for this account, so a live
+test post must be removed in the Buffer UI. Lane status: buffer **READY** (go-live 5/14).
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

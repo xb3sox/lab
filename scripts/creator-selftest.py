@@ -112,22 +112,31 @@ def main():
         pubs = query(WS, "select id, state from publication where content_version_id = %s::uuid", (cid,))
         check("publication scheduled", bool(pubs) and pubs[0]["state"] == "scheduled", pubs)
 
-        enqueued = dispatch.dispatch_due()
-        check("dispatch enqueued", enqueued >= 1, enqueued)
+        # With a real token (PUBLISH_DRY_RUN=0) this suite must never post publicly:
+        # the publish step is only exercised in honest dry-run mode.
+        dry_run = (os.environ.get("PUBLISH_DRY_RUN", "1").strip().lower()
+                   not in ("0", "false", "no", "off"))
+        if dry_run:
+            enqueued = dispatch.dispatch_due()
+            check("dispatch enqueued", enqueued >= 1, enqueued)
 
-        deadline = time.time() + 30
-        state, provider = None, None
-        while time.time() < deadline:
-            rows = query(WS, "select state, provider_id from publication "
-                             "where content_version_id = %s::uuid order by created_at desc limit 1", (cid,))
-            if rows:
-                state, provider = rows[0]["state"], rows[0]["provider_id"]
-                if state != "scheduled":
-                    break
-            time.sleep(2)
-        check("published via dry-run", state == "processing", state)
-        check("dry-run provider id", bool(provider) and provider.startswith("dryrun:"), provider)
-        check("not falsely confirmed", state != "confirmed", state)
+            deadline = time.time() + 30
+            state, provider = None, None
+            while time.time() < deadline:
+                rows = query(WS, "select state, provider_id from publication "
+                                 "where content_version_id = %s::uuid order by created_at desc limit 1", (cid,))
+                if rows:
+                    state, provider = rows[0]["state"], rows[0]["provider_id"]
+                    if state != "scheduled":
+                        break
+                time.sleep(2)
+            check("published via dry-run", state == "processing", state)
+            check("dry-run provider id", bool(provider) and provider.startswith("dryrun:"), provider)
+            check("not falsely confirmed", state != "confirmed", state)
+        else:
+            # Real publishing is on: skip dispatch (a selftest must not post for real).
+            check("real publish enabled - dispatch skipped", True,
+                  "PUBLISH_DRY_RUN=0 prevents the E2E from publishing")
 
         # --- local media lane: render with real Kokoro TTS + real ffmpeg ---
         images = [row["id"] for row in query(
