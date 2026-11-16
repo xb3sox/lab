@@ -8,7 +8,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 
 | Service | State | Evidence |
 |---|---|---|
-| Caddy, Postgres+pgvector, Redis, Garage, Kuma, Vaultwarden | Deployed | 23 containers healthy, 13 vhosts, 16 monitors |
+| Caddy, Postgres+pgvector, Redis, Garage, Kuma, Vaultwarden | Deployed | 23 containers healthy, 13 vhosts, 18 monitors |
 | n8n (+3 workflows as code) | Deployed | drift check PASS in selftest |
 | LiteLLM + Ollama | Deployed | local-fast through `/v1` |
 | ComfyUI (SDXL, Z-Image) | Deployed | `/generate-image` 42 s warm |
@@ -18,6 +18,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | open-webui, Postiz, Twenty, Umami, changedetection, SearXNG | Deployed | 13 live vhosts, Kuma UP |
 | Phoenix (LLM traces) | Deployed | OTel from LiteLLM |
 | **ACE-Step music** | **Deployed (round 3) — through ComfyUI** | native ACE-Step v1 nodes, 7.17 GiB all-in-one checkpoint in `models/comfyui/checkpoints`, workflow as code `compose/heavy/workflows/ace-step-music.json`; 10 s audio in 32 s warm / 106 s cold, 5.4–5.7 GB VRAM; live `POST /creator/music` → FLAC + provenance + usage, idempotent |
+| **Worker + backup push alerting** | **Deployed (round 10)** | Kuma push monitors `factory-worker` (id 22) + `backup-freshness` (id 23), both linked to the existing `telegram` channel; fed by scheduled tasks `lab-worker-watchdog` (every 5 min) + `lab-backup-monitor` (every 15 min); `scripts/alerting-setup.ps1` rebuilds/enables the whole path in one command; beats + task runs proven in `docs/VERIFICATION.md` ("Push alerting") |
 | RIFE / SeedVR2 upscale | Not deployed | optional; needs more VRAM than 6 GB (rent or skip) |
 
 ## Free-GPU lane (needs an account, no money)
@@ -91,7 +92,10 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 3. `PEXELS_API_KEY` — free stock; `PIXABAY_API_KEY` optional second choice.
 4. Platform developer apps — Postiz scale-out; Buffer covers 3 channels meanwhile.
 5. Optional: `FISH_API_KEY` (hero voice), `WAVESPEED_API_KEY` (hero video), Telegram bot vars
-   (weekly report delivery).
+   (weekly report delivery). Phone alerting is already wired: the Kuma push monitors
+   `factory-worker`/`backup-freshness` notify through the existing `telegram` channel. If the bot
+   token is ever added or replaced, run `pwsh -File C:\lab\scripts\alerting-setup.ps1` once — it reads
+   `D:\lab-data\exports\telegram-bot.txt` and (re)creates/links the single channel, no code change.
 
 Everything in "Keyed" is already wired end-to-end: the provider registry reports `configured: true`
 on the next `/creator/providers` call after the env var exists and content-factory is restarted.
