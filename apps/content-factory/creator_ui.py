@@ -885,20 +885,21 @@ def _schedule_ready(row) -> bool:
 def _schedule_form(row) -> str:
     """Datetime-local schedule form; posts urlencoded to POST /creator/schedule/{id}.
 
-    creator_api reads a timestamp without an offset as UTC, so the field is
-    labelled UTC and the browser hint (min) uses the UTC clock too.
+    creator_api reads a naive timestamp in the operator's zone (SCHEDULE_TZ, default
+    Asia/Riyadh), so the field is labelled local time and the browser hint (min) uses
+    the container's local clock (compose sets TZ=Asia/Riyadh).
     """
     cv_id = "" if row.get("id") is None else str(row.get("id"))
     if not cv_id:
         return ""
     action_id = _esc(cv_id)
     input_id = f"due-{action_id}"
-    floor = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    floor = datetime.now().strftime("%Y-%m-%dT%H:%M")
     return (
         '<form class="schedule" method="post" '
         f'action="/creator/schedule/{action_id}" '
         'enctype="application/x-www-form-urlencoded">'
-        f'<div class="field"><label for="{input_id}">Publish at (UTC — Riyadh is UTC+3)</label>'
+        f'<div class="field"><label for="{input_id}">Publish at (local time — Asia/Riyadh)</label>'
         f'<input id="{input_id}" name="due_at" type="datetime-local" '
         f'min="{_esc(floor)}" required></div>'
         '<button class="btn" type="submit">Schedule</button>'
@@ -1778,7 +1779,7 @@ def pipeline_page(request: Request):
         + "</section>"
         + (f'<p class="note">{_esc(note)}</p>' if note else "")
         + '<p class="note">A schedule form appears only when the latest approval is still '
-          "valid. Publish-at values are UTC (a timestamp without an offset is read as UTC).</p>"
+          "valid. Publish-at values are local time (Asia/Riyadh; SCHEDULE_TZ overrides).</p>"
         + '<p class="note">Approval actions post from the review cards; the dispatcher '
           "re-checks the approval hash before publishing.</p>"
     )

@@ -141,6 +141,27 @@ Evidence: 849 hermetic tests; live MP4 with bed (h264 1080×1920 + aac, 221,406 
 −90.3 dB without a bed), `meta.render_meta.music` populated; captions stored from the real local
 model; stock page renders the not-configured banner; `lint.ps1` clean; `selftest.ps1` 8/8.
 
+## Round 5 — upscale, reconciliation, one-command proof (2026-11-16)
+
+- **Image upscale** (`upscale.py`, Real-ESRGAN x4 through ComfyUI, no new service): 768→3072 in
+  ~3–12 s at ~2.3 GB VRAM peak, model 63.94 MiB on `D:`, provenance + usage + idempotent reuse.
+  A live bug was caught: ComfyUI cached the whole graph, so `SaveImage` was replayed and the
+  reported filename did not exist → 502 phantom success. Fixed with a unique `filename_prefix` per
+  request plus a regression test; the error text now tells an operator to retry.
+- **Publication reconciliation** (`reconcile.py`): the 5-minute maintenance tick now reads provider
+  status for `processing` rows, skips `dryrun:` ids in SQL (never falsely confirms a rehearsal), and
+  ages `processing` rows older than 24 h to `unknown`. `GET /creator/publications/summary` exposes
+  counts. Live: a fake `buf:` row was read, a `dryrun:` row skipped, summary correct.
+- **Local-time scheduling**: a naive `due_at` (browser `datetime-local`) is now Asia/Riyadh local,
+  not UTC (`SCHEDULE_TZ` / per-request `tz` override). Live: `2026-11-18T09:00` → `06:00Z`.
+- **One command proves the setup**: `scripts/system-selftest.ps1` runs 8 checks (containers, lint,
+  change gate, CreatorOS E2E, provider registry, schema, backup freshness, report chain) and exits 1
+  on the first failure; a forced psql failure was demonstrated to stop at check 6.
+
+Evidence: **988 hermetic tests**; live upscale `200` (3072×3072, 7,667,957 B, `reused: true` second
+call); reconcile `checked=1 dryrun=1` with dry-run untouched; `system-selftest: all 8 checks PASS`;
+`lint.ps1` clean; `selftest.ps1` 8/8.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

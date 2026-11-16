@@ -47,12 +47,14 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 import re
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -353,18 +355,41 @@ def _brand_id(raw: Any) -> tuple[int | None, str]:
     return brand_id, ""
 
 
-def _due_at(value: Any) -> datetime | None:
+def _schedule_zone(name: Any = None):
+    """tzinfo for naive timestamps: explicit ``tz`` payload field, else SCHEDULE_TZ, else Riyadh.
+
+    Naive browser wall-times (datetime-local) are local to the operator, not UTC; an invalid or
+    unknown zone falls back to the lab default instead of failing the schedule. Windows test hosts
+    may ship without the IANA database, so a fixed offset from SCHEDULE_UTC_OFFSET_HOURS (default 3,
+    Riyadh has no DST) is the last resort.
+    """
+    candidate = str(name or "").strip() or os.environ.get("SCHEDULE_TZ", "").strip() or "Asia/Riyadh"
+    if candidate.upper() in ("UTC", "Z", "ETC/UTC", "GMT"):
+        return timezone.utc
+    try:
+        return ZoneInfo(candidate)
+    except Exception:
+        try:
+            offset = float(os.environ.get("SCHEDULE_UTC_OFFSET_HOURS", "3"))
+        except ValueError:
+            offset = 3.0
+        return timezone(timedelta(hours=offset))
+
+
+def _due_at(value: Any, tz: Any = None) -> datetime | None:
     """ISO 8601 (or date/datetime) -> aware UTC datetime; None when omitted.
 
-    Raises ValueError with a fixed message for anything unparseable; naive
-    timestamps are interpreted as UTC so the comparison is unambiguous.
+    Raises ValueError with a fixed message for anything unparseable. Timestamps that already
+    carry an offset are converted as-is; naive timestamps (and date-only values) are interpreted
+    in the operator's zone (``tz`` / SCHEDULE_TZ / Asia/Riyadh), so a dashboard entry of 09:00
+    means 09:00 local rather than 09:00 UTC.
     """
     if value is None:
         return None
     if isinstance(value, datetime):
         moment = value
     elif isinstance(value, date):
-        moment = datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+        moment = datetime(value.year, value.month, value.day, tzinfo=_schedule_zone(tz))
     elif isinstance(value, str):
         text = value.strip()
         if not text:
@@ -378,7 +403,7 @@ def _due_at(value: Any) -> datetime | None:
     else:
         raise ValueError("due_at must be an ISO 8601 timestamp")
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
+        moment = moment.replace(tzinfo=_schedule_zone(tz))
     return moment.astimezone(timezone.utc)
 
 
@@ -509,7 +534,7 @@ async def schedule_content(content_version_id: str, request: Request):
     if payload is None:
         return _fail(request, 400, problem)
     try:
-        due_at = _due_at(payload.get("due_at"))
+        due_at = _due_at(payload.get("due_at"), payload.get("tz"))
     except ValueError as error:  # fixed message from _due_at only
         return _fail(request, 422, str(error))
     if due_at is not None and due_at < _utcnow() - DUE_AT_TOLERANCE:

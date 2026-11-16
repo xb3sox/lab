@@ -38,6 +38,10 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Provider registry | `GET /creator/providers` | JSON with `providers`, `stock`, `music` and `caption` sections; `configured` booleans match the container env; no secret values |
 | Captions (local LLM) | `POST /creator/caption-form` form `content_version_id=…` (30–60 s, `local-fast`) | `303` to the item page with `?msg=captions`; `content_version.meta.copy` holds `caption`, `hashtags` (lowercased, `#`-prefixed), `alt_text`; per-channel clamping (X 280) |
 | Render with music bed | `POST /creator/render-form/{id}` form `music_asset_id=<id>` then `GET /creator/render/{id}` | `rendered: true`, `music` reported, MP4 has h264 1080×1920 + aac and an audible mix (`volumedetect` mean well above −90 dB), `meta.render_meta.music` records asset/file/volume 0.15; the bed is never used as a slide (regression test) |
+| Image upscale | `POST /creator/upscale/{asset_id}` then `POST` again | first: `200` with `width/height = 4×source` (768→3072), real file in `D:\lab-data\media\content-factory\`, asset row `RealESRGAN_x4plus.pth`/`lab-owned`, 3–12 s; second: `reused: true` in ~0.03 s. A cached ComfyUI graph must not produce a phantom file (unique `SaveImage` prefix per request) |
+| Publication summary + reconcile | `GET /creator/publications/summary`; maintenance tick logs `reconcile: checked…` | JSON counts by state with `processing_dryrun`/`processing_stale`; dry-run rows stay `processing` and are never confirmed; a 24 h-old processing row becomes `unknown` |
+| Local-time schedule | `POST /creator/schedule/{id}` form `due_at=2026-11-18T09:00` (no offset) | stored `due_at` = `2026-11-18 06:00Z` (Asia/Riyadh +03); an explicit offset is converted, not shifted |
+| One-command system check | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0; `-SkipLabGate` → 6 PASS / 2 SKIP |
 | Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
 | Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
@@ -47,6 +51,7 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
 | Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
 | Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
+| CreatorOS system selftest (one command) | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0 (measured 15.3 s): containers (content-factory + tts healthy, comfyui up), `lint: clean`, `selftest: all steps PASS`, 26 E2E checks and `CREATOROS SELFTEST PASSED`, provider registry (kokoro/ace_step/comfyui/caption configured; stock and paid lanes only INFO), exactly 11 CreatorOS tables, newest backup `pg-20261116-0300.sql.gz` 5.2 h / 1023917 B, report job queued (next run 2026-11-23 01:02 UTC). `-SkipLabGate` skips lint + change gate; `-Verbose` echoes commands; the first failed check stops the run with exit 1 (verified: copy pointed at a bad database -> FAIL at check 6/8, exit 1) |
 
 ## Monitoring and alerts
 | Phase | Command | Expected |

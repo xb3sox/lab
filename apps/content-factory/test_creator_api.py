@@ -917,20 +917,38 @@ class ScheduleTest(ApiFixture):
             datetime(2026, 11, 16, 15, 30, tzinfo=timezone.utc),
         )
 
-    def test_naive_timestamp_is_read_as_utc(self):
+    def test_naive_timestamp_is_read_as_lab_local_time(self):
+        # A browser datetime-local value means the operator's wall clock (Asia/Riyadh = UTC+3),
+        # not UTC: 15:30 local is 12:30 UTC.
         response = self._schedule_approved({"due_at": "2026-11-16T15:30:00"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.dispatch.calls[0]["due_at"],
+            datetime(2026, 11, 16, 12, 30, tzinfo=timezone.utc),
+        )
+
+    def test_naive_timestamp_honours_explicit_tz(self):
+        response = self._schedule_approved({"due_at": "2026-11-16T15:30:00", "tz": "UTC"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             self.dispatch.calls[0]["due_at"],
             datetime(2026, 11, 16, 15, 30, tzinfo=timezone.utc),
         )
 
-    def test_date_only_due_at_is_accepted(self):
+    def test_aware_timestamp_is_converted_not_shifted(self):
+        response = self._schedule_approved({"due_at": "2026-11-17T00:00:00+03:00"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.dispatch.calls[0]["due_at"],
+            datetime(2026, 11, 16, 21, 0, tzinfo=timezone.utc),
+        )
+
+    def test_date_only_due_at_is_local_midnight(self):
         response = self._schedule_approved({"due_at": "2026-11-17"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             self.dispatch.calls[0]["due_at"],
-            datetime(2026, 11, 17, 0, 0, tzinfo=timezone.utc),
+            datetime(2026, 11, 16, 21, 0, tzinfo=timezone.utc),
         )
 
     def test_unparseable_due_at_is_422(self):

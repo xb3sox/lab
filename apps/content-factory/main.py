@@ -14,6 +14,8 @@ import approval as creator_approval
 import publisher as creator_publisher  # noqa: F401 - import registers the real "publish" job handler
 import provenance as creator_provenance
 import dispatch as creator_dispatch
+import reconcile as creator_reconcile
+import upscale as creator_upscale
 import db as creator_db
 import jobs as creator_jobs
 import report as creator_report  # noqa: F401 - import registers the "report" job handler
@@ -51,6 +53,7 @@ BROWSERLESS_CLIENT = httpx.Client(base_url=BROWSERLESS.rstrip("/"), timeout=http
 _GPU_LOCK = threading.Semaphore(1)
 # Music generation uses the same card: let it share the one GPU slot instead of racing image jobs.
 creator_music.COMFY_LOCK = _GPU_LOCK
+creator_upscale.COMFY_LOCK = _GPU_LOCK
 app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
@@ -66,6 +69,7 @@ def creator_providers_status():
         "stock": creator_stock.describe(),
         "music": creator_music.describe(),
         "caption": creator_caption.describe(),
+        "upscale": creator_upscale.describe(),
     }
 
 
@@ -113,6 +117,28 @@ async def creator_music_generate(request: Request):
         raise HTTPException(502, str(exc))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.get("/creator/publications/summary")
+def creator_publication_summary():
+    """Publication states plus processing/stale/dry-run counts (real rows only)."""
+    try:
+        return JSONResponse(creator_reconcile.alert_summary())
+    except Exception:
+        return JSONResponse({"detail": "publication summary unavailable"}, status_code=503)
+
+
+@app.post("/creator/upscale/{asset_id}")
+def creator_upscale_image(asset_id: int, force: bool = False):
+    """Upscale an existing image asset 4x through the ComfyUI lane."""
+    try:
+        return creator_upscale.upscale_asset(asset_id, force=force)
+    except creator_upscale.UpscaleUnavailable as exc:
+        raise HTTPException(503, f"upscale lane not configured: {', '.join(exc.env_names) or 'COMFY_URL'}")
+    except creator_upscale.UpscaleAssetError as exc:
+        raise HTTPException(400, str(exc))
+    except creator_upscale.UpscaleRequestError as exc:
+        raise HTTPException(502, str(exc))
 
 
 @app.post("/creator/render/{content_version_id}")
@@ -318,7 +344,8 @@ def _maintenance_tick(payload: dict) -> None:
     The re-arm is the important part: a sweep failure must never break the chain, so each
     step is isolated and the next tick is queued even when a sweep raised.
     """
-    expired = dispatched = 0
+    expired = dispatched = staled = 0
+    reconciled: dict = {}
     try:
         expired = creator_approval.expire_stale()
     except Exception:
@@ -327,9 +354,23 @@ def _maintenance_tick(payload: dict) -> None:
         dispatched = creator_dispatch.dispatch_due()
     except Exception:
         pass
+    try:
+        reconciled = creator_reconcile.reconcile_processing()
+    except Exception:
+        pass
+    try:
+        staled = creator_reconcile.reconcile_stale()
+    except Exception:
+        pass
     creator_jobs.enqueue(
         "maintenance",
-        {"reason": "tick", "expired": expired, "dispatched": dispatched},
+        {
+            "reason": "tick",
+            "expired": expired,
+            "dispatched": dispatched,
+            "reconciled": reconciled,
+            "staled": staled,
+        },
         run_after=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
     )
 

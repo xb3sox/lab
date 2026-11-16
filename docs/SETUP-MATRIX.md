@@ -73,6 +73,10 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Dashboard: stock search page, item actions (music/asset/captions/render) | Deployed (round 4) |
 | Captions / hashtags / alt text (`caption.py`, local LLM) | Deployed (round 4) — `local-fast` via LiteLLM, clamped per channel, stored in `meta.copy` |
 | Render with background music (voice + ACE-Step bed, `amix` at 0.15) | Deployed (round 4) |
+| Image upscale 4x (Real-ESRGAN through ComfyUI) | Deployed (round 5) — 768→3072 in ~3–12 s, ~2.3 GB VRAM peak, model 63.94 MiB on `D:` |
+| Publication reconciliation (readback + stale sweep) | Deployed (round 5) — maintenance tick; dry-run rows never confirmed, 24 h stale → unknown |
+| One-command verification (`scripts/system-selftest.ps1`) | Deployed (round 5) — 8 gated checks incl. lab gate + CreatorOS E2E |
+| Local-time scheduling | Deployed (round 5) — naive `due_at` is Asia/Riyadh (`SCHEDULE_TZ` override), not UTC |
 
 ## What one person must do (nothing else blocks the system)
 
