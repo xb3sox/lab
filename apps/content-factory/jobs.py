@@ -181,19 +181,12 @@ def noop(payload: dict) -> None:
 
 
 def render(payload: dict) -> None:
-    """Week 2 replaces this with the real render step; for now it only logs."""
-    log.info("render: stub handler, nothing rendered yet (week 2)")
-
-
-def publish(payload: dict) -> None:
-    """Week 2 replaces this with the real publisher. Until then it fails loudly,
-    which exercises the retry/backoff path instead of dropping jobs silently."""
-    raise NotImplementedError("publish: real publisher lands in week 2")
+    """Week 3 replaces this with the real render step; for now it only logs."""
+    log.info("render: stub handler, nothing rendered yet (week 3)")
 
 
 register("noop", noop)
 register("render", render)
-register("publish", publish)
 
 
 def _claim() -> dict | None:
@@ -306,7 +299,7 @@ def start_worker() -> threading.Thread:
 
 __all__ = [
     "enqueue", "register", "start_worker",
-    "noop", "render", "publish",
+    "noop", "render",
     "CLAIM_SQL", "DONE_SQL", "FAIL_SQL", "ENQUEUE_SQL",
     "POLL_SECONDS", "HANDLER_TIMEOUT", "MAX_ATTEMPTS", "BACKOFF_CAP_S", "ERROR_CHARS",
 ]
