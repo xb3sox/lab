@@ -39,6 +39,25 @@ UI; unit tests 122/122 PASS (`python -m unittest test_approval test_publisher`);
 Next: week 3 — real publishing path (Buffer key or Postiz), content creation routes, provenance
 columns written by the render pipeline.
 
+## Shipped — week 3 (2026-11-16)
+
+Same branch. New modules: `creator_api.py` (POST `/creator/content`, POST `/creator/schedule/{id}`,
+GET `/creator/content[/{id}]`), `dispatch.py` (`create_publication` gated on `approval.is_valid`,
+`dispatch_due` with `FOR UPDATE SKIP LOCKED` + a jobs-existence guard so a publication can never be
+double-enqueued, `cancel_publication`), `provenance.py` (`record_asset`, `prompt_sha256`,
+`missing_provenance`, `backfill_local_assets`). `main.py` mounts the API router, folds
+`dispatch_due()` into the self-arming maintenance tick (each sweep isolated so a failure never breaks
+the chain), and writes provenance on every `/generate-image` asset.
+
+Evidence (live container): create → approve → schedule → `dispatch_due` enqueued 1 → worker
+`state=processing`, `provider_id=dryrun:…`, publish job `done`, all in one run; 309 hermetic tests
+pass (`test_approval`, `test_publisher`, `test_dispatch`, `test_provenance`, `test_creator_api`);
+`lint.ps1` clean; `selftest.ps1` 8/8 PASS. Provenance backfill for pre-existing assets is not run yet
+— call `provenance.backfill_local_assets(CKPT)` once.
+
+Next: week 4 — Buffer key (real publish), render job wired to ComfyUI/ffmpeg, dashboard create/schedule
+forms, weekly report.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

@@ -9,8 +9,11 @@ import httpx
 import datetime as dt
 import creator_schema
 import creator_ui
+import creator_api
 import approval as creator_approval
 import publisher as creator_publisher  # noqa: F401 - import registers the real "publish" job handler
+import provenance as creator_provenance
+import dispatch as creator_dispatch
 import db as creator_db
 import jobs as creator_jobs
 
@@ -41,16 +44,29 @@ _GPU_LOCK = threading.Semaphore(1)
 app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
+app.include_router(creator_api.router)
 
 
 # ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----
 
 def _maintenance_tick(payload: dict) -> None:
-    """Expire stale approvals, then queue the next sweep 5 minutes out (durable in `jobs`)."""
-    expired = creator_approval.expire_stale()
+    """Sweep approvals + dispatch due publications, then re-arm itself 5 minutes out.
+
+    The re-arm is the important part: a sweep failure must never break the chain, so each
+    step is isolated and the next tick is queued even when a sweep raised.
+    """
+    expired = dispatched = 0
+    try:
+        expired = creator_approval.expire_stale()
+    except Exception:
+        pass
+    try:
+        dispatched = creator_dispatch.dispatch_due()
+    except Exception:
+        pass
     creator_jobs.enqueue(
         "maintenance",
-        {"reason": "tick", "expired": expired},
+        {"reason": "tick", "expired": expired, "dispatched": dispatched},
         run_after=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
     )
 
@@ -362,6 +378,10 @@ def generate_image(i: ImgIn):
         cur.execute("insert into asset(brand_id,prompt,file,width,height,steps) values(%s,%s,%s,%s,%s,%s) returning id",
                     (bid, i.prompt, dst.name, i.width, i.height, i.steps))
         aid = cur.fetchone()[0]
+        # Every generated asset carries its rights metadata before it can leave the lab.
+        creator_provenance.record_asset(
+            cur, aid, model=(Z_UNET if i.engine == "zimage" else CKPT), licence="lab-owned", prompt=i.prompt
+        )
         c.commit()
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "seconds": round(time.time() - t0, 1)}
 
