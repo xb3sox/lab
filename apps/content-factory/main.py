@@ -6,6 +6,9 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel, Field
 import httpx
+import creator_schema
+import creator_ui
+import jobs as creator_jobs
 
 DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
@@ -31,7 +34,9 @@ BROWSERLESS_CLIENT = httpx.Client(base_url=BROWSERLESS.rstrip("/"), timeout=http
 # ComfyUI renders one job at a time on the core_gpu card; serialise submit+poll so two requests cannot
 # queue two GPU jobs (the second caller waits instead of pinning VRAM).
 _GPU_LOCK = threading.Semaphore(1)
-app = FastAPI(title="content-factory", version="0.4.0")
+app = FastAPI(title="content-factory", version="0.5.0")
+# CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
+app.include_router(creator_ui.router)
 TOKEN = os.environ["API_TOKEN"]
 if not TOKEN.strip():
     raise RuntimeError("API_TOKEN must be set")
@@ -133,7 +138,14 @@ def init_db():
                 for tbl in ("draft", "asset"):
                     cur.execute(f"alter table {tbl} drop constraint if exists {tbl}_status_chk")
                     cur.execute(f"alter table {tbl} add constraint {tbl}_status_chk check (status in ('pending','approved','rejected'))")
+                # CreatorOS Lite: tenant tables, approval/publication state, jobs queue.
+                # Runs after the legacy tables above (FKs reference brand and asset); idempotent.
+                creator_schema.ensure_creator_schema(cur)
                 c.commit()
+                # seed_workspace commits its own insert; must run while `c` is still open
+                # (the psycopg connection context manager closes on exit).
+                creator_schema.seed_workspace(c)
+            creator_jobs.start_worker()
             return
         except Exception:
             time.sleep(2)

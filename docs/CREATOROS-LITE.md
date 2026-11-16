@@ -1,0 +1,83 @@
+# CreatorOS Lite — single now, tenant-shaped for later
+
+Decision (2026-11-16): build the single-user product in the lab first, with tenant columns from day
+one. Multi-tenant later is a **migration, not a rewrite**, if four invariants hold.
+
+## Shipped — week 1 (2026-11-16)
+
+Branch `agent/creatoros-lite-week1`. Modules in `apps/content-factory/`: `db.py` (tenant-scoped
+helper, GUC-pinned, zero RLS), `creator_schema.py` (11 tables + 4 `asset` columns, idempotent DDL),
+`jobs.py` (Postgres queue worker, `FOR UPDATE SKIP LOCKED`, backoff, 5-attempt cap), `creator_ui.py`
+(5 read-only pages). Wired into `main.py` startup; image rebuilt; Dockerfile copies the modules.
+
+Evidence: 29 DDL statements applied as role `factory` (tables owned by `factory`); `/creator/health`
+returns `schema: ready`; `/creator`, `/pipeline`, `/assets`, `/cost` → 200 (~10 KB each) with the
+greyed "not connected" block and no `<script>`; unauthenticated → 401; job smoke test: `noop` →
+`done`, failing handler → retried with backoff and stored error; `lint.ps1` clean; `selftest.ps1`
+8/8 PASS.
+
+Next: week 2 — approval page with snapshot hash, outbox, publication state machine, Buffer/Postiz
+publish adapter.
+
+## Four invariants that make the SaaS port cheap
+
+1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.
+2. **All DB access through one helper** (`db.query(ws, sql, params)`) — the single place RLS later goes.
+3. **No client-trusted identity**; the request resolves a principal (now a basic-auth user, later OIDC sub).
+4. **Jobs in Postgres**, not in a workflow engine — tenant context travels with the row.
+
+## Stack (free/OSS only)
+
+| Layer | Now (lab) | Why | SaaS swap |
+|---|---|---|---|
+| UI | Server-rendered HTML pages in content-factory | One app, no React build | keep, or Next.js shell |
+| API | FastAPI `/v1` endpoints, Zod-equivalent pydantic | Already running | keep |
+| Jobs | `jobs` table + one Python poll worker (FOR UPDATE SKIP LOCKED) | No Temporal, no Redis | same worker on ECS |
+| DB | Postgres + FTS (pgvector only when needed) | One store | RDS, same schema |
+| Auth | Caddy basic auth (existing `auth.caddyfile`) | Single user | OIDC adapter (Cognito or Keycloak) |
+| Publish | Buffer free + MCP (3 ch × 10) → Postiz MCP | No developer apps needed | same adapters |
+| AI | LiteLLM → Ollama, Groq/OpenRouter `:free` fallbacks | $0 | same adapter, paid snapshot |
+| Media | ffmpeg/Remotion local; SDXL/Kokoro/ACE-Step local; Wan on Modal $30 + Kaggle | $0 | media worker container |
+| Storage | `D:\lab-data` + Garage S3 (signed URLs) | Owned | S3 |
+| Monitoring | Kuma + Telegram + canaries | Already wired | CloudWatch/OTel |
+| Provenance | `assets` table: model, prompt, licence, source URL, hash | Required for rights | same |
+
+## Data model (9 tables, adopted from the CreatorOS doc)
+
+`workspace`, `content_version`, `approval`, `publication`, `signal`, `asset`, `commercial_event`,
+`learning_note`, `usage_entry` + `jobs`, `outbox`, `deletion_request`.
+
+Keep as **columns/rows**, not services:
+- `approval.snapshot_hash` + `expires_at`; dispatch rechecks hash, mode, pause, connection.
+- `publication.state ∈ {scheduled, dispatching, processing, confirmed, failed, unknown}`; confirmed
+  only after provider readback. Never re-upload on unknown.
+- `outbox` row + `attempt` row before any side effect (idempotency key 409 on mismatch).
+- `usage_entry`: reserve → settle, integer minor units.
+- `deletion_request` + tombstone; 7-day backup retention, offsite later.
+
+## Multi-tenant migration (only when a paying customer exists)
+
+1. Enable `FORCE ROW LEVEL SECURITY`, non-owner app role, tx-local tenant GUC — one week.
+2. Swap basic auth for OIDC (Cognito if AWS, Keycloak if self-hosted) — one week.
+3. Per-tenant storage prefixes + signed-URL checks — days.
+4. Plan/entitlement caps + per-tenant usage dashboards — days.
+5. AWS port: RDS + ECS + S3 + ALB. **Schema unchanged**, so this is infra, not redesign.
+
+## Scope v1 (the mock, made honest)
+
+**In:** Command Center (real counts) · Content Pipeline (ideation→approval→scheduled) · Opportunity
+score (heuristic, labelled) · Assets + Rights · Cost per post · Publish via Buffer MCP.
+**Greyed, explicitly "not connected":** reach/followers/revenue charts, inbox replies, autopilot.
+
+## Build order
+
+| Week | Work | Done when |
+|---|---|---|
+| 1 | Migration for the 12 tables; `db.query` helper; jobs worker; dashboard v0 read-only on real rows | Page renders real pipeline data |
+| 2 | Approval page with snapshot hash; publish outbox → Buffer MCP; publication state machine | One post approved → scheduled → confirmed via readback |
+| 3 | Opportunity heuristic (SearXNG+RAG), assets+rights, cost meter, weekly report | Report delivered; provenance 100% |
+
+## Non-goals
+
+Temporal, Cognito, RLS (until tenant #2), Kafka/K8s/OpenSearch/ClickHouse/Redis, Next.js/NestJS,
+multi-user roles, generated-video-in-UI until the pipeline exists, fake metrics of any kind.
