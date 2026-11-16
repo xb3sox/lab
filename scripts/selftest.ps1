@@ -124,7 +124,7 @@ $vhosts = [ordered]@{
     'comfy.lab.internal'   = 401
     'twenty.lab.internal'  = 200
     'search.lab.internal'  = 200
-    'stats.lab.internal'   = 307
+    'stats.lab.internal'   = 200
     'watch.lab.internal'   = 200
     'chat.lab.internal'    = 200
 }

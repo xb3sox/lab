@@ -10,7 +10,7 @@ networks:
 
 services:
   umami:
-    image: ghcr.io/umami-software/umami:postgresql-v2.16@sha256:3ac884f53b793b51e70b52386d39a85724d9a425a299bacd7d35ade352462df8
+    image: ghcr.io/umami-software/umami:3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
     container_name: umami
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -22,6 +22,12 @@ services:
       TZ: Asia/Riyadh
     networks: [edge, data]
     expose: ["3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/heartbeat || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
