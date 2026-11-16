@@ -36,7 +36,11 @@ Lab notes that matter:
   recorded as licence ``lab-owned``: the output belongs to the owner, and the
   provider's terms govern commercial use. :func:`provenance_for` returns the
   provider's page as the service origin; the concrete asset URL is known only
-  after fetching, so the caller must pass that URL instead when it has one.
+  after fetching, so the caller must pass that URL instead when it has one;
+* ``hedra_lipsync`` is the one **provisional** lane: its API shape comes from
+  Hedra's public documentation, no key exists in this lab yet, so a first live
+  call is still unverified. The registry still reports it configured only when
+  ``HEDRA_API_KEY`` is actually present -- the label is honest, the wiring real.
 """
 
 from __future__ import annotations
@@ -50,6 +54,7 @@ JOBS: tuple[str, ...] = (
     "music",
     "image",
     "video",
+    "lipsync",
     "stock_image",
     "stock_video",
     "publish",
@@ -73,6 +78,7 @@ PREFERENCE: dict[str, tuple[str, ...]] = {
     "music": ("ace_step",),
     "image": ("comfyui",),
     "video": ("wan_modal", "kaggle", "kling_kie", "seedance_wavespeed"),
+    "lipsync": ("hedra_lipsync",),
     "stock_image": ("pexels", "pixabay"),
     "stock_video": ("pexels", "pixabay"),
     "publish": ("buffer",),
@@ -165,6 +171,21 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "source_url": "https://wavespeed.ai",
         "cost_hint": "$0.18/s",
         "notes": "Seedance 2.5 hero finals via WaveSpeed; most expensive, heroes only.",
+    },
+    {
+        # PROVISIONAL: the HTTP shape comes from Hedra's public docs and no key exists in
+        # this lab yet, so the first live call is still unverified (see docs/APP-LIPSYNC.md).
+        "id": "hedra_lipsync",
+        "job": "lipsync",
+        "kind": "api",
+        "env_required": ("HEDRA_API_KEY",),
+        "licence": "lab-owned",
+        "model": "character-3",
+        "source_url": "https://www.hedra.com",
+        "cost_hint": "~$0.05-0.15/s of output",
+        "notes": "Hedra Character-3 talking-head lane (image + audio -> video), adapter in "
+                 "lipsync.py; PROVISIONAL: shape from public docs, no live call verified "
+                 "yet (set HEDRA_API_KEY; HEDRA_API_URL optional).",
     },
     {
         "id": "fish_tts",

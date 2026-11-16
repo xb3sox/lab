@@ -6,8 +6,8 @@ Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (nev
 Workflows are code.
 
 Baseline — re-verify, never trust prose: **23 containers in 13 stacks · 13 Caddy sites, 13 live
-vhosts · 16 Uptime Kuma monitors, all UP · 156 CRITICAL (120 fixable) / 3561 HIGH over 21 images
-(`tts` not scanned yet).**
+vhosts · 16 Uptime Kuma monitors, all UP · 158 CRITICAL (120 fixable) / 4162 HIGH over 23 images
+(refresh 2026-11-16 08:53; `content-factory` and `tts` rows added).**
 `open-webui` is a local build (`open-webui:local`, v0.13.3). Details and tables: `README.md`
 (services, URLs) and `docs/ARCHITECTURE.md` (wiring, data, monitoring).
 
@@ -86,7 +86,7 @@ pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, ex
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```
 
-Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 22,
+Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
 no unhealthy, only caddy publishes. The DNS task runs `conhost.exe --headless node.exe scripts\lab-dns.js`;
 the old `lab-dns-run.ps1` wrapper is gone.
 

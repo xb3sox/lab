@@ -71,6 +71,7 @@ EXPECTED_ENV: dict[str, list[str]] = {
     "kaggle": ["KAGGLE_USERNAME", "KAGGLE_KEY"],
     "kling_kie": ["KIE_API_KEY"],
     "seedance_wavespeed": ["WAVESPEED_API_KEY"],
+    "hedra_lipsync": ["HEDRA_API_KEY"],
     "fish_tts": ["FISH_API_KEY"],
     "pexels": ["PEXELS_API_KEY"],
     "pixabay": ["PIXABAY_API_KEY"],
@@ -88,6 +89,7 @@ EXPECTED_JOB = {
     "kaggle": "video",
     "kling_kie": "video",
     "seedance_wavespeed": "video",
+    "hedra_lipsync": "lipsync",
     "fish_tts": "tts",
     "pexels": "stock_image",
     "pixabay": "stock_image",
@@ -133,7 +135,8 @@ class ProvidersTest(unittest.TestCase):
     def test_jobs_match_spec(self) -> None:
         self.assertEqual(
             providers.JOBS,
-            ("tts", "music", "image", "video", "stock_image", "stock_video", "publish"),
+            ("tts", "music", "image", "video", "lipsync", "stock_image", "stock_video",
+             "publish"),
         )
 
     def test_provider_ids_and_order(self) -> None:
@@ -148,6 +151,7 @@ class ProvidersTest(unittest.TestCase):
                 "music": ("ace_step",),
                 "image": ("comfyui",),
                 "video": ("wan_modal", "kaggle", "kling_kie", "seedance_wavespeed"),
+                "lipsync": ("hedra_lipsync",),
                 "stock_image": ("pexels", "pixabay"),
                 "stock_video": ("pexels", "pixabay"),
                 "publish": ("buffer",),
@@ -334,6 +338,47 @@ class ProvidersTest(unittest.TestCase):
     def test_pick_publish_requires_buffer_token(self) -> None:
         os.environ["BUFFER_TOKEN"] = SENTINEL
         self.assertEqual(providers.pick("publish")["id"], "buffer")
+
+    # -- lipsync (Hedra, provisional) -----------------------------------------
+    def test_hedra_lipsync_entry_contract(self) -> None:
+        entry = providers.require("hedra_lipsync")
+        self.assertEqual(entry["job"], "lipsync")
+        self.assertEqual(entry["kind"], "api")
+        self.assertEqual(entry["env_required"], ["HEDRA_API_KEY"])
+        self.assertEqual(entry["licence"], "lab-owned")
+        self.assertEqual(entry["cost_hint"], "~$0.05-0.15/s of output")
+        self.assertFalse(entry["configured"])
+
+    def test_hedra_lipsync_notes_are_provisional(self) -> None:
+        # No HEDRA_API_KEY exists in this lab: the registry must say so, not imply a
+        # verified integration.
+        notes = providers.require("hedra_lipsync")["notes"]
+        self.assertIn("PROVISIONAL", notes)
+        self.assertIn("HEDRA_API_KEY", notes)
+        self.assertIn("lipsync.py", notes)
+
+    def test_pick_lipsync_fails_closed_naming_the_key(self) -> None:
+        with self.assertRaises(providers.NoProvider) as caught:
+            providers.pick("lipsync")
+        error = caught.exception
+        self.assertEqual(error.job, "lipsync")
+        self.assertEqual(error.env_required, ("HEDRA_API_KEY",))
+        self.assertIn("HEDRA_API_KEY", str(error))
+
+    def test_pick_lipsync_configured_by_the_key_alone(self) -> None:
+        os.environ["HEDRA_API_KEY"] = SENTINEL
+        entry = providers.pick("lipsync")
+        self.assertEqual(entry["id"], "hedra_lipsync")
+        self.assertTrue(entry["configured"])
+        # HEDRA_API_URL is optional: its absence must not make the lane unconfigured.
+        self.assertNotIn("HEDRA_API_URL", entry["env_required"])
+
+    def test_provenance_for_hedra_lipsync(self) -> None:
+        meta = providers.provenance_for("hedra_lipsync")
+        self.assertEqual(meta["model"], "character-3")
+        self.assertEqual(meta["licence"], "lab-owned")
+        self.assertEqual(meta["source_url"], "https://www.hedra.com")
+        self.assertEqual(meta["provider"], "hedra_lipsync")
 
     def test_pick_publish_dry_run_is_not_a_provider(self) -> None:
         os.environ["PUBLISH_DRY_RUN"] = "1"

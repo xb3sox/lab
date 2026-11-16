@@ -19,11 +19,17 @@ below is the 20-image total plus that one row (a full re-run of `scan-images.ps1
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
 
-**Not yet scanned (2026-11-16, CreatorOS round 2):** `hwdsl2/kokoro-server@sha256:f4d8160c…`
-(2.04 GB, internal-only `tts`, CPU) and the rebuilt `content-factory:0.1.0`, which now ships
-**ffmpeg 7.1.5** from Debian 13 plus its codec/dependency tree. Run `pwsh -File scripts\scan-images.ps1`
-and add both rows before quoting a platform total; the 156/120/3561 figure above is the 21-image set
-and does not include them.
+**Refresh 2026-11-16 08:53 — full re-scan of all 23 containers (`scripts\scan-images.ps1`):**
+**158 CRITICAL (120 fixable) / 4162 HIGH over 23 images.** New rows since the 21-image set:
+`content-factory:0.1.0` **1 / 0 / 281** (was 0 / 0 / 47 — the jump is the render dependency chain:
+ffmpeg 7.1.5, libass9, fonts-dejavu-core from Debian 13; the single CRITICAL is no-fix libxml2) and
+`tts` (Kokoro, `hwdsl2/kokoro-server@sha256:f4d8160c…`) **1 / 0 / 291** (same no-fix
+`CVE-2026-6653` in libxml2). `twenty`/`twenty-worker` now count as two image rows (76 HIGH each,
+0 critical). Fixable-critical owners are unchanged: comfyui 90, umami 13, uptime-kuma 9, postiz 3,
+open-webui 4, postgres 1. Raw JSON: `D:\lab-data\reports\trivy\20261116-0853\`; the
+`summary-current.json` roll-up now holds all 23 rows. Neither new CRITICAL is fixable, and the
+ffmpeg/libass HIGHs are the price of rendering on the box — a deliberate trade documented in
+`docs/APP-TTS.md` / round-2 notes, not an accidental drift.
 
 | Image | CRITICAL | fixable | HIGH | note |
 |---|---:|---:|---:|---|

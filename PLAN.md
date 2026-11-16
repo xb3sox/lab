@@ -13,8 +13,8 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
   `chat` 200 (open-webui, locally built).
 - 16 Uptime Kuma monitors, all UP including `open-webui` and `tts`. Watchdog: Kuma liveness + backup
   freshness/failure + all 13 Caddy vhosts.
-- CVEs: **156 CRITICAL (120 fixable) / 3561 HIGH** over 21 images (open-webui:local alone is 13/4/381).
-  ComfyUI alone is 106/1972.
+- CVEs: **158 CRITICAL (120 fixable) / 4162 HIGH** over 23 images (refresh 2026-11-16 08:53;
+  open-webui:local is 13/4/381, content-factory 1/0/281, tts 1/0/291). ComfyUI alone is 106/1972.
 - n8n 2.47.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`), publish-based sync.
 - Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.

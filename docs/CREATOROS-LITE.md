@@ -182,6 +182,26 @@ cue showed 2.96% non-black pixels in the subtitle band vs 0% without subtitles; 
 reports `4 of 13 lanes ready` and now confirms every lane name is passed through;
 `system-selftest: all 8 checks PASS`; `lint.ps1` clean.
 
+## Round 7 — last lane, operator docs, CVE refresh (2026-11-16)
+
+- **Lipsync (Hedra) wired, PROVISIONAL**: `lipsync.py` (asset validation, upload → generation →
+  poll 900 s → download, provenance + ledger, idempotent), provider `hedra_lipsync`, route
+  `POST /creator/lipsync/{asset_id}`, compose pass-through `HEDRA_API_KEY`/`HEDRA_API_URL`.
+  Fail-closed verified live (503 naming the env var; 400 on missing audio id). The API shape is
+  documented from public docs and has **never been called with a real key** — `docs/APP-LIPSYNC.md`
+  lists the nine assumptions and the first-call probe.
+- **Operator quickstart** (`docs/QUICKSTART.md`): 60-second flow, page tour, verified API cookbook,
+  file locations/backup coverage, three verification commands, 8-row troubleshooting, go-live
+  checklist. It encodes an important ordering rule found while writing it: **attach assets before
+  approving** (the approval snapshot hashes `asset_ids`), otherwise the schedule call returns 422.
+- **CVE ledger refreshed** for the 23-image platform: **158 CRITICAL (120 fixable) / 4162 HIGH**;
+  `content-factory` is 1/0/281 (ffmpeg+libass+fonts chain) and `tts` 1/0/291, both the same no-fix
+  libxml2 `CVE-2026-6653`. AGENTS/PLAN baselines updated.
+
+Evidence: 1,152 hermetic tests; `/creator/providers` includes the lipsync row (`provisional: true`);
+lipsync route 503/400 paths live; scan report `D:\lab-data\reports\trivy\20261116-0853\`;
+`lint.ps1` clean; `system-selftest.ps1` 8/8.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

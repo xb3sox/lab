@@ -74,6 +74,9 @@ $lanes = @(
     [pscustomobject]@{ Id = 'pexels'; Group = 'owner'; Job = 'stock_image'; Env = @('PEXELS_API_KEY'); Origin = 'pexels.com' }
     [pscustomobject]@{ Id = 'pixabay'; Group = 'owner'; Job = 'stock_image'; Env = @('PIXABAY_API_KEY'); Origin = 'pixabay.com' }
     [pscustomobject]@{ Id = 'telegram'; Group = 'owner'; Job = 'report'; Env = @('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'); Origin = '@BotFather' }
+    # Round 7: Hedra lipsync is wired in lipsync.py + compose, but has never been called against a
+    # live key - the lane is PROVISIONAL until the first real call verifies the documented shape.
+    [pscustomobject]@{ Id = 'hedra_lipsync'; Group = 'owner'; Job = 'lipsync'; Env = @('HEDRA_API_KEY'); Origin = 'hedra.com'; Provisional = $true; Cost = '~$0.05-0.15/s of output' }
     [pscustomobject]@{ Id = 'kokoro'; Group = 'local'; Job = 'tts'; Env = @('TTS_URL'); Origin = '(lab)' }
     [pscustomobject]@{ Id = 'ace_step'; Group = 'local'; Job = 'music'; Env = @('COMFY_URL'); Origin = '(lab, via ComfyUI)' }
     [pscustomobject]@{ Id = 'comfyui'; Group = 'local'; Job = 'image'; Env = @('COMFY_URL'); Origin = '(lab)' }
@@ -179,6 +182,9 @@ foreach ($lane in $lanes) {
     if ($lane.Group -eq 'local') { $envText = "$envText (lab-owned)" }
     $missing = @($lane.Env | Where-Object { -not $envState[$_] })
     $present = @($lane.Env | Where-Object { $envState[$_] })
+    $isProvisional = [bool]($lane.PSObject.Properties['Provisional'] -and $lane.Provisional)
+    $cost = ''
+    if ($lane.PSObject.Properties['Cost']) { $cost = [string]$lane.Cost }
 
     $state = 'UNKNOWN'
     if ($running) {
@@ -186,6 +192,7 @@ foreach ($lane in $lanes) {
             if ($lane.Id -eq 'buffer' -and $dryRunOn) { $state = 'DRY-RUN' } else { $state = 'READY' }
         }
         elseif ($present.Count -gt 0) { $state = 'PARTIAL' }
+        elseif ($isProvisional) { $state = 'PROVISIONAL' }
         else { $state = 'MISSING' }
     }
 
@@ -197,7 +204,17 @@ foreach ($lane in $lanes) {
             else { $action = "lab-owned lane is down: restore $envText in the compose env, then rebuild" }
         }
         'owner' {
-            if ($state -eq 'READY') { $action = 'none - lane is ready and wired' }
+            if ($isProvisional) {
+                if ($state -eq 'READY') { $action = "none - wired and keyed; one live call verifies the shape (cost $cost)" }
+                elseif ($state -eq 'UNKNOWN') { $action = 'start content-factory, then re-run this script' }
+                else {
+                    $unwired = @($lane.Env | Where-Object { -not $composeWired[$_] })
+                    $where = '.env'
+                    if ($unwired.Count -gt 0) { $where = '.env AND compose env' }
+                    $action = "get key at $($lane.Origin); add $envText to $where; rebuild; one live call (cost $cost)"
+                }
+            }
+            elseif ($state -eq 'READY') { $action = 'none - lane is ready and wired' }
             elseif ($state -eq 'UNKNOWN') { $action = 'start content-factory, then re-run this script' }
             elseif ($lane.Id -eq 'buffer') {
                 $unwired = @($lane.Env | Where-Object { -not $composeWired[$_] })
@@ -218,30 +235,31 @@ foreach ($lane in $lanes) {
             }
         }
     }
-    $rows += [pscustomobject]@{ Id = $lane.Id; State = $state; Env = $envText; Action = $action; Group = $lane.Group }
+    $rows += [pscustomobject]@{ Id = $lane.Id; State = $state; Env = $envText; Action = $action; Group = $lane.Group; Provisional = $isProvisional }
 }
 
-$wLane = 5; $wState = 8; $wEnv = 5
+$wLane = 5; $wState = 5; $wEnv = 5
 foreach ($row in $rows) {
     if ($row.Id.Length -gt $wLane) { $wLane = $row.Id.Length }
+    if ($row.State.Length -gt $wState) { $wState = $row.State.Length }
     if ($row.Env.Length -gt $wEnv) { $wEnv = $row.Env.Length }
 }
-$wLane += 1; $wEnv += 1
+$wLane += 1; $wState += 1; $wEnv += 1
 
 function Write-Rule {
-    Write-Host (('-' * $wLane) + '+--------+' + ('-' * $wEnv) + '+' + ('-' * 78)) -ForegroundColor DarkGray
+    Write-Host (('-' * $wLane) + '+' + ('-' * $wState) + '+' + ('-' * $wEnv) + '+' + ('-' * 78)) -ForegroundColor DarkGray
 }
 
 Write-Host 'LANES (state read from the env of the RUNNING content-factory container)' -ForegroundColor Cyan
-Write-Host (('LANE'.PadRight($wLane)) + '| STATE   | ' + ('ENV NEEDED'.PadRight($wEnv)) + '| EXACT NEXT ACTION') -ForegroundColor DarkGray
+Write-Host (('LANE'.PadRight($wLane)) + '| ' + ('STATE'.PadRight($wState)) + '| ' + ('ENV NEEDED'.PadRight($wEnv)) + '| EXACT NEXT ACTION') -ForegroundColor DarkGray
 Write-Rule
-$ownerCount = 0
 foreach ($row in $rows) {
     if ($rows.IndexOf($row) -eq ($rows | Where-Object { $_.Group -eq 'owner' }).Count) { Write-Rule }
     $color = switch ($row.State) {
         'READY' { 'Green' }
         'DRY-RUN' { 'Yellow' }
         'PARTIAL' { 'Yellow' }
+        'PROVISIONAL' { 'Magenta' }
         'MISSING' { 'Red' }
         default { 'DarkGray' }
     }
@@ -250,6 +268,11 @@ foreach ($row in $rows) {
     Write-Host ('| ' + $row.Env.PadRight($wEnv) + '| ' + $row.Action)
 }
 Write-Rule
+Write-Host ''
+Write-Host 'NOTE: hedra_lipsync is PROVISIONAL - wired end to end (lipsync.py, POST /creator/lipsync/{asset_id},' -ForegroundColor Magenta
+Write-Host '      compose env) but never called against a live key, so its HTTP shape, price and latency are'
+Write-Host '      unverified until the first real call. Expected cost ~$0.05-0.15/s of output.'
+Write-Host '      First-call procedure: docs\APP-LIPSYNC.md.'
 Write-Host ''
 
 # ---------------------------------------------------------------------------------------------
@@ -301,11 +324,15 @@ rows = [{"id": p.get("id"),
          "configured": bool(p.get("configured"))} for p in data.get("providers", [])]
 cap = data.get("caption") or {}
 music = data.get("music") or {}
+lip = data.get("lipsync") or {}
 print(json.dumps({"providers": rows,
                   "caption": {"env_required": list(cap.get("env_required") or []),
                               "configured": bool(cap.get("configured"))},
                   "music": {"configured": bool(music.get("configured")),
-                            "backend": music.get("backend") or ""}},
+                            "backend": music.get("backend") or ""},
+                  "lipsync": {"configured": bool(lip.get("configured")),
+                              "provisional": bool(lip.get("provisional")),
+                              "env_required": list(lip.get("env_required") or [])}},
                  sort_keys=True))
 '@
     $r = Invoke-Native 'docker exec -i content-factory python - < registry probe (token read inside the container)' {
@@ -349,8 +376,8 @@ print(json.dumps({"providers": rows,
                 $mismatches += ("caption: env {0} in the container, registry says configured={1}" -f $seen, [bool]$registryJson.caption.configured)
             }
         }
-        Info ("registry: GET /creator/providers ok - {0} providers, caption configured={1}, music backend={2}" -f `
-                $rowsReg.Count, [bool]$registryJson.caption.configured, $(if ($registryJson.music.backend) { $registryJson.music.backend } else { 'none' }))
+        Info ("registry: GET /creator/providers ok - {0} providers, caption configured={1}, music backend={2}, lipsync provisional={3}" -f `
+                $rowsReg.Count, [bool]$registryJson.caption.configured, $(if ($registryJson.music.backend) { $registryJson.music.backend } else { 'none' }), $(if ($registryJson.lipsync) { [bool]$registryJson.lipsync.provisional } else { $false }))
         if ($mismatches.Count -eq 0) {
             Info 'registry cross-check: 0 mismatches - env presence and configured booleans agree, no restart pending for env reasons'
         }
@@ -402,6 +429,10 @@ Write-Host ("SUMMARY: {0} of {1} lanes ready ({2} of {3} owner-supplied, {4} of 
 if ($ownerRows.Count -gt $ownerReady) {
     $notReady = @($ownerRows | Where-Object { $_.State -ne 'READY' } | ForEach-Object { $_.Id })
     Info ("owner lanes waiting on you: {0}" -f ($notReady -join ', '))
+}
+$provisionalRows = @($rows | Where-Object { $_.Provisional -and $_.State -ne 'READY' })
+if ($provisionalRows.Count -gt 0) {
+    Info ("provisional (wired, no live key yet - first call unverified): {0}" -f (($provisionalRows | ForEach-Object { $_.Id }) -join ', '))
 }
 $localBroken = @($localRows | Where-Object { $_.State -ne 'READY' } | ForEach-Object { $_.Id })
 if ($localBroken.Count -gt 0) {

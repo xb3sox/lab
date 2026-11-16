@@ -34,7 +34,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | kie — Kling 3.0 std ($0.07/s) | Keyed (`providers.kling_kie`) | `KIE_API_KEY` |
 | WaveSpeed — Seedance 2.5 ($0.18/s, heroes) | Keyed (`providers.seedance_wavespeed`) | `WAVESPEED_API_KEY` |
 | Fish S2 Pro TTS (~1.5¢/min) | Keyed (`providers.fish_tts`) | `FISH_API_KEY` |
-| Hedra Omnia lipsync | Not wired | API key + an adapter like `publisher.py` |
+| Hedra Omnia lipsync | **Wired, PROVISIONAL** (round 7) — `lipsync.py`, `POST /creator/lipsync/{asset_id}`, provider `hedra_lipsync`; never exercised against a live key | `HEDRA_API_KEY` (`HEDRA_API_URL` optional) |
 | Vercel AI Gateway ($5/30d free credits) | Not wired | add as a LiteLLM provider |
 
 ## Stock lane (free APIs)

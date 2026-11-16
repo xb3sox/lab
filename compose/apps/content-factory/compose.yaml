@@ -61,6 +61,10 @@ services:
       PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its
+      # API shape has never been exercised against a live account. See docs/APP-LIPSYNC.md.
+      HEDRA_API_KEY: ${HEDRA_API_KEY:-}
+      HEDRA_API_URL: ${HEDRA_API_URL:-https://api.hedra.com/web-app/public}
     networks: [edge, data, render, gpu]
     volumes:
       - D:/lab-data/media/content-factory:/media

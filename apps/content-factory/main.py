@@ -16,6 +16,7 @@ import provenance as creator_provenance
 import dispatch as creator_dispatch
 import reconcile as creator_reconcile
 import upscale as creator_upscale
+import lipsync as creator_lipsync
 import db as creator_db
 import jobs as creator_jobs
 import report as creator_report  # noqa: F401 - import registers the "report" job handler
@@ -70,6 +71,7 @@ def creator_providers_status():
         "music": creator_music.describe(),
         "caption": creator_caption.describe(),
         "upscale": creator_upscale.describe(),
+        "lipsync": creator_lipsync.describe(),
     }
 
 
@@ -149,6 +151,27 @@ def _boolish(value):
     if text in ("", "none", "default"):
         return None
     return text in ("1", "true", "yes", "on")
+
+
+@app.post("/creator/lipsync/{asset_id}")
+async def creator_lipsync_generate(asset_id: int, request: Request):
+    """Talking-head video from one image asset + one audio asset (Hedra, PROVISIONAL)."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    raw = await request.json() if is_json else dict(await request.form())
+    payload = raw if isinstance(raw, dict) else {}
+    try:
+        audio_asset_id = int(str(payload.get("audio_asset_id") or "").strip())
+    except (TypeError, ValueError):
+        raise HTTPException(400, "audio_asset_id is required (an integer asset id)")
+    force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
+    try:
+        return creator_lipsync.generate(asset_id, audio_asset_id, force=force)
+    except creator_lipsync.LipsyncUnavailable as exc:
+        raise HTTPException(503, f"lipsync lane not configured: {', '.join(exc.env_names) or 'HEDRA_API_KEY'}")
+    except creator_lipsync.LipsyncAssetError as exc:
+        raise HTTPException(400, str(exc))
+    except creator_lipsync.LipsyncRequestError as exc:
+        raise HTTPException(502, str(exc))
 
 
 @app.post("/creator/render/{content_version_id}")
