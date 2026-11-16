@@ -30,6 +30,8 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Brand + draft | `POST /brands {"name":"x"}` then `POST /generate {"brand":"x","brief":"…","model":"local-fast"}` | `draft_id`, body text (measured 1 s) |
 | Image (SDXL) | `POST /generate-image {"brand":"x","prompt":"…","engine":"sdxl"}` | `asset_id`, PNG. Cold first inference ~133 s (loads the 6.5 GB checkpoint); warm ~42 s (measured twice, 2026-11-14) |
 | Review flow | `POST /drafts/{id}/review {"status":"approved"}` | `{"status":"approved"}`; `{"status":"banana"}` → `400 status must be approved, rejected or pending` |
+| CreatorOS end-to-end | `Get-Content C:\lab\scripts\creator-selftest.py -Raw \| docker exec -i content-factory python -` | 15 `PASS` lines and `CREATOROS SELFTEST PASSED`, exit 0; creates and deletes its own content, approval and publication |
+| CreatorOS dashboard | `curl -sk -H "x-api-key: $env:CF_TOKEN" https://factory.lab.internal/creator` (or the `cf_token` cookie in a browser) | `200`; `/creator/health` → `"schema":"ready"`, one workspace |
 | Media auth | `GET /media/<file>` with/without `x-api-key` | `200 image/png` / `401` |
 | Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
