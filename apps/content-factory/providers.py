@@ -99,12 +99,16 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "id": "ace_step",
         "job": "music",
         "kind": "local",
-        "env_required": ("MUSIC_URL",),
+        # Runs through the existing ComfyUI lane (ace_step_v1_3.5b all-in-one checkpoint,
+        # native nodes); MUSIC_URL remains an optional REST alternative for a future
+        # standalone ACE-Step service.
+        "env_required": ("COMFY_URL",),
         "licence": "lab-owned",
-        "model": "ace-step-1.5",
+        "model": "ace-step-v1-3.5b",
         "source_url": None,
         "cost_hint": "free",
-        "notes": "Local ACE-Step music/SFX lane; no per-track cost.",
+        "notes": "Local ACE-Step v1 music via ComfyUI (10 s in ~32 s warm, 5.4-5.7 GB VRAM); "
+                 "MUSIC_URL optional for a standalone REST lane.",
     },
     {
         "id": "comfyui",

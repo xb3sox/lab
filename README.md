@@ -71,6 +71,9 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 | `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions, read before any image change |
 | `docs/RUNBOOK.md` | rebuild the lab from bare Windows (order, restore, known traps) |
+| [`docs/SETUP-MATRIX.md`](docs/SETUP-MATRIX.md) | every recommended service (local, free-GPU, paid, stock, publish) and the exact env var that turns it on |
+| [`docs/CREATOROS-LITE.md`](docs/CREATOROS-LITE.md) | the content/product system built on top: pipeline, approval, publish, render, music, report |
+| [`docs/APP-TTS.md`](docs/APP-TTS.md) · [`docs/APP-MUSIC.md`](docs/APP-MUSIC.md) | the two media lanes: Kokoro TTS container, ACE-Step music through ComfyUI |
 
 ## Use it
 

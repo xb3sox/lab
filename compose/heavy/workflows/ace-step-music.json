@@ -1,0 +1,79 @@
+{
+  "checkpoint": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "ace_step_v1_3.5b.safetensors"
+    }
+  },
+  "model_sampling": {
+    "class_type": "ModelSamplingSD3",
+    "inputs": {
+      "model": ["checkpoint", 0],
+      "shift": 5.0
+    }
+  },
+  "tonemap": {
+    "class_type": "LatentOperationTonemapReinhard",
+    "inputs": {
+      "multiplier": 1.0
+    }
+  },
+  "latent_cfg": {
+    "class_type": "LatentApplyOperationCFG",
+    "inputs": {
+      "model": ["model_sampling", 0],
+      "operation": ["tonemap", 0]
+    }
+  },
+  "text_encode": {
+    "class_type": "TextEncodeAceStepAudio",
+    "inputs": {
+      "clip": ["checkpoint", 1],
+      "tags": "epic cinematic hip hop, 90 bpm, deep 808 bass, warm grand piano, vinyl crackle, thoughtful, instrumental",
+      "lyrics": "[inst]",
+      "lyrics_strength": 0.99
+    }
+  },
+  "negative_zero_out": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["text_encode", 0]
+    }
+  },
+  "empty_latent": {
+    "class_type": "EmptyAceStepLatentAudio",
+    "inputs": {
+      "seconds": 10.0,
+      "batch_size": 1
+    }
+  },
+  "sampler": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["latent_cfg", 0],
+      "seed": 42,
+      "steps": 30,
+      "cfg": 5.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "positive": ["text_encode", 0],
+      "negative": ["negative_zero_out", 0],
+      "latent_image": ["empty_latent", 0],
+      "denoise": 1.0
+    }
+  },
+  "vae_decode": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": ["sampler", 0],
+      "vae": ["checkpoint", 2]
+    }
+  },
+  "save_audio": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": ["vae_decode", 0],
+      "filename_prefix": "music/ace-step"
+    }
+  }
+}

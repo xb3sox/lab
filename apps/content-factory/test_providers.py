@@ -65,7 +65,7 @@ SENTINEL = "sentinel-SECRET-6f0a1c2d-must-never-appear"
 #: Env names per provider, exactly as the plan specifies them.
 EXPECTED_ENV: dict[str, list[str]] = {
     "kokoro": ["TTS_URL"],
-    "ace_step": ["MUSIC_URL"],
+    "ace_step": ["COMFY_URL"],
     "comfyui": ["COMFY_URL"],
     "wan_modal": ["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"],
     "kaggle": ["KAGGLE_USERNAME", "KAGGLE_KEY"],
@@ -200,7 +200,15 @@ class ProvidersTest(unittest.TestCase):
                 for name in names:
                     os.environ[name] = SENTINEL
                 configured = [row["id"] for row in providers.describe() if row["configured"]]
-                self.assertEqual(configured, [provider_id])
+                # Expected set is derived from the env that is actually present, so providers
+                # legitimately sharing a variable (ace_step and comfyui both use COMFY_URL) are
+                # both expected rather than silently filtered.
+                present = set(os.environ)
+                expected = [
+                    pid for pid, env_names in EXPECTED_ENV.items()
+                    if set(env_names) <= present
+                ]
+                self.assertEqual(configured, expected)
 
     def test_configured_flips_both_ways(self) -> None:
         self.assertFalse(providers.require("pexels")["configured"])

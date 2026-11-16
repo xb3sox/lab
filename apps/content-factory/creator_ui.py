@@ -1,12 +1,13 @@
 """CreatorOS Lite dashboard — read-only, server-rendered.
 
 Mounted by ``main.py`` with ``app.include_router(router)``. Read paths issue
-SELECT queries only; the only writes are the two POST approval routes, which
-delegate to the ``approval`` module (no raw SQL writes here). No DDL, no
-background work, no external assets (no CDN, no JS framework, no build step).
+SELECT queries only; writes are delegated: the two POST approval routes call the
+``approval`` module, and the learning form posts to main.py's
+``POST /creator/learning`` route. No SQL writes here, no DDL, no background work,
+no external assets (no CDN, no JS framework, no build step).
 ``creator_schema`` is deliberately NOT imported here — applying the migration is
-startup work for the integrator, as is the ``approval`` module (its import is
-tolerated if absent so the dashboard still renders).
+startup work for the integrator, as is the ``approval``/``report``/``providers``
+modules (their imports are tolerated when absent so the dashboard still renders).
 
 Honesty rules enforced by construction:
 * a failed read is ``None`` (rendered as ``not connected``), an empty read is
@@ -22,6 +23,7 @@ the SQL constants below, they are the single place the schema touches this file.
 """
 
 import html
+import json
 import os
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
@@ -39,6 +41,16 @@ try:  # Week 2 module: tolerate its absence so the dashboard still renders.
     import approval
 except ImportError:  # pragma: no cover - exercised only before approval.py lands
     approval = None
+
+try:  # Weekly report (deployed later); the page says so when absent.
+    import report
+except ImportError:
+    report = None
+
+try:  # Provider registry (deployed later); the page says so when absent.
+    import providers
+except ImportError:
+    providers = None
 
 router = APIRouter()
 
@@ -126,6 +138,23 @@ select a.id, a.status, a.snapshot_sha256, a.expires_at, a.approved_at, a.note,
  order by a.created_at desc nulls last, a.id
  limit 100
 """
+
+# Content detail page (/creator/item/{id}): one content_version plus its latest
+# approval and every publication; the render block reads content_version.meta.
+_ITEM_CONTENT_SQL = (
+    "select id, title, script, channel, status, version, created_at, updated_at, meta "
+    "from content_version where workspace_id = %s::uuid and id = %s::uuid"
+)
+_ITEM_APPROVAL_SQL = (
+    "select status, snapshot_sha256, expires_at, approved_at from approval "
+    "where workspace_id = %s::uuid and content_version_id = %s::uuid "
+    "order by created_at desc limit 1"
+)
+_ITEM_PUBLICATIONS_SQL = (
+    "select state, due_at, provider_id, confirmed_at, created_at from publication "
+    "where workspace_id = %s::uuid and content_version_id = %s::uuid "
+    "order by created_at desc limit 100"
+)
 
 # The asset table is legacy (pre-CreatorOS): serial id and no workspace_id, so
 # it is intentionally not tenant-filtered. creator_schema adds licence,
@@ -319,6 +348,30 @@ outline:2px solid var(--accent);outline-offset:1px;border-color:#3f7457}
 .schedule .field{flex:1 1 190px}
 .schedule .btn{flex:0 0 auto}
 .schedule input{max-width:220px}
+.segmented{display:inline-flex;gap:4px;margin:0 0 18px;background:var(--panel);
+border:1px solid var(--line);border-radius:10px;padding:4px}
+.segmented a{padding:5px 12px;border-radius:7px;color:var(--muted);font-size:12.5px}
+.segmented a:hover{color:var(--ink);text-decoration:none}
+.segmented a[aria-current="page"]{background:var(--panel-2);border:1px solid var(--line);
+color:var(--ink)}
+.badge.configured{color:#8fd0a0;border-color:#2d5c3c}
+.badge.unconfigured{color:var(--dim);border-color:#33413a}
+.learnings{margin:0;padding-left:18px;color:var(--muted);font-size:13px;line-height:1.7}
+.itemhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 8px}
+.itemhead h1{margin:0}
+.itemmeta{color:var(--muted);font-size:12.5px;margin:0 0 18px}
+.script{background:#0c140f;border:1px solid var(--line);border-radius:10px;padding:14px;
+white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,
+Consolas,"Liberation Mono",monospace;color:var(--ink);margin:0 0 15px;max-height:420px;
+overflow:auto}
+.videowrap{display:grid;gap:12px;margin:0 0 8px}
+@media(min-width:720px){.videowrap{grid-template-columns:minmax(200px,320px) 1fr;
+align-items:start}}
+video.preview{width:100%;max-width:320px;border-radius:10px;border:1px solid var(--line);
+background:#000}
+img.thumb{width:100%;max-width:320px;border-radius:10px;border:1px solid var(--line)}
+.card .t a{color:var(--ink)}
+.card .t a:hover{color:var(--accent);text-decoration:underline}
 footer.site{border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
 color:var(--dim);font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px 18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -331,6 +384,8 @@ _NAV = (
     ("/creator/approvals", "Approvals"),
     ("/creator/assets", "Assets"),
     ("/creator/cost", "Cost"),
+    ("/creator/report", "Report"),
+    ("/creator/provider-status", "Providers"),
 )
 
 _TZ_LABEL = os.environ.get("TZ", "server local time")
@@ -592,6 +647,8 @@ _FLASH = {
     "created": ("ok", "Created.", "The content version is in the pipeline with status review."),
     "scheduled": ("ok", "Scheduled.",
                   "The publication is scheduled; dispatch re-checks the approval before sending."),
+    "learning": ("ok", "Learning recorded.",
+                 "The note was saved and attached to the content version."),
     "error": ("err", "Action failed.", "The approval action could not be completed."),
 }
 
@@ -646,7 +703,7 @@ def _page(title: str, active: str, body: str, workspace) -> str:
 {body}
 </main>
 <footer class="site">
-<span>Panels read-only · writes only through the approval module</span>
+<span>Panels read-only · writes only through the approval and learning routes</span>
 <span>no external CSS, JS or fonts</span>
 <span>times shown in {_esc(_TZ_LABEL)}</span>
 <a href="/creator/health">health JSON</a>
@@ -823,8 +880,14 @@ def _approval_forms(row) -> str:
 
 
 def _card(row, allow_schedule: bool = False) -> str:
+    title_text = _esc(_clip(row.get("title") or "Untitled", 120))
+    cv_id = "" if row.get("id") is None else str(row.get("id"))
+    if cv_id:
+        title_html = f'<a href="/creator/item/{_esc(cv_id)}">{title_text}</a>'
+    else:
+        title_html = title_text
     lines = [
-        f'<h3 class="t">{_esc(_clip(row.get("title") or "Untitled", 120))}</h3>',
+        f'<h3 class="t">{title_html}</h3>',
         _card_meta(row),
     ]
     script = _clip(row.get("script"), 170)
@@ -1046,6 +1109,324 @@ def _usage_recent_table(rows) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# Report, providers and content-detail helpers.
+# --------------------------------------------------------------------------- #
+
+_PIPELINE_ORDER = (
+    "ideation", "producing", "review", "approved", "scheduled", "published", "archived",
+)
+
+
+def _dt_iso(value) -> str:
+    """ISO string (report.summary) -> the same display shape as _dt."""
+    if isinstance(value, str):
+        try:
+            return _dt(datetime.fromisoformat(value.replace("Z", "+00:00")))
+        except (TypeError, ValueError):
+            return _esc(_clip(value, 40))
+    return _dt(value)
+
+
+def _summary_int(data, key):
+    """One integer from report.summary; None stays '—' (never a made-up 0)."""
+    if not isinstance(data, dict):
+        return None
+    value = data.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_minor(minor, currency) -> str:
+    """Use report.format_minor (currency exponent aware) when the module is present."""
+    formatter = getattr(report, "format_minor", None) if report is not None else None
+    if callable(formatter):
+        try:
+            return _esc(str(formatter(minor, currency)))
+        except Exception:
+            pass
+    return _money(minor, currency)
+
+
+def _pipeline_counts_table(pipeline) -> str:
+    if not isinstance(pipeline, dict):
+        return _not_connected("report.summary() did not return pipeline counts.")
+    ordered = [status for status in _PIPELINE_ORDER if status in pipeline]
+    ordered += sorted(status for status in pipeline if status not in _PIPELINE_ORDER)
+    if not ordered:
+        return '<p class="empty">No content versions in this workspace.</p>'
+    rows, total = [], 0
+    for status in ordered:
+        try:
+            count = int(pipeline.get(status))
+        except (TypeError, ValueError):
+            count = None
+        if count is not None:
+            total += count
+        rows.append(
+            "<tr>" + _td_html(_badge(status)) + _td_text(_num(count), "num") + "</tr>"
+        )
+    rows.append(
+        '<tr class="total">' + _td_text("Total") + _td_text(_num(total), "num") + "</tr>"
+    )
+    return _table(
+        "content_version by status (current rows, not windowed)",
+        (("Status", ""), ("Count", "num")),
+        "".join(rows),
+        "No content versions in this workspace.",
+    )
+
+
+def _spend_table(spend) -> str:
+    if not isinstance(spend, dict):
+        return _not_connected("report.summary() did not return spend by currency.")
+    if not spend:
+        return '<p class="empty">No settled usage in this window.</p>'
+    rows = "".join(
+        "<tr>"
+        + _td_text(currency or "—")
+        + _td_html(_format_minor(minor, currency), "num")
+        + "</tr>"
+        for currency, minor in sorted(spend.items(), key=lambda item: str(item[0]))
+    )
+    return _table(
+        "Settled spend by currency (window, minor units)",
+        (("Currency", ""), ("Settled", "num")),
+        rows,
+        "No settled usage in this window.",
+    )
+
+
+def _learnings_list(learnings) -> str:
+    if not isinstance(learnings, list):
+        return _not_connected("report.summary() did not return learnings.")
+    items = []
+    for entry in learnings:
+        if not isinstance(entry, dict):
+            continue
+        title = _esc(_clip(entry.get("title") or "", 160)) or "—"
+        items.append(f'<li>{title} <span class="dim">· {_dt_iso(entry.get("created_at"))}</span></li>')
+    if not items:
+        return '<p class="empty">No learning notes yet.</p>'
+    return '<ul class="learnings">' + "".join(items) + "</ul>"
+
+
+_PROVIDER_JOB_LABELS = {
+    "tts": "TTS",
+    "music": "Music",
+    "image": "Image",
+    "video": "Video",
+    "stock_image": "Stock image",
+    "stock_video": "Stock video",
+    "publish": "Publish",
+}
+
+
+def _configured_badge(value) -> str:
+    if value is True:
+        return '<span class="badge configured">configured</span>'
+    return '<span class="badge unconfigured">not configured</span>'
+
+
+def _provider_row(entry) -> str:
+    env_required = entry.get("env_required")
+    if isinstance(env_required, (list, tuple)):
+        names = ", ".join(f'<span class="mono">{_esc(name)}</span>' for name in env_required)
+        env_html = names or "—"
+    else:
+        env_html = "—"
+    provider_cell = f'<div>{_esc(entry.get("id") or "—")}</div>'
+    notes = _clip(entry.get("notes") or "", 140)
+    if notes:
+        provider_cell += f'<div class="dim">{_esc(notes)}</div>'
+    return (
+        "<tr>"
+        + _td_html(provider_cell)
+        + _td_text(entry.get("kind"))
+        + _td_html(_configured_badge(entry.get("configured")))
+        + _td_text(entry.get("licence"))
+        + _td_text(entry.get("cost_hint"))
+        + _td_html(env_html)
+        + "</tr>"
+    )
+
+
+def _provider_sections(entries) -> str:
+    jobs_order = tuple(getattr(providers, "JOBS", ()) or ()) if providers is not None else ()
+    grouped: dict[str, list] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        grouped.setdefault(str(entry.get("job") or "other"), []).append(entry)
+    ordered = [job for job in jobs_order if job in grouped]
+    ordered += sorted(job for job in grouped if job not in ordered)
+    sections = []
+    for index, job in enumerate(ordered):
+        rows = grouped[job]
+        configured = sum(1 for row in rows if row.get("configured") is True)
+        label = _PROVIDER_JOB_LABELS.get(job, job)
+        section_id = f"providers-job-{index}"
+        sections.append(
+            f'<section aria-labelledby="{section_id}">'
+            f'<h2 id="{section_id}">{_esc(label)}'
+            f'<span class="count">{configured} of {len(rows)} configured</span></h2>'
+            + _table(
+                f"{label} providers ({len(rows)})",
+                (("Provider", ""), ("Kind", ""), ("Configured", ""), ("Licence", ""),
+                 ("Cost", ""), ("Env names", "")),
+                "".join(_provider_row(row) for row in rows),
+                "No providers registered for this job.",
+            )
+            + "</section>"
+        )
+    return "".join(sections)
+
+
+def _meta_dict(value) -> dict:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _render_url(relpath):
+    """Only a flat ``renders/<file>`` path under MEDIA is linkable; else None."""
+    text = "" if relpath is None else str(relpath).strip()
+    if not text.startswith("renders/"):
+        return None
+    name = text[len("renders/"):]
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    if not all(ch.isalnum() or ch in "._-" for ch in name):
+        return None
+    return "/media/renders/" + name
+
+
+def _render_block(content) -> str:
+    meta = _meta_dict(content.get("meta"))
+    stored = meta.get("render")
+    render_meta = _meta_dict(meta.get("render_meta"))
+    status = str(meta.get("render_status") or "").strip()
+    if not stored:
+        note = (
+            '<p class="empty">No render yet.</p>'
+            '<p class="note">A render job writes <span class="mono">renders/&lt;id&gt;.mp4</span> '
+            "and records it under content_version.meta.render; nothing is shown until that key "
+            "exists.</p>"
+        )
+        if status:
+            note += f'<p class="note">render status: {_esc(status)}</p>'
+        return note
+    video_url = _render_url(stored)
+    fallback = ""
+    if video_url is None:
+        content_id = str(content.get("id") or "")
+        video_url = "/media/renders/" + quote(content_id, safe="") + ".mp4"
+        fallback = (
+            '<p class="note">The stored render path is not servable under /media/renders; the '
+            "player below uses the canonical file name.</p>"
+        )
+    thumbnail_url = _render_url(render_meta.get("thumbnail"))
+    info = []
+    if status:
+        info.append(_badge(status))
+    seconds = render_meta.get("audio_seconds")
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+        info.append(f"<span>{_esc(seconds)}s audio</span>")
+    slides = render_meta.get("slides")
+    if isinstance(slides, int) and not isinstance(slides, bool):
+        info.append(f"<span>{_esc(slides)} slides</span>")
+    info_html = ('<p class="meta">' + "".join(info) + "</p>") if info else ""
+    thumb_html = (
+        f'<a href="{_esc(video_url)}"><img class="thumb" src="{_esc(thumbnail_url)}" '
+        'alt="Render thumbnail"></a>'
+        if thumbnail_url
+        else '<p class="note">No thumbnail recorded for this render.</p>'
+    )
+    return (
+        '<div class="videowrap">'
+        f'<video controls src="{_esc(video_url)}" preload="metadata" class="preview"></video>'
+        f"<div>{info_html}{thumb_html}</div>"
+        "</div>" + fallback
+    )
+
+
+def _item_approval_table(row, connected: bool = True) -> str:
+    if not connected:
+        return _not_connected("The approval panel reads the approval table.")
+    if not row:
+        return '<p class="empty">No approval request yet.</p>'
+    rows = (
+        "<tr>" + _td_text("Status") + _td_html(_badge(row.get("status"))) + "</tr>"
+        + "<tr>" + _td_text("Snapshot")
+        + _td_html(_short_hash(row.get("snapshot_sha256"), 12)) + "</tr>"
+        + "<tr>" + _td_text("Expires") + _td_html(_dt(row.get("expires_at"))) + "</tr>"
+        + "<tr>" + _td_text("Decided") + _td_html(_dt(row.get("approved_at"))) + "</tr>"
+    )
+    return _table(
+        "Latest approval", (("Field", ""), ("Value", "")), rows, "No approval request yet."
+    )
+
+
+def _item_publications_table(rows, connected: bool = True) -> str:
+    if not connected:
+        return _not_connected("The publications panel reads the publication table.")
+    if not rows:
+        return '<p class="empty">No publication scheduled yet.</p>'
+    body = "".join(
+        "<tr>"
+        + _td_html(_badge(row.get("state")))
+        + _td_html(_dt(row.get("due_at")))
+        + _td_text(row.get("provider_id") or "—")
+        + _td_html(_dt(row.get("confirmed_at")))
+        + "</tr>"
+        for row in rows
+    )
+    return _table(
+        "Publications (latest 100)",
+        (("State", ""), ("Due", ""), ("Provider id", ""), ("Confirmed", "")),
+        body,
+        "No publication scheduled yet.",
+    )
+
+
+def _learning_form(content_id: str) -> str:
+    cid = _esc(content_id)
+    return f"""<section class="formpanel" aria-labelledby="learning">
+<h2 id="learning">Record a learning</h2>
+<form class="newcontent" method="post" action="/creator/learning"
+      enctype="application/x-www-form-urlencoded">
+<input type="hidden" name="content_version_id" value="{cid}">
+<div class="formgrid">
+<div class="field wide"><label for="learning-title">Title</label>
+<input id="learning-title" name="title" type="text" maxlength="200" required
+       autocomplete="off"></div>
+<div class="field wide"><label for="learning-body">What worked</label>
+<textarea id="learning-body" name="body" rows="4" maxlength="4000"></textarea></div>
+</div>
+<div class="formactions"><button class="btn" type="submit">Save learning</button></div>
+</form>
+<p class="note">The note is stored with this content version by the learning-notes API.</p>
+</section>"""
+
+
+def _error_page(title: str, message: str, status_code: int = 404) -> HTMLResponse:
+    body = (
+        _heading(title, message)
+        + '<p class="note"><a href="/creator/pipeline">Back to the pipeline →</a></p>'
+    )
+    return HTMLResponse(_page(title, "/creator/pipeline", body, None), status_code=status_code)
+
+
+# --------------------------------------------------------------------------- #
 # Routes.
 # --------------------------------------------------------------------------- #
 
@@ -1117,6 +1498,9 @@ def pipeline_page(request: Request):
 
 def _approval_row(row) -> str:
     title = _esc(_clip(row.get("content_title") or "", 100)) or "—"
+    cv_id = "" if row.get("content_version_id") is None else str(row.get("content_version_id"))
+    if cv_id:
+        title = f'<a href="/creator/item/{_esc(cv_id)}">{title}</a>'
     note = _esc(_clip(row.get("note") or "", 120)) or "—"
     return (
         "<tr>"
@@ -1269,6 +1653,218 @@ async def approve_content(content_version_id: str, request: Request):
 async def reject_content(content_version_id: str, request: Request):
     """Record a rejection; creates a pending request first when none is usable."""
     return await _decide_route(content_version_id, False, request)
+
+
+@router.get("/creator/report", response_class=HTMLResponse)
+def report_page(request: Request):
+    """Weekly report from report.summary(); the window is 7 or 30 days only."""
+    raw_days = str(request.query_params.get("days") or "")
+    window = 30 if raw_days == "30" else 7
+    src = _Source()
+    workspace = _workspace(src)
+    data = None
+    problem = ""
+    if report is None:
+        problem = "report module not installed"
+    else:
+        try:
+            data = report.summary(days=window)
+        except psycopg.Error as exc:
+            problem = _failure(exc)
+        except Exception as exc:
+            problem = type(exc).__name__
+        if problem == "" and not isinstance(data, dict):
+            data, problem = None, "report.summary() returned no report object"
+    if problem:
+        content_html = (
+            _banner(src)
+            + _flash(request)
+            + '<div class="banner err" role="status"><strong>Report unavailable.</strong> '
+            + _esc(problem) + " — no values are estimated.</div>"
+            + _not_connected(
+                "The report is built from content_version, approval, publication, "
+                "usage_entry, learning_note and asset."
+            )
+        )
+    else:
+        window_value = _summary_int(data, "window_days")
+        shown_window = window_value if window_value in (7, 30) else window
+        awaiting = _summary_int(data, "awaiting_approval")
+        scheduled = _summary_int(data, "scheduled")
+        confirmed = _summary_int(data, "confirmed")
+        failed = _summary_int(data, "failed_or_unknown")
+        gaps = _summary_int(data, "provenance_gaps")
+        expiring = _summary_int(data, "approvals_expiring_24h")
+        cards = "".join((
+            _kpi("Awaiting approval", _num(awaiting), "pending, unexpired", awaiting is None),
+            _kpi("Scheduled", _num(scheduled), "publication: scheduled", scheduled is None),
+            _kpi("Confirmed", _num(confirmed), "publication: confirmed", confirmed is None),
+            _kpi("Failed / unknown", _num(failed), "publication: failed or unknown",
+                 failed is None),
+            _kpi("Provenance gaps", _num(gaps), "assets without licence/model", gaps is None),
+            _kpi("Approvals expiring 24h", _num(expiring), "pending or approved, lapsing today",
+                 expiring is None),
+        ))
+        content_html = (
+            _banner(src)
+            + _flash(request)
+            + f'<dl class="kpis">{cards}</dl>'
+            + '<section aria-labelledby="report-pipeline"><h2 id="report-pipeline">Pipeline</h2>'
+            + _pipeline_counts_table(data.get("pipeline")) + "</section>"
+            + '<section aria-labelledby="report-spend"><h2 id="report-spend">Spend</h2>'
+            + _spend_table(data.get("spend_minor_by_currency")) + "</section>"
+            + '<section aria-labelledby="report-learnings"><h2 id="report-learnings">'
+              "Top learnings</h2>"
+            + _learnings_list(data.get("top_learnings")) + "</section>"
+            + f'<p class="note">Window: last {_esc(shown_window)} days. The window applies to '
+              "settled spend; pipeline, publication and approval counts are current rows.</p>"
+        )
+    active_seven = ' aria-current="page"' if window == 7 else ""
+    active_thirty = ' aria-current="page"' if window == 30 else ""
+    toggle = (
+        '<div class="segmented" role="group" aria-label="Report window">'
+        f'<a href="/creator/report?days=7"{active_seven}>7 days</a>'
+        f'<a href="/creator/report?days=30"{active_thirty}>30 days</a>'
+        "</div>"
+    )
+    body = (
+        _heading(
+            "Report",
+            "Real rows only: pipelines, approvals, publications, settled spend and learnings. "
+            "Nothing is estimated.",
+        )
+        + toggle
+        + content_html
+    )
+    return HTMLResponse(_page("Report", "/creator/report", body, workspace))
+
+
+@router.get("/creator/provider-status", response_class=HTMLResponse)
+def provider_status_page(request: Request):
+    """Provider registry grouped by job: configured state, licence, env names only.
+
+    HTML lives at /creator/provider-status because GET /creator/providers is the
+    JSON API route owned by main.py; shadowing it would break the live endpoint.
+    """
+    src = _Source()
+    workspace = _workspace(src)
+    entries = None
+    problem = ""
+    if providers is None:
+        problem = "providers module not installed"
+    else:
+        try:
+            entries = providers.describe()
+        except Exception as exc:
+            problem = type(exc).__name__
+        if entries is not None and not isinstance(entries, list):
+            entries, problem = None, "providers.describe() returned no provider list"
+    if problem:
+        content_html = (
+            _banner(src)
+            + _flash(request)
+            + '<div class="banner err" role="status"><strong>Providers unavailable.</strong> '
+            + _esc(problem) + " — no provider state is invented.</div>"
+            + _not_connected("The provider registry is read from providers.describe().")
+        )
+    else:
+        entries = [entry for entry in entries if isinstance(entry, dict)]
+        configured = sum(1 for entry in entries if entry.get("configured") is True)
+        summary = (
+            f'<p class="note"><strong>{configured} of {len(entries)} configured.</strong> '
+            "Environment variable names only; values never leave the process.</p>"
+        )
+        content_html = (
+            _banner(src) + _flash(request) + summary
+            + (
+                _provider_sections(entries)
+                if entries
+                else '<p class="empty">No providers registered.</p>'
+            )
+            + '<p class="note">A provider that is not configured fails closed: nothing here '
+              "pretends a service is available.</p>"
+        )
+    body = (
+        _heading(
+            "Providers",
+            "Which free/OSS service can do each job right now, grouped by job. Configured means "
+            "every required variable is set.",
+        )
+        + content_html
+    )
+    return HTMLResponse(_page("Providers", "/creator/provider-status", body, workspace))
+
+
+@router.get("/creator/item/{content_version_id}", response_class=HTMLResponse)
+def content_item_page(content_version_id: str, request: Request):
+    """HTML content detail: script, approval, publications, render and learning form."""
+    try:
+        content_id = str(UUID(content_version_id))
+    except (ValueError, AttributeError):
+        return _error_page("Content not found", "The content id is not a valid UUID.", 404)
+    src = _Source()
+    workspace = _workspace(src)
+    content_rows = src.rows(_ITEM_CONTENT_SQL, (WS, content_id), table="content_version")
+    approval_rows = src.rows(_ITEM_APPROVAL_SQL, (WS, content_id), table="approval")
+    publication_rows = src.rows(_ITEM_PUBLICATIONS_SQL, (WS, content_id), table="publication")
+    if content_rows is None:
+        body = (
+            _heading(
+                "Content detail",
+                "This page reads content_version, approval and publication.",
+            )
+            + _banner(src)
+            + _flash(request)
+            + _not_connected("The content row could not be read.")
+            + '<p class="note"><a href="/creator/pipeline">Back to the pipeline →</a></p>'
+        )
+        return HTMLResponse(_page("Content detail", "/creator/pipeline", body, workspace))
+    if not content_rows:
+        return _error_page(
+            "Content not found",
+            "No content version with that id exists in this workspace.",
+            404,
+        )
+    content = content_rows[0]
+    title = _esc(content.get("title") or "Untitled")
+    bits = [_badge(content.get("status"))]
+    channel = str(content.get("channel") or "").strip()
+    if channel:
+        bits.append(f'<span class="badge">{_esc(channel)}</span>')
+    version = content.get("version")
+    if version is not None and str(version).strip():
+        bits.append(f"<span>v{_esc(version)}</span>")
+    script = str(content.get("script") or "")
+    body = (
+        f'<div class="itemhead"><h1>{title}</h1>{"".join(bits)}</div>'
+        f'<p class="itemmeta">content version <span class="mono">{_esc(content_id)}</span>'
+        f' · created {_dt(content.get("created_at"))}'
+        f' · updated {_dt(content.get("updated_at"))}</p>'
+        + _banner(src)
+        + _flash(request)
+        + '<section aria-labelledby="script"><h2 id="script">Script</h2>'
+        + (
+            f'<pre class="script">{_esc(script)}</pre>'
+            if script.strip()
+            else '<p class="empty">No script stored.</p>'
+        )
+        + "</section>"
+        + '<section aria-labelledby="approval"><h2 id="approval">Approval</h2>'
+        + _item_approval_table(
+            approval_rows[0] if approval_rows else None,
+            connected=approval_rows is not None,
+        )
+        + "</section>"
+        + '<section aria-labelledby="publications"><h2 id="publications">Publications</h2>'
+        + _item_publications_table(publication_rows, connected=publication_rows is not None)
+        + "</section>"
+        + '<section aria-labelledby="item-render"><h2 id="item-render">Render</h2>'
+        + _render_block(content)
+        + "</section>"
+        + _learning_form(content_id)
+        + '<p class="note"><a href="/creator/pipeline">Back to the pipeline →</a></p>'
+    )
+    return HTMLResponse(_page("Content detail", "/creator/pipeline", body, workspace))
 
 
 @router.get("/creator/assets", response_class=HTMLResponse)

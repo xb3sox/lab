@@ -102,6 +102,26 @@ Still blocked on owner: Buffer key (real publish), platform developer apps, Moda
 WaveSpeed/Fish/Pexels keys (the registry turns them on the moment they exist). Not deployed yet:
 ACE-Step music (needs a GPU lane build), report panel on the dashboard.
 
+## Round 3 — system surface + music (2026-11-16)
+
+- **Dashboard complete**: `/creator/report` (7/30-day window, real `report.summary`), `/creator/provider-status`
+  (all 11 services, configured badges), `/creator/item/{id}` (content detail, approval, publications, render
+  video preview, learning form); nav + flash `learning`.
+- **Learning notes**: `learning.py` + `POST /creator/learning`; notes appear in the weekly report.
+- **Stock**: `stock.py` (Pexels/Pixabay) — search + import with CDN allowlist, 25 MB cap, provenance +
+  licence; fails closed with a typed error naming the env var.
+- **Music is live through ComfyUI, no new service**: ACE-Step v1 (7.17 GiB all-in-one checkpoint,
+  native nodes) → `POST /creator/music` returns a FLAC, writes an asset row (`ace-step-v1-3.5b`,
+  `lab-owned`) and a `usage_entry`; idempotent per request hash; shares the one GPU lock with images.
+  Measured: 10 s audio = 32 s warm / 106 s cold at 5.4–5.7 GB VRAM; workflow committed as
+  `compose/heavy/workflows/ace-step-music.json`.
+- **`docs/SETUP-MATRIX.md`** is the audit of every recommended service and the exact env var that
+  turns it on.
+
+Evidence: 691 hermetic tests; live music run `200` (892,909 B FLAC, provenance + ledger, second call
+`reused: true`); report/provider/item pages `200`; `CREATOROS SELFTEST PASSED` 26/26; `lint.ps1`
+clean; `selftest.ps1` 8/8.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

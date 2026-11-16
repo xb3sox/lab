@@ -19,6 +19,10 @@ import jobs as creator_jobs
 import report as creator_report  # noqa: F401 - import registers the "report" job handler
 import providers as creator_providers
 import render as creator_render  # noqa: F401 - import registers the "render" job handler
+import learning as creator_learning
+import stock as creator_stock
+import music as creator_music
+from urllib.parse import urlencode
 
 DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
@@ -44,6 +48,8 @@ BROWSERLESS_CLIENT = httpx.Client(base_url=BROWSERLESS.rstrip("/"), timeout=http
 # ComfyUI renders one job at a time on the core_gpu card; serialise submit+poll so two requests cannot
 # queue two GPU jobs (the second caller waits instead of pinning VRAM).
 _GPU_LOCK = threading.Semaphore(1)
+# Music generation uses the same card: let it share the one GPU slot instead of racing image jobs.
+creator_music.COMFY_LOCK = _GPU_LOCK
 app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
@@ -53,7 +59,58 @@ app.include_router(creator_api.router)
 @app.get("/creator/providers")
 def creator_providers_status():
     """Which free/OSS services this process can use right now; env names + booleans only."""
-    return {"jobs": list(creator_providers.JOBS), "providers": creator_providers.describe()}
+    return {
+        "jobs": list(creator_providers.JOBS),
+        "providers": creator_providers.describe(),
+        "stock": creator_stock.describe(),
+        "music": creator_music.describe(),
+    }
+
+
+@app.get("/creator/stock/search")
+def creator_stock_search(provider: str, q: str, kind: str = "photo", per_page: int = 10):
+    try:
+        return {"results": creator_stock.search(provider, q, kind=kind, per_page=per_page)}
+    except creator_stock.StockUnavailable as exc:
+        raise HTTPException(503, f"stock not configured: {', '.join(exc.env_names)}")
+    except creator_stock.StockRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/creator/stock/import")
+def creator_stock_import(provider: str, result: dict, brand: str | None = None):
+    try:
+        return creator_stock.import_asset(provider, result, brand=brand)
+    except creator_stock.StockUnavailable as exc:
+        raise HTTPException(503, f"stock not configured: {', '.join(exc.env_names)}")
+    except creator_stock.StockRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/creator/music")
+async def creator_music_generate(request: Request):
+    """Generate one ACE-Step track. Accepts form (brief/seconds/force) or JSON."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    try:
+        if is_json:
+            raw = await request.json()
+        else:
+            form = await request.form()
+            raw = {key: form.get(key) for key in form}
+        payload = raw if isinstance(raw, dict) else {}
+        seconds = int(payload.get("seconds") or 30)
+        force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
+        return creator_music.generate(payload.get("brief") or "", seconds=seconds, force=force)
+    except creator_music.MusicUnavailable as exc:
+        raise HTTPException(503, f"music lane not configured: {', '.join(exc.env_names) or 'MUSIC_URL, COMFY_URL'}")
+    except creator_music.MusicRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/creator/render/{content_version_id}")
@@ -66,6 +123,40 @@ def creator_render_queue(content_version_id: str, force: bool = False):
 def creator_render_state(content_version_id: str):
     """What has been rendered for one content version (honest about the filesystem)."""
     return creator_render.render_status(content_version_id)
+
+
+@app.post("/creator/learning")
+async def creator_learning_add(request: Request):
+    """Record one "what worked" note. Dashboard posts a form; API clients may post JSON."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    try:
+        if is_json:
+            raw = await request.json()
+        else:
+            form = await request.form()
+            raw = {key: form.get(key) for key in form}
+        payload = raw if isinstance(raw, dict) else {}
+        tags = payload.get("tags") or []
+        if isinstance(tags, str):  # form field "tags": comma-separated
+            tags = [part for part in tags.split(",") if part.strip()]
+        note = creator_learning.add(
+            payload.get("title", ""),
+            payload.get("body", "") or "",
+            tags=tags,
+            content_version_id=payload.get("content_version_id") or None,
+            source=payload.get("source") or "human",
+        )
+    except ValueError as exc:  # safe message, no SQL text
+        if is_json:
+            return JSONResponse({"detail": str(exc)}, status_code=422)
+        return RedirectResponse("/creator?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
+    except Exception:  # table/DB unavailable: never a 500
+        if is_json:
+            return JSONResponse({"detail": "learning notes unavailable"}, status_code=503)
+        return RedirectResponse("/creator?msg=error", status_code=303)
+    if is_json:
+        return JSONResponse({"note": note}, status_code=201)
+    return RedirectResponse("/creator?msg=learning", status_code=303)
 
 
 # ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----

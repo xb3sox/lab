@@ -1,0 +1,84 @@
+# SETUP MATRIX — every recommended service, and exactly what is missing
+
+Audit artifact for the CreatorOS Lite build. "Deployed" means a container or module exists and was
+verified in this lab; "Keyed" means the code path exists and fails closed until an env var exists;
+"Blocked" means it needs a person (account, approval or purchase).
+
+## Local lane (free, on the box)
+
+| Service | State | Evidence |
+|---|---|---|
+| Caddy, Postgres+pgvector, Redis, Garage, Kuma, Vaultwarden | Deployed | 23 containers healthy, 13 vhosts, 16 monitors |
+| n8n (+3 workflows as code) | Deployed | drift check PASS in selftest |
+| LiteLLM + Ollama | Deployed | local-fast through `/v1` |
+| ComfyUI (SDXL, Z-Image) | Deployed | `/generate-image` 42 s warm |
+| **Kokoro TTS** | Deployed (round 2) | `tts` healthy, 5.85 s WAV in 2.17 s, Kuma #16 |
+| **ffmpeg render** | Deployed (round 2) | MP4 h264 1080×1920 + aac, thumbnail, served 200 |
+| Whisper ASR | Deployed | `/health` 200, local `whisper-cpp:local` |
+| open-webui, Postiz, Twenty, Umami, changedetection, SearXNG | Deployed | 13 live vhosts, Kuma UP |
+| Phoenix (LLM traces) | Deployed | OTel from LiteLLM |
+| **ACE-Step music** | **Deployed (round 3) — through ComfyUI** | native ACE-Step v1 nodes, 7.17 GiB all-in-one checkpoint in `models/comfyui/checkpoints`, workflow as code `compose/heavy/workflows/ace-step-music.json`; 10 s audio in 32 s warm / 106 s cold, 5.4–5.7 GB VRAM; live `POST /creator/music` → FLAC + provenance + usage, idempotent |
+| RIFE / SeedVR2 upscale | Not deployed | optional; needs more VRAM than 6 GB (rent or skip) |
+
+## Free-GPU lane (needs an account, no money)
+
+| Service | State | Flip it with |
+|---|---|---|
+| Modal (Wan 2.2 + Fun-Camera, $30/mo credits) | Keyed (`providers.wan_modal`) | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` |
+| Kaggle (T4×2, 30 GPU-h/week) | Keyed (`providers.kaggle`) | `KAGGLE_USERNAME`, `KAGGLE_KEY` |
+
+## Paid API lane (pennies per clip)
+
+| Service | State | Flip it with |
+|---|---|---|
+| kie — Kling 3.0 std ($0.07/s) | Keyed (`providers.kling_kie`) | `KIE_API_KEY` |
+| WaveSpeed — Seedance 2.5 ($0.18/s, heroes) | Keyed (`providers.seedance_wavespeed`) | `WAVESPEED_API_KEY` |
+| Fish S2 Pro TTS (~1.5¢/min) | Keyed (`providers.fish_tts`) | `FISH_API_KEY` |
+| Hedra Omnia lipsync | Not wired | API key + an adapter like `publisher.py` |
+| Vercel AI Gateway ($5/30d free credits) | Not wired | add as a LiteLLM provider |
+
+## Stock lane (free APIs)
+
+| Service | State | Flip it with |
+|---|---|---|
+| Pexels (200 req/h, 20k/mo) | Adapter deployed, fail-closed (round 3) | `PEXELS_API_KEY` |
+| Pixabay | Adapter deployed, fail-closed (round 3) | `PIXABAY_API_KEY` |
+
+## Publishing lane
+
+| Service | State | Flip it with |
+|---|---|---|
+| Buffer GraphQL + MCP | Adapter deployed, dry-run (round 2) | `BUFFER_TOKEN` — **the single key that makes publishing real** |
+| Postiz (unlimited when platform apps exist) | Deployed; channels blocked | Meta/TikTok/LinkedIn/YouTube developer apps |
+| Echoia (free inbox/MCP trial) | Not wired | account, then MCP config |
+
+## CreatorOS modules (built here)
+
+| Module | State |
+|---|---|
+| Schema + tenant db helper (11 tables) | Deployed |
+| Job queue (Postgres, SKIP LOCKED) | Deployed |
+| Approval (snapshot hash, expiry, invalidation) | Deployed |
+| Publisher state machine (processing/confirmed/unknown) | Deployed (dry-run) |
+| Content + schedule API | Deployed |
+| Due dispatcher + maintenance chain | Deployed |
+| Asset provenance + backfill | Deployed (6 legacy assets backfilled) |
+| Render (Kokoro + ffmpeg) | Deployed, verified 26/26 selftest |
+| Weekly report job | Deployed (next run 2026-11-23) |
+| Provider registry + `/creator/providers` | Deployed |
+| Dashboard: pipeline, approve, create/schedule forms | Deployed |
+| Dashboard: report, providers, content detail | Deployed (round 3) |
+| Learning notes ("what worked") | Deployed (round 3) — `/creator/learning`, shown in the weekly report |
+| Stock + music adapters | Deployed (round 3) — stock fail-closed without keys; music live through ComfyUI |
+
+## What one person must do (nothing else blocks the system)
+
+1. `BUFFER_TOKEN` — real publishing.
+2. Any one video lane: Modal **or** Kaggle (free) **or** kie (paid).
+3. `PEXELS_API_KEY` — free stock; `PIXABAY_API_KEY` optional second choice.
+4. Platform developer apps — Postiz scale-out; Buffer covers 3 channels meanwhile.
+5. Optional: `FISH_API_KEY` (hero voice), `WAVESPEED_API_KEY` (hero video), Telegram bot vars
+   (weekly report delivery).
+
+Everything in "Keyed" is already wired end-to-end: the provider registry reports `configured: true`
+on the next `/creator/providers` call after the env var exists and content-factory is restarted.
