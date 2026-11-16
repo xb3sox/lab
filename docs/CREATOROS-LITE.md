@@ -162,6 +162,26 @@ Evidence: **988 hermetic tests**; live upscale `200` (3072×3072, 7,667,957 B, `
 call); reconcile `checked=1 dryrun=1` with dry-run untouched; `system-selftest: all 8 checks PASS`;
 `lint.ps1` clean; `selftest.ps1` 8/8.
 
+## Round 6 — subtitles + owner go-live kit (2026-11-16)
+
+- **Burned-in subtitles** (`subtitles.py` + render integration): the voice WAV is transcribed by the
+  local Whisper server (`/v1/audio/transcriptions`), cleaned into an SRT (cue split ≤ 2 lines, cap
+  200 cues/4000 chars), written atomically to `MEDIA/renders/<cid>.srt`, and burned in through
+  libass (`FontSize=8, MarginV=25` measured for a 1080×1920 frame). Default ON; any ASR/filter
+  failure falls back to an unsubtitled MP4 and records the error in `meta.render_meta.subtitles`
+  instead of failing the job. Image now ships `libass9` + `fonts-dejavu-core`.
+- **Owner go-live kit** (`scripts/go-live-check.ps1`): 13-lane table, the dry-run warning that a
+  token alone does not start real publishing (`PUBLISH_DRY_RUN=0` + rebuild), registry cross-check
+  (env vs `configured`), `.env` keys that never reached the process, `-Require` hard gate.
+- **Env pass-through**: every owner lane name is now interpolated by the content-factory compose
+  file, and `.env.example` documents all keys, so injecting a secret is a one-line edit + rebuild.
+
+Evidence: 1,053 hermetic tests; live render via HTTP produced `subtitles: {file, segments: 2,
+chars: 94}` with the SRT matching the script word-for-word and a 370 KB MP4; frame diff at the first
+cue showed 2.96% non-black pixels in the subtitle band vs 0% without subtitles; `go-live-check`
+reports `4 of 13 lanes ready` and now confirms every lane name is passed through;
+`system-selftest: all 8 checks PASS`; `lint.ps1` clean.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

@@ -13,7 +13,8 @@ Pipeline (all local, no paid API)::
         -> [optional] music bed: an attached asset, or music.generate(brief, seconds) [GPU lane]
         -> POST script to Kokoro TTS  (TTS_URL, OpenAI-compatible /v1/audio/speech)
         -> write the audio to MEDIA/renders/<id>.wav
-        -> ffmpeg: N images -> 1080x1920 slideshow + voice (+ the bed mixed underneath)
+        -> [default] whisper.cpp ASR: MEDIA/renders/<id>.wav -> cleaned MEDIA/renders/<id>.srt
+        -> ffmpeg: N images -> 1080x1920 slideshow + voice (+ bed) (+ burned-in subtitles)
                    -> MEDIA/renders/<id>.mp4
         -> ffmpeg: one frame -> MEDIA/renders/<id>.png
         -> asset row + provenance + usage_entry + content_version.meta.render (one transaction)
@@ -58,6 +59,35 @@ handler exception up to ``MAX_ATTEMPTS``, so a refused job also needs the operat
 the call instead of relying on the queue.) A plain re-enqueue *without* music options keeps the
 old behaviour: the existing MP4 is reused even if it was rendered with a bed.
 
+Burned-in subtitles
+-------------------
+Subtitles are **on by default** (:data:`SUBTITLES_DEFAULT`) and they never fail the job: they
+are a presentation upgrade, not a deliverable. The voiceover WAV that ``_speak`` just wrote is
+the ASR input (no second TTS call), the cleaned SRT is written beside it as
+``MEDIA/renders/<id>.srt`` by ``subtitles.write_srt``, and the libass filter fragment is
+appended to the ``[outv]`` chain::
+
+    [v0][v1]concat=n=2:v=1:a=0,subtitles='<abs srt>':force_style='...'[outv]
+
+so the ``-map``s, ``-shortest``, libx264/yuv420p 1080x1920 and aac are unchanged. Turn it off
+with ``enqueue_render(..., subtitles=False)``, a payload ``{"subtitles": false}`` or
+``content_version.meta.subtitles = false``. The default is ON because the lab owns the local
+whisper.cpp container, the call is local, and the SRT is itself useful evidence.
+
+Degrade, never fail: if ``subtitles.py`` is missing from the image, whisper is unreachable or
+returns no usable cues, the SRT cannot be written, or the ffmpeg run *with* the filter fails,
+the render is retried once without the filter, the unsubtitled MP4 is kept and
+``meta.render_meta.subtitles`` records ``{"error": "<safe text>"}``. On success it records
+``{"file", "segments", "chars", "language"}``; it is ``None`` when subtitles were explicitly
+disabled.
+
+Idempotency: the effective subtitles flag is part of the no-op check. The same flag reuses the
+MP4 (no second ASR/ffmpeg run); *changing* it (adding subtitles to a render without them, or
+removing them from a subtitled render) is refused with a non-retryable error until the payload
+carries ``{"force": true}``. A legacy render whose ``render_meta`` has no ``subtitles`` key is
+treated as matching any request (no evidence of a mismatch -- same leniency a plain re-enqueue
+with a bed already gets).
+
 Content status -- documented decision
 -------------------------------------
 ``creator_schema.py`` allows ideation/producing/review/approved/scheduled/published/archived.
@@ -87,6 +117,8 @@ Rules this module keeps
   ``subprocess.run(argv, ...)`` -- never a shell string, never ``shell=True``;
 * a TTS outage never yields a silent video: the handler raises (retryable) and restores the
   content to ``review`` with ``meta.render_error`` set;
+* a subtitles failure never yields a failed render: it degrades to the unsubtitled MP4 with the
+  reason in ``meta.render_meta.subtitles.error`` (see "Burned-in subtitles");
 * idempotent: when ``meta.render`` already points at an existing file the job is a no-op
   unless the payload says ``{"force": true}`` -- except that a job which would add or change
   the music bed is refused (non-retryable) until it is forced, see "Background music bed";
@@ -118,6 +150,11 @@ try:  # the ACE-Step adapter ships in the same image; keep this module importabl
     import music
 except ImportError:  # pragma: no cover - only a deployment that lost music.py
     music = None  # type: ignore[assignment]
+
+try:  # the whisper.cpp subtitles lane; a deployment without it renders unsubtitled
+    import subtitles
+except ImportError:  # pragma: no cover - only a deployment that lost subtitles.py
+    subtitles = None  # type: ignore[assignment]
 
 # --------------------------------------------------------------------------- constants
 #: The job kind jobs.py dispatches to :func:`render`.
@@ -161,6 +198,10 @@ MUSIC_DEFAULT_SECONDS = 30
 MUSIC_MIN_SECONDS = 1
 MUSIC_MAX_SECONDS = 300
 MUSIC_MAX_BRIEF_CHARS = 2000
+
+# Burned-in subtitles (default ON; graceful fallback -- see "Burned-in subtitles"). The style
+# and the SRT cleaning live in subtitles.py; only the flag is owned here.
+SUBTITLES_DEFAULT = True
 #: Suffixes that can never be slideshow stills (audio/video). Attached assets and the bed must
 #: never receive the image ``-loop 1 -t <per>`` options: ffmpeg exits 8 ("Option loop not
 #: found") for an audio input opened that way -- a real failure seen in the lab.
@@ -720,6 +761,148 @@ def _resolve_music_bed(choice: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+# --------------------------------------------------------------------------- subtitles
+# Burned-in subtitles are a presentation upgrade, never a deliverable: every failure here
+# degrades to the unsubtitled MP4 and records the reason in meta.render_meta.subtitles. The
+# flag is parsed before any work is claimed (cheap, no network); the ASR call + SRT write
+# happen after the TTS (the voice WAV is the ASR input -- no second TTS call).
+def _subtitles_requested(body: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
+    """Effective subtitles flag: payload, then ``content_version.meta``, then default ON.
+
+    An explicit ``None``/falsey value disables subtitles; an absent key keeps
+    :data:`SUBTITLES_DEFAULT`. Truthiness uses the same parser as ``force`` so a form post
+    can send ``"true"``/``"0"``.
+    """
+    for source in (body, meta):
+        if not isinstance(source, Mapping) or "subtitles" not in source:
+            continue
+        value = source.get("subtitles")
+        return False if value is None else _truthy(value)
+    return SUBTITLES_DEFAULT
+
+
+def _stored_subtitles(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """The subtitles record of a previous render as a state: burned / none / error / unknown."""
+    render_meta = _meta(meta.get("render_meta"))
+    if "subtitles" not in render_meta:
+        return {"state": "unknown"}  # legacy render, predates the feature
+    value = render_meta.get("subtitles")
+    if value is None:
+        return {"state": "none"}
+    if isinstance(value, Mapping):
+        if value.get("file"):
+            return {"state": "burned", "file": str(value.get("file"))}
+        if value.get("error"):
+            return {"state": "error"}
+    return {"state": "unknown"}
+
+
+def _same_subtitles(stored: Mapping[str, Any], requested: bool) -> bool:
+    """Is the requested subtitles flag provably the one already rendered?
+
+    A burned render matches a subtitled request; a render without subtitles matches an
+    unsubtitled request; a recorded error matches the request that produced it (the same call
+    again would not change the artefact -- ``force=True`` is how an ASR retry is asked for). An
+    unknown (legacy) record matches anything, exactly like the plain music re-enqueue rule.
+    """
+    state = stored.get("state")
+    if state == "burned":
+        return requested is True
+    if state == "none":
+        return requested is False
+    return True  # "error" and "unknown": no provable mismatch
+
+
+def _subtitles_label(record: Any) -> str:
+    """Short, safe description of the subtitles state for logs (never the transcript body)."""
+    if not isinstance(record, Mapping):
+        return "no subtitles"
+    if record.get("file"):
+        return f"subtitles {record.get('file')} ({record.get('segments')} cues)"
+    return "no subtitles (ASR failed)"
+
+
+def _prepare_subtitles(
+    content_version_id: str,
+    audio_path: pathlib.Path,
+    requested: bool,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Transcribe the voice track and return ``(filter_fragment, meta)``; never raises.
+
+    ``(None, None)`` when subtitles are disabled; ``(None, {"error": ...})`` on any failure.
+    On success the fragment is appended to the ``[outv]`` chain and the meta is the evidence
+    record ``{"file", "segments", "chars", "language"}``.
+    """
+    if not requested:
+        return None, None
+    renders = media_dir() / RENDERS_SUBDIR
+
+    def fail(message: str) -> tuple[None, dict[str, Any]]:
+        """Record a fallback reason and leave no SRT behind that the meta does not claim."""
+        _unlink_srt(renders, content_version_id)
+        return None, {"error": message}
+
+    module = subtitles
+    if module is None or not callable(getattr(module, "transcribe", None)):
+        return fail("the subtitles module is not installed in this image")
+
+    try:
+        info = module.transcribe(audio_path)
+    except Exception as error:  # noqa: BLE001 - any ASR failure degrades, never fails the job
+        message = _safe_error(error)
+        log.warning(
+            "render: ASR for content_version %s failed (%s); rendering unsubtitled",
+            content_version_id, message,
+        )
+        return fail(message)
+    if not isinstance(info, Mapping):
+        return fail("the ASR returned no transcript")
+    srt = info.get("srt")
+    try:
+        segments = int(info.get("segments") or 0)
+        chars = int(info.get("chars") or 0)
+    except (TypeError, ValueError):
+        segments = chars = 0
+    if not isinstance(srt, str) or not srt.strip() or segments <= 0:
+        return fail("the ASR returned no usable cues")
+
+    try:
+        srt_path = module.write_srt(content_version_id, srt)
+        fragment = module.subtitles_filter(str(srt_path))
+    except Exception as error:  # noqa: BLE001 - an unusable SRT degrades like an ASR failure
+        message = _safe_error(error)
+        log.warning(
+            "render: subtitles for content_version %s could not be prepared (%s)",
+            content_version_id, message,
+        )
+        return fail(message)
+
+    relative = _rel_from_media(srt_path)
+    if relative is None:
+        return fail("the SRT was written outside MEDIA")
+    language = info.get("language")
+    log.info(
+        "render: content_version %s transcript %s (%s cues, %s chars)",
+        content_version_id, relative, segments, chars,
+    )
+    return fragment, {
+        "file": relative,
+        "segments": segments,
+        "chars": chars,
+        "language": language if isinstance(language, str) else None,
+    }
+
+
+def _unlink_srt(renders: pathlib.Path, content_version_id: str) -> None:
+    """Remove a stale SRT so the files on disk always match ``meta.render_meta.subtitles``."""
+    try:
+        path = renders / f"{content_version_id}.srt"
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
 # --------------------------------------------------------------------------- ffmpeg commands
 def build_ffmpeg_argv(
     images: list[pathlib.Path] | tuple[pathlib.Path, ...],
@@ -729,8 +912,9 @@ def build_ffmpeg_argv(
     music_path: pathlib.Path | None = None,
     *,
     music_volume: float = MUSIC_VOLUME,
+    subtitles_filter: str | None = None,
 ) -> list[str]:
-    """Build the slideshow argv: N stills + voiceover (+ optional music bed) -> 1080x1920 MP4.
+    """Build the slideshow argv: N stills + voiceover (+ optional bed) -> 1080x1920 MP4.
 
     Every image is looped for ``max(MIN_SLIDE_SECONDS, seconds / n)`` seconds, scaled to fit
     inside 1080x1920, padded (letterboxed, black) to exactly 1080x1920, normalised to yuv420p
@@ -742,8 +926,15 @@ def build_ffmpeg_argv(
     hard-coded: voice is ``[N:a]``, music is ``[N+1:a]``. With a bed, the voice stays the master
     of the mix (``amix=inputs=2:duration=first`` means the mix ends with the voice) and the bed
     is scaled by ``music_volume`` (0.15 ~ -16.5 dB); ``-shortest`` still trims the video to the
-    voice. Pure function: no process is started, which is what the tests assert on. The argv is
-    a list -- it is never joined into a shell string.
+    voice.
+
+    ``subtitles_filter`` is the already-escaped libass fragment from
+    ``subtitles.subtitles_filter``; when given it is appended to the ``[outv]`` chain
+    (``concat=...,subtitles='<abs srt>':force_style='...'[outv]``), so the maps, ``-shortest``
+    and the audio graph are untouched. Passing ``None`` produces exactly the historical argv.
+
+    Pure function: no process is started, which is what the tests assert on. The argv is a
+    list -- it is never joined into a shell string.
     """
     if not images:
         raise ValueError("build_ffmpeg_argv: at least one image is required")
@@ -781,6 +972,11 @@ def build_ffmpeg_argv(
     chains.append(
         "".join(f"[v{index}]" for index in range(count)) + f"concat=n={count}:v=1:a=0[outv]"
     )
+    if subtitles_filter:
+        # Burn the subtitles into the concatenated video (the same [outv] output label), so
+        # -map "[outv]", -shortest and the audio graph below are exactly unchanged.
+        chain = chains[-1][: -len("[outv]")] + "," + subtitles_filter + "[outv]"
+        chains[-1] = chain
     if music_path is not None:
         volume = f"{float(music_volume):g}"
         chains.append(f"[{music_index}:a]volume={volume}[m]")
@@ -1069,9 +1265,10 @@ def render(payload: dict) -> dict:
     Idempotent: a second run is a no-op while ``meta.render`` points at an existing file,
     unless the payload carries ``{"force": true}``. With a music bed the identity of the bed is
     part of that check: the same bed is a no-op, adding/replacing a bed on an existing render
-    is refused (non-retryable) until the payload says ``{"force": true}``. Raises RenderError
-    on failure after the content row has been restored to ``review`` with
-    ``meta.render_error`` set.
+    is refused (non-retryable) until the payload says ``{"force": true}``. The effective
+    subtitles flag is part of that check too (see "Burned-in subtitles"): changing it needs
+    ``force=True``. Raises RenderError on failure after the content row has been restored to
+    ``review`` with ``meta.render_error`` set.
     """
     body = payload if isinstance(payload, Mapping) else {}
     try:
@@ -1095,13 +1292,16 @@ def render(payload: dict) -> dict:
 
     meta = _meta(content.get("meta"))
     # Cheap pre-flight: parse the requested bed (an explicit asset is also loaded/checked here;
-    # a brief is only generated once we know the job will actually render).
+    # a brief is only generated once we know the job will actually render) and the subtitles
+    # flag (no network, no ASR yet).
     music_choice = _music_options(body, meta)
+    subtitles_requested = _subtitles_requested(body, meta)
     previous = _render_rel(meta)
     if not force and previous:
         existing = _resolve_media(previous)
         if existing is not None and existing.is_file():
             stored_music = _stored_music(meta)
+            stored_subtitles = _stored_subtitles(meta)
             if music_choice is not None and not _same_music(stored_music, music_choice):
                 # Never silently re-render (that could spend TTS, ffmpeg and a GPU generation)
                 # and never silently keep an artefact that differs from the request.
@@ -1111,6 +1311,17 @@ def render(payload: dict) -> dict:
                     f"requested music bed ({_music_label(music_choice)}) differs from the "
                     f"rendered one ({_music_label(stored_music)}); pass force=True to "
                     "re-render with that bed",
+                    retryable=False,
+                )
+            if not _same_subtitles(stored_subtitles, subtitles_requested):
+                # Subtitles are burned in (or deliberately absent): switching the setting
+                # needs a re-render, and a re-render must not happen silently.
+                _repair_status(content_version_id, status)
+                rendered_with = "with" if stored_subtitles.get("state") == "burned" else "without"
+                raise RenderError(
+                    f"content_version {content_version_id} is already rendered "
+                    f"{rendered_with} subtitles; pass force=True to re-render "
+                    f"{'with' if subtitles_requested else 'without'} subtitles",
                     retryable=False,
                 )
             log.info(
@@ -1125,6 +1336,7 @@ def render(payload: dict) -> dict:
                 "reused": True,
                 "render_meta": render_meta,
                 "music": render_meta.get("music"),
+                "subtitles": render_meta.get("subtitles"),
             }
 
     script = _script(content)
@@ -1184,18 +1396,46 @@ def render(payload: dict) -> dict:
         # generated bed stays usable (idempotent) if the TTS/ffmpeg step fails afterwards.
         music_bed = _resolve_music_bed(music_choice)
         audio_path, seconds = _speak(script, content_version_id, renders)
+        # Subtitles: the voice WAV just written is the ASR input (no second TTS call). Any
+        # failure returns an error record and no filter, so the render continues unsubtitled.
+        subtitles_fragment, subtitles_meta = _prepare_subtitles(
+            content_version_id, audio_path, subtitles_requested
+        )
+        if not subtitles_requested:
+            _unlink_srt(renders, content_version_id)  # stale SRT from an earlier forced render
+        slide_paths = [path for _, path in images]
+        music_arg = music_bed["path"] if music_bed is not None else None
         argv = build_ffmpeg_argv(
-            [path for _, path in images],
+            slide_paths,
             audio_path,
             video_path,
             seconds,
-            music_path=music_bed["path"] if music_bed is not None else None,
+            music_path=music_arg,
+            subtitles_filter=subtitles_fragment,
         )
         try:
             _run(argv, what="ffmpeg render", timeout=VIDEO_TIMEOUT)
-        except RenderError:
+        except RenderError as error:
             _cleanup(video_path)
-            raise
+            if subtitles_fragment is None:
+                raise
+            # Graceful fallback: a missing libass/font or an unusable SRT must not fail the job.
+            # Re-render the same slideshow without the filter and keep the unsubtitled MP4.
+            message = _safe_error(error)
+            log.warning(
+                "render: subtitles filter failed for content_version %s (%s); retrying "
+                "unsubtitled", content_version_id, message,
+            )
+            subtitles_meta = {"error": f"subtitles filter failed: {message}"[:ERROR_CHARS]}
+            _unlink_srt(renders, content_version_id)
+            fallback_argv = build_ffmpeg_argv(
+                slide_paths, audio_path, video_path, seconds, music_path=music_arg,
+            )
+            _run(
+                fallback_argv,
+                what="ffmpeg render (unsubtitled fallback)",
+                timeout=VIDEO_TIMEOUT,
+            )
         thumbnail = _write_thumbnail(video_path, thumbnail_path, seconds)
     except RenderError as error:
         _cleanup(video_path)
@@ -1243,6 +1483,7 @@ def render(payload: dict) -> dict:
             "height": HEIGHT,
             "model": RENDER_MODEL,
             "music": music_meta,
+            "subtitles": subtitles_meta,
             "rendered_at": _now_iso(),
         },
     }
@@ -1284,9 +1525,9 @@ def render(payload: dict) -> dict:
         ) from error
 
     log.info(
-        "render: content_version %s rendered %s (%s slides, %.1fs audio, %s)",
+        "render: content_version %s rendered %s (%s slides, %.1fs audio, %s, %s)",
         content_version_id, video_rel, len(images), float(seconds),
-        _music_label(music_meta),
+        _music_label(music_meta), _subtitles_label(subtitles_meta),
     )
     return {
         "content_version_id": content_version_id,
@@ -1300,6 +1541,7 @@ def render(payload: dict) -> dict:
         "reused": False,
         "render_meta": patch["render_meta"],
         "music": music_meta,
+        "subtitles": subtitles_meta,
     }
 
 
@@ -1338,11 +1580,13 @@ def enqueue_render(
     music_asset_id: int | str | None = None,
     music_brief: str | None = None,
     music_seconds: int | str | None = MUSIC_DEFAULT_SECONDS,
+    subtitles: bool | None = None,
 ) -> str:
     """Queue one render job and return its job id.
 
     ``force=True`` re-renders a content version whose MP4 already exists (and is the only way
-    to add/replace a music bed on an existing render -- see the module docstring).
+    to add/replace a music bed, or to change the subtitles setting, on an existing render --
+    see the module docstring).
 
     Music bed (optional, keyword-only by convention; calling with just ``content_version_id``
     produces exactly the historical payload ``{"content_version_id": ...}``):
@@ -1353,6 +1597,10 @@ def enqueue_render(
       (``music.generate(brief, seconds=music_seconds)``); the adapter records its own asset,
       provenance and ledger rows.
     * ``music_seconds`` -- requested bed length (default 30, adapter bounds 1..300).
+
+    ``subtitles`` is the burned-in subtitles flag: ``None`` (default) omits it from the payload
+    and the job uses :data:`SUBTITLES_DEFAULT` (ON); ``True``/``False`` is carried explicitly so
+    an operator can turn it off per render.
 
     Validates ids/values here (``ValueError``), but the job re-validates the row, the assets
     and the bed file when it runs: queueing against a stale id or a deleted file fails
@@ -1369,10 +1617,13 @@ def enqueue_render(
     if brief is not None:
         payload["music_brief"] = brief
         payload["music_seconds"] = _parse_music_seconds(music_seconds)
+    if subtitles is not None:
+        payload["subtitles"] = _truthy(subtitles)
     job_id = jobs.enqueue(RENDER_JOB_KIND, payload)
     log.info(
-        "render: queued job %s for content_version %s (force=%s, music=%s)",
+        "render: queued job %s for content_version %s (force=%s, music=%s, subtitles=%s)",
         job_id, content_id, payload.get("force", False), _music_label(payload),
+        payload.get("subtitles", SUBTITLES_DEFAULT),
     )
     return str(job_id)
 
@@ -1382,8 +1633,10 @@ def render_status(content_version_id: str) -> dict:
 
     ``rendered`` is honest about the filesystem: it is true only when ``meta.render`` is set
     *and* that file still exists under MEDIA. ``music`` mirrors ``meta.render_meta.music`` (the
-    bed inside the artefact), ``None`` when the render has no bed. Never raises: a malformed id
-    or a row outside this workspace answers ``found: False`` (a status probe fails closed, like
+    bed inside the artefact), ``None`` when the render has no bed; ``subtitles`` mirrors
+    ``meta.render_meta.subtitles`` (the transcript record, ``{"error": ...}`` after a graceful
+    fallback, ``None`` when disabled or never rendered). Never raises: a malformed id or a row
+    outside this workspace answers ``found: False`` (a status probe fails closed, like
     ``approval.is_valid``), so an unknown id is a 200 with an honest answer, not a 500.
     """
     text = "" if content_version_id is None else str(content_version_id).strip()
@@ -1397,6 +1650,7 @@ def render_status(content_version_id: str) -> dict:
         "render_error": None,
         "render_meta": {},
         "music": None,
+        "subtitles": None,
         "rendered": False,
         "path": None,
         "url": None,
@@ -1415,6 +1669,7 @@ def render_status(content_version_id: str) -> dict:
     exists = bool(path is not None and path.is_file())
     render_meta = _meta(meta.get("render_meta"))
     music_meta = render_meta.get("music")
+    subtitles_meta = render_meta.get("subtitles")
     return {
         "content_version_id": content_id,
         "found": True,
@@ -1425,6 +1680,7 @@ def render_status(content_version_id: str) -> dict:
         "render_error": meta.get("render_error"),
         "render_meta": render_meta,
         "music": dict(music_meta) if isinstance(music_meta, Mapping) else None,
+        "subtitles": dict(subtitles_meta) if isinstance(subtitles_meta, Mapping) else None,
         "rendered": bool(relative and exists),
         "path": str(path) if exists else None,
         "url": f"/media/{relative}" if relative else None,
@@ -1459,6 +1715,7 @@ __all__ = [
     "MUSIC_DEFAULT_SECONDS",
     "MUSIC_MIN_SECONDS",
     "MUSIC_MAX_SECONDS",
+    "SUBTITLES_DEFAULT",
     "TTS_TIMEOUT",
     "VIDEO_TIMEOUT",
     "THUMBNAIL_TIMEOUT",

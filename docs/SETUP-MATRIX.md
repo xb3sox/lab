@@ -77,6 +77,9 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Publication reconciliation (readback + stale sweep) | Deployed (round 5) — maintenance tick; dry-run rows never confirmed, 24 h stale → unknown |
 | One-command verification (`scripts/system-selftest.ps1`) | Deployed (round 5) — 8 gated checks incl. lab gate + CreatorOS E2E |
 | Local-time scheduling | Deployed (round 5) — naive `due_at` is Asia/Riyadh (`SCHEDULE_TZ` override), not UTC |
+| Burned-in subtitles (local Whisper) | Deployed (round 6) — render default ON, SRT + libass captions, graceful fallback; DejaVu font + libass in the image |
+| Owner go-live kit | Deployed (round 6) — `scripts/go-live-check.ps1`: 13-lane table, dry-run warning, registry cross-check, `-Require` gate |
+| Env pass-through | Deployed (round 6) — every owner lane name is now passed through by the content-factory compose file; `.env.example` documents all keys |
 
 ## What one person must do (nothing else blocks the system)
 

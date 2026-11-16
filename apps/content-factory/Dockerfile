@@ -6,12 +6,12 @@ WORKDIR /app
 # non-Python runtime dependency, so it is installed here and covered by the CVE scan.
 RUN apt-get update \
  && apt-get upgrade -y \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg libass9 fonts-dejavu-core \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py db.py creator_schema.py jobs.py creator_ui.py creator_api.py approval.py publisher.py dispatch.py provenance.py report.py providers.py render.py learning.py stock.py music.py caption.py reconcile.py upscale.py ./
+COPY main.py db.py creator_schema.py jobs.py creator_ui.py creator_api.py approval.py publisher.py dispatch.py provenance.py report.py providers.py render.py learning.py stock.py music.py caption.py reconcile.py upscale.py subtitles.py ./
 RUN useradd -u 10001 -m app
 USER 10001
 EXPOSE 8000

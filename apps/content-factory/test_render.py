@@ -21,6 +21,10 @@ What is faked
 * **music** -- the ``render.music`` module reference is replaced with ``FakeMusic``, which
   records ``generate(brief, seconds=...)`` calls and writes a real (tiny) file under MEDIA. No
   GPU, no ComfyUI, no ACE-Step. The bed is never generated through the real adapter.
+* **subtitles** -- the ``render.subtitles`` module reference is replaced with ``FakeSubtitles``,
+  which records ``transcribe`` calls, writes a real SRT under MEDIA and returns a fixed libass
+  fragment for ``subtitles_filter``. No whisper container, no network. (Subtitles default to ON,
+  so every happy-path render in this suite exercises the integration without touching ASR.)
 * **MEDIA** -- every test gets a fresh temporary directory via ``MEDIA_DIR``; nothing outside
   it is read or written. The script text used as a fixture carries a unique marker so the
   tests can prove it never reaches an argv, the stored meta, or a log line.
@@ -34,7 +38,9 @@ predicates on every content_version statement; no secret/script logging; enqueue
 render_status contracts; and the optional music bed (attached asset, generated brief, content
 meta fallback, index computation, mix filter, bed provenance/ledger non-duplication, missing
 file/brief/asset failures, music-identity idempotency and the force=True rule, status
-reporting).
+reporting); and burned-in subtitles (default ON, filter appended to the [outv] chain, SRT file
+and meta record, explicit off, graceful fallback when ASR/SRT/filter fail, and the
+subtitles-identity idempotency rule).
 """
 
 from __future__ import annotations
@@ -126,6 +132,9 @@ class FakeSubprocess:
         self.thumbnail_returncode = 0
         self.probe_stdout = b"7.25\n"
         self.raise_for_ffmpeg: BaseException | None = None
+        #: Fail only the FIRST video ffmpeg run (the subtitled one) and succeed afterwards.
+        self.fail_first_video = False
+        self.video_runs = 0
 
     def __call__(self, argv, **kwargs):
         recorded = {"argv": list(argv), "kwargs": dict(kwargs)}
@@ -135,6 +144,13 @@ class FakeSubprocess:
             return FakeCompleted(stdout=self.probe_stdout)
         if self.raise_for_ffmpeg is not None:
             raise self.raise_for_ffmpeg
+        if self.fail_first_video and "-frames:v" not in argv:
+            self.video_runs += 1
+            if self.video_runs == 1:
+                return FakeCompleted(
+                    returncode=1,
+                    stderr=b"Subtitles filter failed: fontconfig library not found",
+                )
         target = pathlib.Path(str(argv[-1]))
         target.parent.mkdir(parents=True, exist_ok=True)
         if "-frames:v" in argv:  # thumbnail run
@@ -246,6 +262,57 @@ class FakeMusic:
             "reused": self.reused,
             "url": f"/media/{self.file}",
         }
+
+
+class FakeSubtitlesError(Exception):
+    """Same shape as subtitles.SubtitlesRequestError (a typed ASR/transport failure)."""
+
+
+class FakeSubtitles:
+    """Stand-in for subtitles.py: records calls, writes a real SRT, returns a filter fragment.
+
+    The real module's network/SRT cleaning are covered by ``test_subtitles.py``; here it only
+    proves the render integration: one ASR call with the voice WAV, an SRT written next to it,
+    and the fragment appended to the ``[outv]`` chain.
+    """
+
+    SRT = (
+        "1\n"
+        "00:00:00,000 --> 00:00:02,000\n"
+        "The quick brown fox\n"
+    )
+    STYLE = (
+        "FontName=DejaVu Sans,FontSize=18,PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00000000,Outline=2,Shadow=0,MarginV=90,Alignment=2"
+    )
+
+    def __init__(self, media: pathlib.Path) -> None:
+        self.media = media
+        self.calls: list[dict] = []
+        self.error: BaseException | None = None
+        self.filter_error: BaseException | None = None
+        self.info: dict = {"srt": self.SRT, "segments": 1, "chars": 19, "language": None}
+        self.written: pathlib.Path | None = None
+
+    def transcribe(self, audio_path, language=None, timeout=None):
+        self.calls.append(
+            {"audio_path": audio_path, "language": language, "timeout": timeout}
+        )
+        if self.error is not None:
+            raise self.error
+        return dict(self.info)
+
+    def write_srt(self, content_version_id, srt):
+        path = self.media / "renders" / f"{content_version_id}.srt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(srt, encoding="utf-8")
+        self.written = path
+        return path
+
+    def subtitles_filter(self, srt_name):
+        if self.filter_error is not None:
+            raise self.filter_error
+        return f"subtitles='{srt_name}':force_style='{self.STYLE}'"
 
 
 class FakeCursor:
@@ -418,6 +485,11 @@ class RenderTESTBase(unittest.TestCase):
         music_patch.start()
         self.addCleanup(music_patch.stop)
 
+        self.subtitles = FakeSubtitles(self.media)
+        subtitles_patch = mock.patch.object(render, "subtitles", self.subtitles)
+        subtitles_patch.start()
+        self.addCleanup(subtitles_patch.stop)
+
         self.enqueued: list[dict] = []
 
         def fake_enqueue(kind, payload, run_after=None):
@@ -533,6 +605,12 @@ class RenderTESTBase(unittest.TestCase):
 
     def video_path(self) -> pathlib.Path:
         return self.renders_dir() / f"{CID}.mp4"
+
+    def srt_path(self, content_id: str = CID) -> pathlib.Path:
+        return self.renders_dir() / f"{content_id}.srt"
+
+    def subtitles_meta(self) -> dict | None:
+        return self.meta()["render_meta"].get("subtitles")
 
     def meta(self, content_id: str = CID) -> dict:
         return dict(self.db.content[content_id]["meta"])
@@ -1646,6 +1724,241 @@ class MusicStatusTests(RenderTESTBase):
 
     def test_unknown_content_status_has_music_none(self):
         self.assertIsNone(render.render_status(CID)["music"])
+
+
+class SubtitlesRenderTests(RenderTESTBase):
+    """Burned-in subtitles: default ON, [outv] chain, meta record, and graceful fallback."""
+
+    def test_default_is_on_and_burns_the_srt(self):
+        self.arrange()
+
+        result = self.run_render()
+
+        # One ASR call, on the voiceover WAV the render just produced (no second TTS call).
+        self.assertEqual(len(self.subtitles.calls), 1)
+        self.assertEqual(self.subtitles.calls[0]["audio_path"],
+                         self.renders_dir() / f"{CID}.wav")
+        self.assertTrue(self.srt_path().is_file())
+        self.assertIn("The quick brown fox", self.srt_path().read_text(encoding="utf-8"))
+
+        graph = self.video_graph()
+        self.assertIn("concat=n=2:v=1:a=0,subtitles='", graph)
+        self.assertIn(str(self.srt_path()), graph)
+        self.assertIn("force_style='FontName=DejaVu Sans", graph)
+        self.assertTrue(graph.endswith("[outv]"))
+        self.assertEqual(graph.count("[outv]"), 1)  # appended to the same chain, not a new pad
+
+        # The rest of the argv is untouched by the filter.
+        argv = self.proc.video_calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("-map", argv.index("-map") + 1) + 1], "2:a")
+        self.assertIn("-shortest", argv)
+        self.assertEqual(argv[argv.index("-c:v") + 1], "libx264")
+        self.assertEqual(argv[argv.index("-c:a") + 1], "aac")
+        self.assertFalse(argv[0].startswith("sh"))  # still an argv list, never a shell
+        self.assertIsInstance(argv, list)
+
+        meta = self.subtitles_meta()
+        self.assertEqual(meta, {
+            "file": f"renders/{CID}.srt",
+            "segments": 1,
+            "chars": 19,
+            "language": None,
+        })
+        self.assertEqual(result["subtitles"], meta)
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(len(self.db.asset_inserts), 1)
+        self.assertEqual(len(self.db.usage_rows), 1)
+
+    def test_language_hint_is_recorded(self):
+        self.arrange()
+        self.subtitles.info = {"srt": FakeSubtitles.SRT, "segments": 1, "chars": 19,
+                               "language": "en"}
+
+        result = self.run_render()
+
+        self.assertEqual(self.subtitles_meta()["language"], "en")
+        self.assertEqual(result["subtitles"]["language"], "en")
+
+    def test_subtitles_false_skips_the_asr_and_the_filter(self):
+        self.arrange()
+
+        result = self.run_render(subtitles=False)
+
+        self.assertEqual(self.subtitles.calls, [])
+        self.assertFalse(self.srt_path().exists())
+        self.assertNotIn("subtitles=", self.video_graph())
+        self.assertIsNone(self.subtitles_meta())
+        self.assertIsNone(result["subtitles"])
+        self.assertTrue(self.video_path().is_file())
+        self.assertEqual(self.db.content[CID]["status"], "review")
+
+    def test_payload_string_false_disables_subtitles(self):
+        self.arrange()
+
+        self.run_render(subtitles="0")
+
+        self.assertEqual(self.subtitles.calls, [])
+        self.assertIsNone(self.subtitles_meta())
+
+    def test_content_meta_flag_disables_subtitles(self):
+        self.arrange(meta={"subtitles": False})
+
+        self.run_render()
+
+        self.assertEqual(self.subtitles.calls, [])
+        self.assertIsNone(self.subtitles_meta())
+        self.assertNotIn("subtitles=", self.video_graph())
+
+    def test_asr_failure_degrades_to_the_unsubtitled_mp4(self):
+        self.arrange()
+        self.subtitles.error = FakeSubtitlesError("asr: unreachable (ConnectionRefused)")
+
+        result = self.run_render()
+
+        self.assertFalse(result["reused"])
+        self.assertTrue(self.video_path().is_file())  # the MP4 is still the deliverable
+        self.assertEqual(len(self.proc.video_calls()), 1)
+        self.assertNotIn("subtitles=", self.video_graph())
+        self.assertIn("unreachable", self.subtitles_meta()["error"])
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(len(self.db.asset_inserts), 1)
+        self.assertEqual(self.db.transactions, 1)
+        self.assertFalse(self.srt_path().exists())
+
+    def test_no_cues_degrades_to_the_unsubtitled_mp4(self):
+        self.arrange()
+        self.subtitles.info = {"srt": "", "segments": 0, "chars": 0, "language": None}
+
+        self.run_render()
+
+        self.assertTrue(self.video_path().is_file())
+        self.assertNotIn("subtitles=", self.video_graph())
+        self.assertEqual(self.subtitles_meta(), {"error": "the ASR returned no usable cues"})
+
+    def test_srt_preparation_failure_degrades_and_removes_the_stale_srt(self):
+        self.arrange()
+        self.subtitles.filter_error = ValueError("srt_name must not contain an apostrophe")
+
+        self.run_render()
+
+        self.assertTrue(self.video_path().is_file())
+        self.assertNotIn("subtitles=", self.video_graph())
+        self.assertIn("apostrophe", self.subtitles_meta()["error"])
+        self.assertFalse(self.srt_path().exists())
+
+    def test_filter_failure_falls_back_to_one_unsubtitled_run(self):
+        self.arrange()
+        self.proc.fail_first_video = True
+
+        result = self.run_render()
+
+        self.assertTrue(self.video_path().is_file())
+        self.assertFalse(result["reused"])
+        calls = self.proc.video_calls()
+        self.assertEqual(len(calls), 2)
+        first_graph = calls[0]["argv"][calls[0]["argv"].index("-filter_complex") + 1]
+        second_graph = calls[1]["argv"][calls[1]["argv"].index("-filter_complex") + 1]
+        self.assertIn("subtitles=", first_graph)
+        self.assertNotIn("subtitles=", second_graph)
+        self.assertIn("subtitles filter failed", self.subtitles_meta()["error"])
+        self.assertIn("fontconfig", self.subtitles_meta()["error"])
+        self.assertFalse(self.srt_path().exists())
+        self.assertEqual(self.db.content[CID]["status"], "review")
+        self.assertEqual(len(self.db.asset_inserts), 1)
+
+    def test_missing_subtitles_module_is_recorded_not_fatal(self):
+        self.arrange()
+
+        with mock.patch.object(render, "subtitles", None):
+            result = self.run_render()
+
+        self.assertTrue(self.video_path().is_file())
+        self.assertNotIn("subtitles=", self.video_graph())
+        self.assertIn("not installed", result["subtitles"]["error"])
+        self.assertEqual(self.subtitles.calls, [])
+
+    def test_second_render_with_the_same_flag_is_a_no_op(self):
+        self.arrange()
+        self.run_render()
+
+        result = self.run_render()
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(len(self.subtitles.calls), 1)  # no second ASR call
+        self.assertEqual(len(self.proc.video_calls()), 1)
+        self.assertEqual(result["subtitles"]["file"], f"renders/{CID}.srt")
+
+    def test_switching_subtitles_off_requires_force(self):
+        self.arrange()
+        self.run_render()
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render(subtitles=False)
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("force=True", str(raised.exception))
+        self.assertEqual(len(self.proc.video_calls()), 1)  # nothing was re-rendered
+
+        result = self.run_render(subtitles=False, force=True)
+
+        self.assertFalse(result["reused"])
+        self.assertEqual(len(self.proc.video_calls()), 2)
+        self.assertEqual(len(self.subtitles.calls), 1)  # still only the first render's ASR
+        self.assertNotIn("subtitles=", self.video_graph(index=1))
+        self.assertIsNone(self.subtitles_meta())
+        self.assertFalse(self.srt_path().exists())  # stale SRT removed
+
+    def test_adding_subtitles_to_an_unsubtitled_render_requires_force(self):
+        self.arrange()
+        self.run_render(subtitles=False)
+
+        with self.assertRaises(render.RenderError) as raised:
+            self.run_render()  # default ON
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("force=True", str(raised.exception))
+        self.assertEqual(self.subtitles.calls, [])
+
+        result = self.run_render(force=True)
+
+        self.assertFalse(result["reused"])
+        self.assertEqual(len(self.subtitles.calls), 1)
+        self.assertIn("subtitles=", self.video_graph(index=1))
+        self.assertEqual(self.subtitles_meta()["segments"], 1)
+
+    def test_legacy_render_without_a_subtitles_record_is_reused(self):
+        self.arrange(meta={"render": f"renders/{CID}.mp4"})
+        self.renders_dir().mkdir(parents=True, exist_ok=True)
+        self.video_path().write_bytes(b"already here")
+
+        result = self.run_render()  # default ON, but there is no evidence of a mismatch
+
+        self.assertTrue(result["reused"])
+        self.assertEqual(self.subtitles.calls, [])
+        self.assertEqual(self.proc.video_calls(), [])
+
+    def test_render_status_surfaces_the_transcript_record(self):
+        self.arrange()
+        self.run_render()
+
+        status = render.render_status(CID)
+
+        self.assertEqual(status["subtitles"]["file"], f"renders/{CID}.srt")
+        self.assertEqual(status["render_meta"]["subtitles"], status["subtitles"])
+
+    def test_plain_status_without_a_render_has_no_subtitles(self):
+        self.assertIsNone(render.render_status(CID)["subtitles"])
+
+    def test_enqueue_carries_the_subtitles_flag(self):
+        render.enqueue_render(CID, subtitles=False)
+
+        self.assertEqual(self.enqueued[0]["payload"],
+                         {"content_version_id": CID, "subtitles": False})
+
+    def test_enqueue_default_payload_stays_historical(self):
+        render.enqueue_render(CID)
+
+        self.assertEqual(self.enqueued[0]["payload"], {"content_version_id": CID})
 
 
 # --------------------------------------------------------------------------- status helper

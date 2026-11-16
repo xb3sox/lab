@@ -43,8 +43,24 @@ services:
       TTS_URL: ${TTS_URL:-http://tts:8880}
       TTS_API_KEY: ${TTS_API_KEY:-}
       TTS_VOICE: ${TTS_VOICE:-af_heart}
+      # Local Whisper ASR (container whisper-asr) — burned-in subtitles for rendered shorts.
+      WHISPER_URL: ${WHISPER_URL:-http://whisper-asr:9000}
       # Local ACE-Step music lane (not deployed yet); empty until compose/apps/music exists.
       MUSIC_URL: ${MUSIC_URL:-}
+      # Owner-supplied lanes. Passed through so a key in this stack's .env reaches the process;
+      # empty means the lane stays unconfigured and fails closed. See docs/SETUP-MATRIX.md and
+      # scripts/go-live-check.ps1 for exactly what each key unlocks.
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
+      KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
+      KAGGLE_KEY: ${KAGGLE_KEY:-}
+      KIE_API_KEY: ${KIE_API_KEY:-}
+      WAVESPEED_API_KEY: ${WAVESPEED_API_KEY:-}
+      FISH_API_KEY: ${FISH_API_KEY:-}
+      PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+      PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     networks: [edge, data, render, gpu]
     volumes:
       - D:/lab-data/media/content-factory:/media

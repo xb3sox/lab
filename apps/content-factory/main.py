@@ -141,9 +141,19 @@ def creator_upscale_image(asset_id: int, force: bool = False):
         raise HTTPException(502, str(exc))
 
 
+def _boolish(value):
+    """Form/JSON tri-state: None when absent, True/False for the usual spellings."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in ("", "none", "default"):
+        return None
+    return text in ("1", "true", "yes", "on")
+
+
 @app.post("/creator/render/{content_version_id}")
 async def creator_render_queue(content_version_id: str, request: Request):
-    """Queue a render (TTS + ffmpeg, optional music bed) for one content version."""
+    """Queue a render (TTS + ffmpeg, optional music bed and burned-in subtitles)."""
     is_json = "application/json" in request.headers.get("content-type", "")
     raw = await request.json() if is_json else dict(await request.form())
     payload = raw if isinstance(raw, dict) else {}
@@ -156,6 +166,7 @@ async def creator_render_queue(content_version_id: str, request: Request):
                 music_asset_id=payload.get("music_asset_id"),
                 music_brief=payload.get("music_brief"),
                 music_seconds=payload.get("music_seconds") or 30,
+                subtitles=_boolish(payload.get("subtitles")),
             )
         }
     except ValueError as exc:  # malformed id/brief/seconds -> 400, never 500
@@ -290,6 +301,7 @@ async def creator_render_form(content_version_id: str, request: Request):
             content_version_id,
             force=bool(music_id),
             music_asset_id=music_id,
+            subtitles=_boolish(form.get("subtitles")),
         )
     except ValueError as exc:
         return RedirectResponse(f"/creator/item/{content_version_id}?" + urlencode({"msg": "error", "detail": str(exc)[:120]}), status_code=303)
