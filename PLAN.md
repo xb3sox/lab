@@ -11,10 +11,14 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 - 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
   `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200,
   `chat` 200 (open-webui, locally built).
-- 16 Uptime Kuma monitors, all UP including `open-webui` and `tts`. Watchdog: Kuma liveness + backup
-  freshness/failure + all 13 Caddy vhosts.
-- CVEs: **158 CRITICAL (120 fixable) / 4162 HIGH** over 23 images (refresh 2026-11-16 08:53;
-  open-webui:local is 13/4/381, content-factory 1/0/281, tts 1/0/291). ComfyUI alone is 106/1972.
+- 18 Uptime Kuma monitors, all UP including `open-webui`, `tts`, `factory-worker` (worker liveness,
+  push) and `backup-freshness` (push). Host tasks: `lab-backup`, `lab-backup-monitor`,
+  `lab-worker-watchdog`, `lab-kuma-watchdog`, `lab-dns`.
+- CVEs: **145 CRITICAL (107 fixable) / 4056 HIGH** over 23 images (refresh 2026-11-16 17:50). Rounds:
+  umami 13→0 (v3.5.0), postiz/open-webui already newest upstream (0 change), pgvector has no newer
+  PG17 build. Remaining fixable owners: ComfyUI 90 (local rebuild blocked by Docker VM memory, see
+  `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), postiz 3, open-webui 4,
+  postgres 1.
 - n8n 2.47.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`), publish-based sync.
 - Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.

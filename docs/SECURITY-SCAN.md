@@ -75,11 +75,25 @@ that remains is 18 CRITICAL (13 fixable) / 507 HIGH — whisper alone is 1 of th
 
 ## ComfyUI: why it stays, and the compensating controls
 
-ai-dock's registry only has CUDA 12.1.1 / Ubuntu 22.04 builds (`v2-*` tags, last at v0.2.7), so there is no
+ai-dock's registry only has CUDA 12.1.1 / Ubuntu 22.04 builds (`v2-*` tags, last at v0.2.7; verified
+2026-11-16 over all 48 tags: only cuda 11.8.0 / 12.1.0 / 12.1.1 on 22.04), so there is no
 drop-in patched base. Replacing it means a different image layout (our entrypoint upgrades ComfyUI, installs
 ComfyUI-GGUF, disables cloudflared) plus Pascal-GPU verification. Compensating controls in place: `core_gpu` network (only caddy + content-factory + itself), no published
 ports, `core_edge` only, behind Caddy basic auth, `cap_drop: ALL`, no Docker socket. Migration to a maintained
 image is a project of its own, not a security patch.
+
+**Round-10 attempt (2026-11-16): built, partially verified, aborted by the Docker VM memory ceiling.**
+A local rebuild (`compose/heavy/comfyui-build/`, Dockerfile + constraints + smoke script + README) was
+built and started: `nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04`, Python 3.12.3, torch 2.6.0+cu126
+(`arch_list` includes `sm_50/sm_60/sm_70/sm_75/sm_80/sm_86/sm_90`, Pascal `(6,1)` supported), ComfyUI
+v0.3.77, GGUF/Manager/essentials pinned. **SDXL text-to-image passed** (86.2 s, peak 5211 / 6144 MiB,
+841,691 B output). The **Z-Image** lane wedged the Docker Desktop 20 GB VM twice: ComfyUI 0.3.77 on torch
+2.6 enables async weight offloading with a 19,003 MiB pinned-memory pool, and the 7.5 GB Qwen3-4B text
+encoder on a 6 GB Pascal card pushes the VM to 19,227/20,003 MiB + full swap. Both times
+`wsl --terminate docker-desktop` was required; the stack auto-recovered (restart: unless-stopped) and the
+old image stayed pinned. Next step is documented in the build README: add `--disable-async-offload`
+(then `--disable-pinned-memory`) and test Z-Image first with only one ComfyUI instance alive. The ledger
+above intentionally keeps the current 106/90/1972 row — no candidate measurement exists.
 
 ## Decisions needed (migrations, not patches)
 

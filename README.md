@@ -3,7 +3,7 @@
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
 
-**23 containers in 13 stacks · 13 Caddy sites, 13 live vhosts · 16 Uptime Kuma monitors, all UP.**
+**23 containers in 13 stacks · 13 Caddy sites, 13 live vhosts · 18 Uptime Kuma monitors, all UP.**
 Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a local build
 (`open-webui:local`, v0.13.3) because its ghcr layers do not fetch from this host.
 
