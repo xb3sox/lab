@@ -6,8 +6,12 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel, Field
 import httpx
+import datetime as dt
 import creator_schema
 import creator_ui
+import approval as creator_approval
+import publisher as creator_publisher  # noqa: F401 - import registers the real "publish" job handler
+import db as creator_db
 import jobs as creator_jobs
 
 DSN = os.environ["DATABASE_URL"]
@@ -34,9 +38,39 @@ BROWSERLESS_CLIENT = httpx.Client(base_url=BROWSERLESS.rstrip("/"), timeout=http
 # ComfyUI renders one job at a time on the core_gpu card; serialise submit+poll so two requests cannot
 # queue two GPU jobs (the second caller waits instead of pinning VRAM).
 _GPU_LOCK = threading.Semaphore(1)
-app = FastAPI(title="content-factory", version="0.5.0")
+app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
+
+
+# ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----
+
+def _maintenance_tick(payload: dict) -> None:
+    """Expire stale approvals, then queue the next sweep 5 minutes out (durable in `jobs`)."""
+    expired = creator_approval.expire_stale()
+    creator_jobs.enqueue(
+        "maintenance",
+        {"reason": "tick", "expired": expired},
+        run_after=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
+    )
+
+
+def _ensure_maintenance() -> None:
+    """Start exactly one maintenance chain, even across restarts."""
+    try:
+        rows = creator_db.query(
+            creator_db.WS,
+            "select 1 from jobs where workspace_id = %s::uuid and kind = 'maintenance' "
+            "and status in ('queued','running') limit 1",
+            (creator_db.WS,),
+        )
+        if not rows:
+            creator_jobs.enqueue("maintenance", {"reason": "startup"})
+    except Exception:
+        pass
+
+
+creator_jobs.register("maintenance", _maintenance_tick)
 TOKEN = os.environ["API_TOKEN"]
 if not TOKEN.strip():
     raise RuntimeError("API_TOKEN must be set")
@@ -146,6 +180,7 @@ def init_db():
                 # (the psycopg connection context manager closes on exit).
                 creator_schema.seed_workspace(c)
             creator_jobs.start_worker()
+            _ensure_maintenance()
             return
         except Exception:
             time.sleep(2)

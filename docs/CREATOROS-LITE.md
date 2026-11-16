@@ -19,6 +19,26 @@ greyed "not connected" block and no `<script>`; unauthenticated → 401; job smo
 Next: week 2 — approval page with snapshot hash, outbox, publication state machine, Buffer/Postiz
 publish adapter.
 
+## Shipped — week 2 (2026-11-16)
+
+Same branch, commit after `25c3e27`. New modules: `approval.py` (canonical snapshot hash, request/
+decide/expire, `is_valid` recomputes the hash so any content edit invalidates the approval, stale
+sweep), `publisher.py` (Buffer GraphQL adapter that fails closed without `BUFFER_TOKEN`, honest
+dry-run adapter, publication state machine scheduled→dispatching→processing→confirmed/failed/unknown,
+`jobs.register("publish", …)`), `creator_ui.py` extended with approve/reject forms and
+`/creator/approvals`. `main.py` wires a self-arming `maintenance` job (approval expiry every 5 min,
+one chain across restarts) and imports `publisher` so the real handler replaces the stub.
+
+Evidence (live container): `PUBLISH_DRY_RUN=1`; POST `/creator/approve/{id}` → 303 `?msg=approved`;
+approval row `approved` with snapshot `497c4242…`; `is_valid` true, then **false after a title edit**
+(invalidation proven); publication `scheduled` → dry-run publish → `state=processing`,
+`provider_id=dryrun:…`, never `confirmed`; `/creator`, `/pipeline`, `/approvals` render the approval
+UI; unit tests 122/122 PASS (`python -m unittest test_approval test_publisher`); `lint.ps1` clean;
+`selftest.ps1` 8/8 PASS.
+
+Next: week 3 — real publishing path (Buffer key or Postiz), content creation routes, provenance
+columns written by the render pipeline.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

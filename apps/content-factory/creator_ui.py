@@ -1,9 +1,12 @@
 """CreatorOS Lite dashboard — read-only, server-rendered.
 
-Mounted by ``main.py`` with ``app.include_router(router)``. This module issues
-SELECT queries only: no DDL, no writes, no background work, no external assets
-(no CDN, no JS framework, no build step). ``creator_schema`` is deliberately NOT
-imported here — applying the migration is startup work for the integrator.
+Mounted by ``main.py`` with ``app.include_router(router)``. Read paths issue
+SELECT queries only; the only writes are the two POST approval routes, which
+delegate to the ``approval`` module (no raw SQL writes here). No DDL, no
+background work, no external assets (no CDN, no JS framework, no build step).
+``creator_schema`` is deliberately NOT imported here — applying the migration is
+startup work for the integrator, as is the ``approval`` module (its import is
+tolerated if absent so the dashboard still renders).
 
 Honesty rules enforced by construction:
 * a failed read is ``None`` (rendered as ``not connected``), an empty read is
@@ -21,15 +24,21 @@ the SQL constants below, they are the single place the schema touches this file.
 import html
 import os
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
+from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 # The one DB seam: every read goes through db.query(WS, sql, params).
 # creator_schema is intentionally not imported: this router never runs DDL.
 from db import query, WS
+
+try:  # Week 2 module: tolerate its absence so the dashboard still renders.
+    import approval
+except ImportError:  # pragma: no cover - exercised only before approval.py lands
+    approval = None
 
 router = APIRouter()
 
@@ -72,11 +81,12 @@ _KPI_SPEND_SQL = (
 # with nulls" — the card prints "no approval request" / "no publication row").
 _PIPELINE_SQL = """
 select cv.id, cv.title, cv.status, cv.version, cv.channel, cv.script, cv.created_at,
-       a.status as approval_status, a.expires_at,
+       a.id as approval_id, a.status as approval_status,
+       a.snapshot_sha256 as approval_snapshot, a.expires_at,
        p.state as publication_state, p.due_at
   from content_version cv
   left join lateral (
-        select status, expires_at
+        select id, status, snapshot_sha256, expires_at
           from approval
          where content_version_id = cv.id and workspace_id = cv.workspace_id
          order by created_at desc
@@ -91,6 +101,30 @@ select cv.id, cv.title, cv.status, cv.version, cv.channel, cv.script, cv.created
    and cv.status in ('ideation','producing','review','scheduled')
  order by cv.created_at desc nulls last, cv.id
  limit 300
+"""
+
+# Approval actions: the POST routes act only on a content_version still in
+# review, and reuse a pending approval or an approved-and-still-valid one.
+_CONTENT_STATUS_SQL = (
+    "select status from content_version "
+    "where workspace_id = %s::uuid and id = %s::uuid"
+)
+_LATEST_APPROVAL_SQL = (
+    "select id, status, snapshot_sha256, expires_at from approval "
+    "where workspace_id = %s::uuid and content_version_id = %s::uuid "
+    "order by created_at desc limit 1"
+)
+# The history page: approval fields plus the content title. "decided" is
+# approved_at (approval has no decided_at column); note is the decision note.
+_APPROVALS_SQL = """
+select a.id, a.status, a.snapshot_sha256, a.expires_at, a.approved_at, a.note,
+       a.content_version_id, cv.title as content_title
+  from approval a
+  left join content_version cv
+         on cv.id = a.content_version_id and cv.workspace_id = a.workspace_id
+ where a.workspace_id = %s::uuid
+ order by a.created_at desc nulls last, a.id
+ limit 100
 """
 
 # The asset table is legacy (pre-CreatorOS): serial id and no workspace_id, so
@@ -252,6 +286,21 @@ padding:10px 14px;margin:0 0 18px;font-size:13px;max-width:90ch}
 .banner strong{color:#f0dcae}
 .banner.err{border-color:#5e302d;background:#1b1211;color:#e9b3ad}
 .banner.err strong{color:#f3c4bf}
+.banner.ok{border-color:#31543f;background:#101c14;color:#bfe3ca}
+.banner.ok strong{color:#d9f3e2}
+.card form{display:inline;margin:0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+.btn{font:12.5px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:6px 12px;
+border-radius:8px;border:1px solid var(--line);background:#1d2a21;color:var(--ink);
+cursor:pointer}
+.btn:hover{border-color:#3f7457;background:#22332a}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.ok{background:#2e5b41;border-color:#3f7457;color:#eafff1}
+.btn.ok:hover{background:#356a4b}
+.btn.no{background:#3a2321;border-color:#5e302d;color:#f4d6d2}
+.btn.no:hover{background:#452a27}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled:hover{border-color:var(--line);background:#1d2a21}
 footer.site{border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
 color:var(--dim);font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px 18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -261,6 +310,7 @@ clip:rect(0,0,0,0);white-space:nowrap;border:0}
 _NAV = (
     ("/creator", "Command Center"),
     ("/creator/pipeline", "Pipeline"),
+    ("/creator/approvals", "Approvals"),
     ("/creator/assets", "Assets"),
     ("/creator/cost", "Cost"),
 )
@@ -350,6 +400,14 @@ def _short_id(value) -> str:
         return "—"
     short = text[:8] if len(text) > 8 else text
     return f'<span class="mono" title="{_esc(text)}">{_esc(short)}</span>'
+
+
+def _short_hash(value, width: int = 12) -> str:
+    """Short hash prefix (default 12) with the full value in a title attribute."""
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return "—"
+    return f'<span class="mono" title="{_esc(text)}">{_esc(text[:width])}</span>'
 
 
 def _badge(value) -> str:
@@ -508,6 +566,29 @@ def _banner(src: _Source) -> str:
     return f'<div class="{css}" role="status">{" ".join(parts)}</div>'
 
 
+# Flash messages accepted from ?msg= after a POST redirect. Query text is never
+# trusted: only these keys render, and every substitution is escaped.
+_FLASH = {
+    "approved": ("ok", "Approved.", "The approval was recorded with its snapshot hash."),
+    "rejected": ("ok", "Rejected.", "The rejection was recorded."),
+    "error": ("err", "Action failed.", "The approval action could not be completed."),
+}
+
+
+def _flash(request: Request) -> str:
+    """Top banner for ?msg=approved|rejected|error (+ optional escaped detail)."""
+    msg = str(request.query_params.get("msg") or "").strip().lower()
+    if msg not in _FLASH:
+        return ""
+    css, title, default = _FLASH[msg]
+    detail = _clip(request.query_params.get("detail") or "", 200)
+    text = _esc(detail) if (msg == "error" and detail) else _esc(default)
+    return (
+        f'<div class="banner {css}" role="status">'
+        f"<strong>{_esc(title)}</strong> {text}</div>"
+    )
+
+
 def _heading(title: str, lede: str) -> str:
     return f'<h1>{_esc(title)}</h1><p class="lede">{_esc(lede)}</p>'
 
@@ -537,14 +618,15 @@ def _page(title: str, active: str, body: str, workspace) -> str:
 <div class="wrap">
 <header class="site">
 <div><div class="brand">CreatorOS <span>Lite</span></div>
-<p class="sub">read-only dashboard · single workspace{name}</p></div>
+<p class="sub">dashboard · single workspace{name}</p></div>
 {nav}
 </header>
 <main id="main" tabindex="-1">
 {body}
 </main>
 <footer class="site">
-<span>Read-only: SELECT queries only · no external CSS, JS or fonts</span>
+<span>Panels read-only · writes only through the approval module</span>
+<span>no external CSS, JS or fonts</span>
 <span>times shown in {_esc(_TZ_LABEL)}</span>
 <a href="/creator/health">health JSON</a>
 </footer>
@@ -625,6 +707,28 @@ def _card_meta(row) -> str:
     return '<p class="meta">' + "".join(bits) + "</p>"
 
 
+def _approval_forms(row) -> str:
+    """Approve/reject POST forms for a review card; disabled if the module is absent."""
+    cv_id = "" if row.get("id") is None else str(row.get("id"))
+    if not cv_id:
+        return ""
+    action_id = _esc(cv_id)
+    disabled = "" if approval is not None else " disabled"
+    missing = "" if approval is not None else (
+        '<p class="note">approval module not installed — actions disabled.</p>'
+    )
+    return (
+        '<div class="actions">'
+        f'<form method="post" action="/creator/approve/{action_id}">'
+        '<input type="hidden" name="note" value="">'
+        f'<button class="btn ok" type="submit"{disabled}>Approve</button></form>'
+        f'<form method="post" action="/creator/reject/{action_id}">'
+        '<input type="hidden" name="note" value="">'
+        f'<button class="btn no" type="submit"{disabled}>Reject</button></form>'
+        "</div>" + missing
+    )
+
+
 def _card(row) -> str:
     lines = [
         f'<h3 class="t">{_esc(_clip(row.get("title") or "Untitled", 120))}</h3>',
@@ -638,10 +742,12 @@ def _card(row) -> str:
         if row.get("approval_status") is not None:
             lines.append(
                 f'<p class="excerpt">{_badge(row.get("approval_status"))} approval'
+                f" · snapshot {_short_hash(row.get('approval_snapshot'))}"
                 f" · expires {_dt(row.get('expires_at'))}</p>"
             )
         else:
             lines.append('<p class="excerpt"><span class="dim">no approval request</span></p>')
+        lines.append(_approval_forms(row))
     elif status == "scheduled":
         if row.get("publication_state") is not None:
             lines.append(
@@ -841,7 +947,7 @@ def _usage_recent_table(rows) -> str:
 
 
 @router.get("/creator", response_class=HTMLResponse)
-def command_center():
+def command_center(request: Request):
     """Command Center: real KPI counts, a pipeline snapshot, and the grey block."""
     src = _Source()
     workspace = _workspace(src)
@@ -853,6 +959,7 @@ def command_center():
             "Panels without a source are explicitly not connected.",
         )
         + _banner(src)
+        + _flash(request)
         + _kpis(src)
         + '<section aria-labelledby="pipeline">'
           '<h2 id="pipeline">Pipeline snapshot</h2>'
@@ -864,7 +971,7 @@ def command_center():
 
 
 @router.get("/creator/pipeline", response_class=HTMLResponse)
-def pipeline_page():
+def pipeline_page(request: Request):
     """Full kanban by content_version.status, with latest approval/publication."""
     src = _Source()
     workspace = _workspace(src)
@@ -880,18 +987,180 @@ def pipeline_page():
     body = (
         _heading(
             "Pipeline",
-            "Kanban by content_version.status. Review cards show the latest approval row, "
-            "scheduled cards the latest publication row; both say so when no row exists.",
+            "Kanban by content_version.status. Review cards show the latest approval row and "
+            "approve/reject actions; scheduled cards the latest publication row.",
         )
         + _banner(src)
+        + _flash(request)
         + '<section aria-labelledby="board"><h2 id="board">Content pipeline</h2>'
         + _kanban(rows)
         + "</section>"
         + (f'<p class="note">{_esc(note)}</p>' if note else "")
-        + '<p class="note">Read-only: approvals and publishing actions live in the API, '
-          "not on this page.</p>"
+        + '<p class="note">Approval actions post from the review cards; publishing is not '
+          "connected yet.</p>"
     )
     return HTMLResponse(_page("Pipeline", "/creator/pipeline", body, workspace))
+
+
+# --------------------------------------------------------------------------- #
+# Approvals: history page + the two approval action routes.
+# --------------------------------------------------------------------------- #
+
+
+def _approval_row(row) -> str:
+    title = _esc(_clip(row.get("content_title") or "", 100)) or "—"
+    note = _esc(_clip(row.get("note") or "", 120)) or "—"
+    return (
+        "<tr>"
+        + _td_html(
+            f'<div>{title}</div>'
+            f'<div class="mono dim">{_short_id(row.get("content_version_id"))}</div>'
+        )
+        + _td_html(_badge(row.get("status")))
+        + _td_html(_short_hash(row.get("snapshot_sha256"), 12))
+        + _td_html(_dt(row.get("expires_at")))
+        + _td_html(_dt(row.get("approved_at")))
+        + _td_html(note)
+        + "</tr>"
+    )
+
+
+@router.get("/creator/approvals", response_class=HTMLResponse)
+def approvals_page(request: Request):
+    """Approval history: status, snapshot prefix, expiry, decision and note."""
+    src = _Source()
+    workspace = _workspace(src)
+    rows = src.rows(_APPROVALS_SQL, (WS,), table="approval")
+    if rows is None:
+        panel = _not_connected("The approvals page reads the approval table.")
+        showing = ""
+    else:
+        table_rows = "".join(_approval_row(row) for row in rows)
+        columns = (
+            ("Content", ""), ("Status", ""), ("Snapshot", ""),
+            ("Expires", ""), ("Decided", ""), ("Note", ""),
+        )
+        panel = _table(
+            f"Approvals (latest {len(rows):,})",
+            columns,
+            table_rows,
+            "No approval requests yet.",
+            note="Snapshot = first 12 chars of approval.snapshot_sha256; "
+                 "Decided = approval.approved_at.",
+        )
+        showing = "Newest 100 approval rows."
+    module_note = "" if approval is not None else (
+        '<p class="note">approval module not installed — approval actions are disabled.</p>'
+    )
+    body = (
+        _heading(
+            "Approvals",
+            "Approve or reject from the review cards on the Command Center or Pipeline. "
+            "This page is the history: every decision stays bound to a snapshot hash.",
+        )
+        + _banner(src)
+        + _flash(request)
+        + '<section aria-labelledby="approvals"><h2 id="approvals">Approval history</h2>'
+        + panel
+        + "</section>"
+        + (f'<p class="note">{_esc(showing)}</p>' if showing else "")
+        + module_note
+        + '<p class="note">Expired approvals cannot be decided: the action reports the refusal '
+          "instead of acting on stale content.</p>"
+    )
+    return HTMLResponse(_page("Approvals", "/creator/approvals", body, workspace))
+
+
+def _redirect_creator(msg: str, detail: str = "") -> RedirectResponse:
+    """303 back to the Command Center with a whitelisted flash message."""
+    params = {"msg": msg}
+    if detail:
+        params["detail"] = _clip(detail, 200)
+    return RedirectResponse("/creator?" + urlencode(params), status_code=303)
+
+
+def _approval_valid(approval_id) -> bool:
+    """approval.is_valid must never break the action route."""
+    checker = getattr(approval, "is_valid", None)
+    if checker is None:
+        return False
+    try:
+        return bool(checker(str(approval_id)))
+    except Exception:
+        return False
+
+
+def _approval_id_for(content_version_id: str, approved: bool) -> str:
+    """Pick the approval row to decide; request a new one only when required.
+
+    Returns "" when the version is already approved and that approval is still
+    valid (approve is idempotent), otherwise the approval id to decide.
+    """
+    rows = query(WS, _CONTENT_STATUS_SQL, (WS, content_version_id))
+    if not rows:
+        raise ValueError("unknown content version")
+    status = str(rows[0].get("status") or "")
+    if status != "review":
+        raise ValueError(f"content version is {status or 'unstatused'}, not in review")
+
+    latest_rows = query(WS, _LATEST_APPROVAL_SQL, (WS, content_version_id))
+    if latest_rows:
+        latest = latest_rows[0]
+        latest_status = str(latest.get("status") or "")
+        latest_id = latest.get("id")
+        if latest_status == "pending":
+            if latest_id is None:
+                raise ValueError("approval row has no id")
+            return str(latest_id)
+        if latest_status == "approved" and _approval_valid(latest_id):
+            if approved:
+                return ""  # already approved and still valid: no second decision
+            raise ValueError("content version is already approved")
+
+    created = approval.request_approval(content_version_id)
+    approval_id = str((created or {}).get("approval_id") or "")
+    if not approval_id:
+        raise ValueError("approval module returned no approval id")
+    return approval_id
+
+
+async def _decide_route(content_version_id: str, approved: bool, request: Request):
+    """Shared body of the approve/reject routes: never 500, always a flash."""
+    if approval is None:
+        return _redirect_creator("error", "approval module not installed")
+    try:
+        UUID(content_version_id)
+    except (ValueError, AttributeError):
+        return _redirect_creator("error", "invalid content version id")
+    note = ""
+    try:
+        form = await request.form()
+        note = _clip(form.get("note") or "", 500)
+    except Exception:  # a malformed body must not fail the action
+        note = ""
+    try:
+        approval_id = _approval_id_for(content_version_id, approved)
+        if approval_id:
+            approval.decide(approval_id, approved, note=note)
+    except ValueError as exc:  # e.g. expired approval: surface it in the banner
+        return _redirect_creator("error", str(exc) or "invalid approval state")
+    except psycopg.Error as exc:
+        return _redirect_creator("error", _failure(exc))
+    except Exception as exc:  # never 500 an action route
+        return _redirect_creator("error", type(exc).__name__)
+    return _redirect_creator("approved" if approved else "rejected")
+
+
+@router.post("/creator/approve/{content_version_id}")
+async def approve_content(content_version_id: str, request: Request):
+    """Record an approval; creates a pending request first when none is usable."""
+    return await _decide_route(content_version_id, True, request)
+
+
+@router.post("/creator/reject/{content_version_id}")
+async def reject_content(content_version_id: str, request: Request):
+    """Record a rejection; creates a pending request first when none is usable."""
+    return await _decide_route(content_version_id, False, request)
 
 
 @router.get("/creator/assets", response_class=HTMLResponse)

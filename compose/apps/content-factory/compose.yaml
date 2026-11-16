@@ -34,6 +34,11 @@ services:
       BROWSERLESS_URL: http://browserless:3000
       EMBED_MODEL: embed
       MEDIA_DIR: /media
+      # CreatorOS Lite: one workspace until RLS lands. Dry-run keeps publishing honest
+      # (publication -> processing, never confirmed) until a real Buffer token exists.
+      WORKSPACE_ID: ${WORKSPACE_ID:-00000000-0000-4000-8000-000000000001}
+      PUBLISH_DRY_RUN: ${PUBLISH_DRY_RUN:-1}
+      BUFFER_TOKEN: ${BUFFER_TOKEN:-}
     networks: [edge, data, render, gpu]
     volumes:
       - D:/lab-data/media/content-factory:/media
