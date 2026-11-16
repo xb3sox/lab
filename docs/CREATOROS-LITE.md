@@ -202,6 +202,28 @@ Evidence: 1,152 hermetic tests; `/creator/providers` includes the lipsync row (`
 lipsync route 503/400 paths live; scan report `D:\lab-data\reports\trivy\20261116-0853\`;
 `lint.ps1` clean; `system-selftest.ps1` 8/8.
 
+## Round 8 — cloud motion (provisional) + media retention (2026-11-16)
+
+- **Cloud motion adapter** `motion.py` (kie Kling 3.0, WaveSpeed Seedance 2.5), PROVISIONAL and
+  fail-closed: text-to-video from a prompt; image-to-video only with an explicit public `image_url`
+  (both providers reject base64 input and the lab is Tailscale-only, so a local still cannot be
+  fetched — refused with a clear error before any DB read or network call). Documented request
+  shapes, status vocabularies and prices now come from the official docs (links in
+  `docs/APP-MOTION.md`): Kling $0.0755/s at 720p std, Seedance $0.18/s at 480p / $0.36/s at 720p.
+  The earlier `$0.07/s` hint was stale — corrected in the provider registry too.
+- **Media retention** `retention.py`: conservative reference scan (asset rows, content meta, job
+  payloads, publication URLs, SRT stems), dry-run by default, per-run limit, never deletes
+  referenced files or directories, fails closed if the reference scan itself fails; weekly
+  `cleanup` job re-arms itself, plus `GET /creator/retention` and a dry-run-by-default cleanup
+  route. The two smoke files from earlier rounds were removed by hand.
+- Routes: `POST /creator/motion`, `GET /creator/retention`, `POST /creator/retention/cleanup`;
+  `/creator/providers` now carries a `motion` section with both lanes' capabilities and real prices.
+
+Evidence: 1,300 hermetic tests; live `motion` 503 naming `KIE_API_KEY`; `/creator/providers.motion`
+reports `provisional: true`, `image_base64: false`; retention plan `scanned 8 / referenced 6 /
+orphans 0`, dry-run `deleted 0`, `days=-5` → 400; `cleanup` job queued for 2026-11-23;
+`lint.ps1` clean; `system-selftest.ps1` 8/8.
+
 ## Four invariants that make the SaaS port cheap
 
 1. **`workspace_id` on every tenant-owned table**, set server-side. No tenant id from the client, ever.

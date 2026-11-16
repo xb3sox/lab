@@ -68,15 +68,15 @@ $lanes = @(
     [pscustomobject]@{ Id = 'buffer'; Group = 'owner'; Job = 'publish'; Env = @('BUFFER_TOKEN'); Origin = 'buffer.com' }
     [pscustomobject]@{ Id = 'wan_modal'; Group = 'owner'; Job = 'video'; Env = @('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'); Origin = 'modal.com' }
     [pscustomobject]@{ Id = 'kaggle'; Group = 'owner'; Job = 'video'; Env = @('KAGGLE_USERNAME', 'KAGGLE_KEY'); Origin = 'kaggle.com' }
-    [pscustomobject]@{ Id = 'kling_kie'; Group = 'owner'; Job = 'video'; Env = @('KIE_API_KEY'); Origin = 'kie.ai' }
-    [pscustomobject]@{ Id = 'seedance_wavespeed'; Group = 'owner'; Job = 'video'; Env = @('WAVESPEED_API_KEY'); Origin = 'wavespeed.ai' }
+    [pscustomobject]@{ Id = 'kling_kie'; Group = 'owner'; Job = 'video'; Env = @('KIE_API_KEY'); Origin = 'kie.ai'; Provisional = $true; Cost = '$0.0755/s at 720p std (list price; estimate only)'; Doc = 'docs\APP-MOTION.md'; PublicUrl = $true }
+    [pscustomobject]@{ Id = 'seedance_wavespeed'; Group = 'owner'; Job = 'video'; Env = @('WAVESPEED_API_KEY'); Origin = 'wavespeed.ai'; Provisional = $true; Cost = '$0.18/s at 480p / $0.36/s at 720p (list price; estimate only)'; Doc = 'docs\APP-MOTION.md'; PublicUrl = $true }
     [pscustomobject]@{ Id = 'fish_tts'; Group = 'owner'; Job = 'tts'; Env = @('FISH_API_KEY'); Origin = 'fish.audio' }
     [pscustomobject]@{ Id = 'pexels'; Group = 'owner'; Job = 'stock_image'; Env = @('PEXELS_API_KEY'); Origin = 'pexels.com' }
     [pscustomobject]@{ Id = 'pixabay'; Group = 'owner'; Job = 'stock_image'; Env = @('PIXABAY_API_KEY'); Origin = 'pixabay.com' }
     [pscustomobject]@{ Id = 'telegram'; Group = 'owner'; Job = 'report'; Env = @('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'); Origin = '@BotFather' }
     # Round 7: Hedra lipsync is wired in lipsync.py + compose, but has never been called against a
     # live key - the lane is PROVISIONAL until the first real call verifies the documented shape.
-    [pscustomobject]@{ Id = 'hedra_lipsync'; Group = 'owner'; Job = 'lipsync'; Env = @('HEDRA_API_KEY'); Origin = 'hedra.com'; Provisional = $true; Cost = '~$0.05-0.15/s of output' }
+    [pscustomobject]@{ Id = 'hedra_lipsync'; Group = 'owner'; Job = 'lipsync'; Env = @('HEDRA_API_KEY'); Origin = 'hedra.com'; Provisional = $true; Cost = '~$0.05-0.15/s of output'; Doc = 'docs\APP-LIPSYNC.md' }
     [pscustomobject]@{ Id = 'kokoro'; Group = 'local'; Job = 'tts'; Env = @('TTS_URL'); Origin = '(lab)' }
     [pscustomobject]@{ Id = 'ace_step'; Group = 'local'; Job = 'music'; Env = @('COMFY_URL'); Origin = '(lab, via ComfyUI)' }
     [pscustomobject]@{ Id = 'comfyui'; Group = 'local'; Job = 'image'; Env = @('COMFY_URL'); Origin = '(lab)' }
@@ -185,6 +185,9 @@ foreach ($lane in $lanes) {
     $isProvisional = [bool]($lane.PSObject.Properties['Provisional'] -and $lane.Provisional)
     $cost = ''
     if ($lane.PSObject.Properties['Cost']) { $cost = [string]$lane.Cost }
+    $doc = ''
+    if ($lane.PSObject.Properties['Doc']) { $doc = [string]$lane.Doc }
+    $publicUrl = [bool]($lane.PSObject.Properties['PublicUrl'] -and $lane.PublicUrl)
 
     $state = 'UNKNOWN'
     if ($running) {
@@ -205,13 +208,15 @@ foreach ($lane in $lanes) {
         }
         'owner' {
             if ($isProvisional) {
-                if ($state -eq 'READY') { $action = "none - wired and keyed; one live call verifies the shape (cost $cost)" }
+                $urlNote = ''
+                if ($publicUrl) { $urlNote = '; image-to-video needs a caller-supplied public image_url (no base64)' }
+                if ($state -eq 'READY') { $action = "none - wired and keyed; one live call verifies the shape; cost $cost$urlNote" }
                 elseif ($state -eq 'UNKNOWN') { $action = 'start content-factory, then re-run this script' }
                 else {
                     $unwired = @($lane.Env | Where-Object { -not $composeWired[$_] })
                     $where = '.env'
                     if ($unwired.Count -gt 0) { $where = '.env AND compose env' }
-                    $action = "get key at $($lane.Origin); add $envText to $where; rebuild; one live call (cost $cost)"
+                    $action = "get key at $($lane.Origin); add $envText to $where; rebuild; one live call verifies it; cost $cost$urlNote"
                 }
             }
             elseif ($state -eq 'READY') { $action = 'none - lane is ready and wired' }
@@ -235,7 +240,7 @@ foreach ($lane in $lanes) {
             }
         }
     }
-    $rows += [pscustomobject]@{ Id = $lane.Id; State = $state; Env = $envText; Action = $action; Group = $lane.Group; Provisional = $isProvisional }
+    $rows += [pscustomobject]@{ Id = $lane.Id; State = $state; Env = $envText; Action = $action; Group = $lane.Group; Provisional = $isProvisional; Cost = $cost; Doc = $doc; PublicUrl = $publicUrl }
 }
 
 $wLane = 5; $wState = 5; $wEnv = 5
@@ -269,11 +274,23 @@ foreach ($row in $rows) {
 }
 Write-Rule
 Write-Host ''
-Write-Host 'NOTE: hedra_lipsync is PROVISIONAL - wired end to end (lipsync.py, POST /creator/lipsync/{asset_id},' -ForegroundColor Magenta
-Write-Host '      compose env) but never called against a live key, so its HTTP shape, price and latency are'
-Write-Host '      unverified until the first real call. Expected cost ~$0.05-0.15/s of output.'
-Write-Host '      First-call procedure: docs\APP-LIPSYNC.md.'
-Write-Host ''
+$provLanes = @($rows | Where-Object { $_.Provisional })
+if ($provLanes.Count -gt 0) {
+    $wProvId = 0
+    foreach ($p in $provLanes) { if ($p.Id.Length -gt $wProvId) { $wProvId = $p.Id.Length } }
+    Write-Host 'NOTE: PROVISIONAL lanes are wired end to end but never called against a live key, so their' -ForegroundColor Magenta
+    Write-Host '      HTTP shape, price and latency are unverified until the first real call (costs are the'
+    Write-Host '      documented list prices - estimates only):'
+    foreach ($p in $provLanes) {
+        Write-Host ("        {0} - cost {1}; first call: {2}" -f $p.Id.PadRight($wProvId), $p.Cost, $p.Doc)
+    }
+    $urlLanes = @($provLanes | Where-Object { $_.PublicUrl } | ForEach-Object { $_.Id })
+    if ($urlLanes.Count -gt 0) {
+        Write-Host ("      Image-to-video ({0}) needs a caller-supplied PUBLIC image_url: both providers" -f ($urlLanes -join ', '))
+        Write-Host '      reject base64/data-URI input, and no upload bridge is wired.'
+    }
+    Write-Host ''
+}
 
 # ---------------------------------------------------------------------------------------------
 # 3. Dry-run warning: the insight this checklist must not miss.
@@ -325,6 +342,15 @@ rows = [{"id": p.get("id"),
 cap = data.get("caption") or {}
 music = data.get("music") or {}
 lip = data.get("lipsync") or {}
+mot = data.get("motion") or {}
+
+
+def _flag(section, pid):
+    entry = section.get(pid) or {}
+    return {"configured": bool(entry.get("configured")),
+            "provisional": bool(entry.get("provisional"))}
+
+
 print(json.dumps({"providers": rows,
                   "caption": {"env_required": list(cap.get("env_required") or []),
                               "configured": bool(cap.get("configured"))},
@@ -332,7 +358,8 @@ print(json.dumps({"providers": rows,
                             "backend": music.get("backend") or ""},
                   "lipsync": {"configured": bool(lip.get("configured")),
                               "provisional": bool(lip.get("provisional")),
-                              "env_required": list(lip.get("env_required") or [])}},
+                              "env_required": list(lip.get("env_required") or [])},
+                  "motion": {pid: _flag(mot, pid) for pid in ("kling_kie", "seedance_wavespeed")}},
                  sort_keys=True))
 '@
     $r = Invoke-Native 'docker exec -i content-factory python - < registry probe (token read inside the container)' {
@@ -376,8 +403,32 @@ print(json.dumps({"providers": rows,
                 $mismatches += ("caption: env {0} in the container, registry says configured={1}" -f $seen, [bool]$registryJson.caption.configured)
             }
         }
-        Info ("registry: GET /creator/providers ok - {0} providers, caption configured={1}, music backend={2}, lipsync provisional={3}" -f `
-                $rowsReg.Count, [bool]$registryJson.caption.configured, $(if ($registryJson.music.backend) { $registryJson.music.backend } else { 'none' }), $(if ($registryJson.lipsync) { [bool]$registryJson.lipsync.provisional } else { $false }))
+        $motProv = 'none'
+        if ($registryJson.motion) {
+            $motFlags = @($registryJson.motion.PSObject.Properties | ForEach-Object {
+                    "{0}={1}" -f $_.Name, [bool]$_.Value.provisional
+                })
+            if ($motFlags.Count -gt 0) { $motProv = $motFlags -join ',' }
+        }
+        Info ("registry: GET /creator/providers ok - {0} providers, caption configured={1}, music backend={2}, lipsync provisional={3}, motion provisional: {4}" -f `
+                $rowsReg.Count, [bool]$registryJson.caption.configured, $(if ($registryJson.music.backend) { $registryJson.music.backend } else { 'none' }), $(if ($registryJson.lipsync) { [bool]$registryJson.lipsync.provisional } else { $false }), $motProv)
+        # The app is the source of truth for "provisional": if it stops labelling a lane provisional,
+        # the static lane table above is stale and must be updated.
+        $provDrift = @()
+        foreach ($row in @($rows | Where-Object { $_.Provisional })) {
+            $flag = $null
+            if ($row.Id -eq 'hedra_lipsync') {
+                if ($registryJson.lipsync) { $flag = [bool]$registryJson.lipsync.provisional }
+            }
+            elseif ($registryJson.motion) {
+                $prop = $registryJson.motion.PSObject.Properties[$row.Id]
+                if ($prop) { $flag = [bool]$prop.Value.provisional }
+            }
+            if ($null -ne $flag -and -not $flag) { $provDrift += $row.Id }
+        }
+        if ($provDrift.Count -gt 0) {
+            Warn ("registry: the app no longer labels {0} provisional - update the PROVISIONAL lane table" -f ($provDrift -join ', '))
+        }
         if ($mismatches.Count -eq 0) {
             Info 'registry cross-check: 0 mismatches - env presence and configured booleans agree, no restart pending for env reasons'
         }

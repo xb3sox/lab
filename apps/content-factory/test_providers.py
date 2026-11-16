@@ -313,7 +313,7 @@ class ProvidersTest(unittest.TestCase):
         os.environ["WAVESPEED_API_KEY"] = SENTINEL
         entry = providers.pick("video")
         self.assertEqual(entry["id"], "kling_kie")
-        self.assertEqual(entry["cost_hint"], "$0.07/s")
+        self.assertEqual(entry["cost_hint"], "$0.0755/s (720p std, no audio)")
 
     def test_pick_stock_image_pexels_first(self) -> None:
         os.environ["PEXELS_API_KEY"] = SENTINEL

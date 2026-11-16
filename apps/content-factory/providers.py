@@ -158,8 +158,10 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "licence": "lab-owned",
         "model": "kling-3.0-std",
         "source_url": "https://kie.ai",
-        "cost_hint": "$0.07/s",
-        "notes": "Kling 3.0 std motion finals via kie; paid API, no free tier.",
+        "cost_hint": "$0.0755/s (720p std, no audio)",
+        "notes": "Kling 3.0 std motion finals via kie (api.kie.ai createTask/recordInfo); paid API, "
+                 "PROVISIONAL adapter in motion.py, no live call verified yet; image-to-video needs a "
+                 "public image_url (no base64 input).",
     },
     {
         "id": "seedance_wavespeed",
@@ -169,8 +171,9 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "licence": "lab-owned",
         "model": "seedance-2.5",
         "source_url": "https://wavespeed.ai",
-        "cost_hint": "$0.18/s",
-        "notes": "Seedance 2.5 hero finals via WaveSpeed; most expensive, heroes only.",
+        "cost_hint": "from $0.18/s (480p; 720p $0.36/s)",
+        "notes": "Seedance 2.5 hero finals via WaveSpeed (api.wavespeed.ai v3 predictions); most "
+                 "expensive lane; PROVISIONAL adapter in motion.py, no live call verified yet.",
     },
     {
         # PROVISIONAL: the HTTP shape comes from Hedra's public docs and no key exists in

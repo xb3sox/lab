@@ -26,6 +26,9 @@ import learning as creator_learning
 import stock as creator_stock
 import music as creator_music
 import caption as creator_caption
+import retention as creator_retention  # noqa: F401 - import only; register() is explicit
+import motion as creator_motion
+from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
 DSN = os.environ["DATABASE_URL"]
@@ -72,6 +75,10 @@ def creator_providers_status():
         "caption": creator_caption.describe(),
         "upscale": creator_upscale.describe(),
         "lipsync": creator_lipsync.describe(),
+        "motion": {
+            "kling_kie": creator_motion.describe("kling_kie"),
+            "seedance_wavespeed": creator_motion.describe("seedance_wavespeed"),
+        },
     }
 
 
@@ -153,6 +160,28 @@ def _boolish(value):
     return text in ("1", "true", "yes", "on")
 
 
+@app.get("/creator/retention")
+def creator_retention_plan(days: int = 30):
+    """Media retention preview: referenced vs orphan files under MEDIA (no changes)."""
+    try:
+        return JSONResponse(creator_retention.plan(days=days))
+    except ValueError as error:
+        return JSONResponse({"detail": str(error)}, status_code=400)
+    except creator_retention.RetentionError as error:
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+
+@app.post("/creator/retention/cleanup")
+def creator_retention_cleanup(days: int = 30, dry_run: bool = True, limit: int = 200):
+    """Delete at most `limit` orphan files older than `days` (dry-run unless dry_run=false)."""
+    try:
+        return JSONResponse(creator_retention.apply(days=days, dry_run=dry_run, limit=limit))
+    except ValueError as error:
+        return JSONResponse({"detail": str(error)}, status_code=400)
+    except creator_retention.RetentionError as error:
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+
 @app.post("/creator/lipsync/{asset_id}")
 async def creator_lipsync_generate(asset_id: int, request: Request):
     """Talking-head video from one image asset + one audio asset (Hedra, PROVISIONAL)."""
@@ -172,6 +201,47 @@ async def creator_lipsync_generate(asset_id: int, request: Request):
         raise HTTPException(400, str(exc))
     except creator_lipsync.LipsyncRequestError as exc:
         raise HTTPException(502, str(exc))
+
+
+@app.post("/creator/motion")
+async def creator_motion_generate(request: Request):
+    """Text-to-video / image-to-video via kie Kling 3.0 or WaveSpeed Seedance (PROVISIONAL)."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    raw = await request.json() if is_json else dict(await request.form())
+    payload = raw if isinstance(raw, dict) else {}
+    try:
+        seconds = int(str(payload.get("seconds") or creator_motion.DEFAULT_SECONDS).strip())
+    except (TypeError, ValueError):
+        raise HTTPException(400, "seconds is required (an integer)")
+    image_asset_id = payload.get("image_asset_id")
+    try:
+        image_asset_id = None if image_asset_id in (None, "") else int(str(image_asset_id))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "image_asset_id must be an integer asset id")
+    force = str(payload.get("force") or "").lower() in ("1", "true", "yes", "on")
+    try:
+        # The lane can poll for up to 900 s: never run it on the event loop.
+        return await run_in_threadpool(
+            creator_motion.generate,
+            str(payload.get("provider") or creator_motion.DEFAULT_PROVIDER),
+            prompt=payload.get("prompt") or None,
+            image_asset_id=image_asset_id,
+            image_url=payload.get("image_url") or None,
+            seconds=seconds,
+            resolution=str(payload.get("resolution") or creator_motion.DEFAULT_RESOLUTION),
+            force=force,
+        )
+    except creator_motion.MotionUnavailable as exc:
+        raise HTTPException(
+            503,
+            f"motion lane not configured: {', '.join(exc.env_names) or 'KIE_API_KEY, WAVESPEED_API_KEY'}",
+        )
+    except creator_motion.MotionAssetError as exc:
+        raise HTTPException(400, str(exc))
+    except creator_motion.MotionRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:  # unknown provider / bad seconds / bad resolution
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/creator/render/{content_version_id}")
@@ -410,6 +480,21 @@ def _maintenance_tick(payload: dict) -> None:
     )
 
 
+def _ensure_weekly_cleanup() -> None:
+    """Start exactly one weekly cleanup chain, even across restarts."""
+    try:
+        rows = creator_db.query(
+            creator_db.WS,
+            "select 1 from jobs where workspace_id = %s::uuid and kind = 'cleanup' "
+            "and status in ('queued','running') limit 1",
+            (creator_db.WS,),
+        )
+        if not rows:
+            creator_jobs.enqueue("cleanup", {"reason": "startup"})
+    except Exception:
+        pass
+
+
 def _ensure_maintenance() -> None:
     """Start exactly one maintenance chain, even across restarts."""
     try:
@@ -426,6 +511,7 @@ def _ensure_maintenance() -> None:
 
 
 creator_jobs.register("maintenance", _maintenance_tick)
+creator_retention.register()  # weekly cleanup job; dry-run unless MEDIA_RETENTION_DRY_RUN=0
 
 
 def _ensure_weekly_report() -> None:
@@ -552,6 +638,7 @@ def init_db():
             creator_jobs.start_worker()
             _ensure_maintenance()
             _ensure_weekly_report()
+            _ensure_weekly_cleanup()
             return
         except Exception:
             time.sleep(2)
