@@ -1,0 +1,9 @@
+appId: com.android.settings
+---
+# Flow for a device the runner did NOT start (human's emulator or phone):
+# no clearState, read-only navigation — nothing is wiped.
+- launchApp
+- assertVisible: "Network & internet"
+- tapOn: "Network & internet"
+- assertVisible: "Wi.Fi|Internet"
+- takeScreenshot: settings-smoke

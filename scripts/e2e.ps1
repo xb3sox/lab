@@ -1,0 +1,398 @@
+<#
+.SYNOPSIS
+  One runner for the lab's web, desktop and Android automation. Host-side only.
+.DESCRIPTION
+  -Verify   versions + MCP registration + live DSH status (no UI, no side effects)
+  -Web      Playwright suite against the live Caddy vhosts (real CA verification, Allure results)
+  -Desktop  agent-desktop UIA smoke; SKIPs instead of touching a Notepad the user has open
+  -Android  opt-in: boot/reuse a device, Maestro flow, Appium/UiAutomator2 session
+  -Report   single-file Allure report; fails on zero results or any failed/broken test
+  -All      everything: verify + web + desktop + Android + report
+.EXAMPLE
+  pwsh -File C:\lab\scripts\e2e.ps1 -Verify
+  pwsh -File C:\lab\scripts\e2e.ps1 -Web -Report
+#>
+[CmdletBinding()]
+param(
+  [switch]$Verify,
+  [switch]$Web,
+  [switch]$Desktop,
+  [switch]$Android,
+  [switch]$All,
+  [switch]$Report,
+  [switch]$KeepEmulator,
+  [int]$KeepDays = 14
+)
+
+$ErrorActionPreference = 'Stop'
+$Root     = 'C:\lab'
+$LabTools = Join-Path $env:LOCALAPPDATA 'Programs\lab-tools'
+$Sdk      = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+$E2ERoot  = 'D:\lab-data\reports\e2e'
+$Run      = Join-Path $E2ERoot (Get-Date -Format 'yyyyMMdd-HHmmss')
+$Avd      = 'lab30'   # API 30: UiAutomator2 9.2.1 cannot initialise on API 36; the android-34 image here is unbootable
+$DshUrl   = 'http://127.0.0.1:64371'
+$Summary  = Join-Path $Run 'summary.json'
+
+if ($All) { $Verify = $true; $Web = $true; $Desktop = $true; $Android = $true; $Report = $true }
+if (-not ($Verify -or $Web -or $Desktop -or $Android)) { $Verify = $true }
+
+# Ambient state first: what a fresh session actually sees (before we inject tool paths).
+$ambientMaestro = Get-Command maestro -ErrorAction SilentlyContinue
+$ambientJava = Get-Command java -ErrorAction SilentlyContinue
+
+# process-local env so nothing depends on a new shell
+$env:JAVA_HOME    = Join-Path $LabTools 'jdk21'
+$env:ANDROID_HOME = $Sdk
+$env:ANDROID_SDK_ROOT = $Sdk
+$env:PATH = @(
+  (Join-Path $LabTools 'jdk21\bin'),
+  (Join-Path $LabTools 'maestro\bin'),
+  (Join-Path $Sdk 'platform-tools'),
+  (Join-Path $Sdk 'emulator'),
+  $env:PATH
+) -join ';'
+$RootCa = 'D:\lab-data\exports\root.crt'
+if (Test-Path $RootCa) { $env:NODE_EXTRA_CA_CERTS = $RootCa } else { Remove-Item Env:NODE_EXTRA_CA_CERTS -ErrorAction SilentlyContinue }
+
+New-Item -ItemType Directory -Force -Path $Run, "$Run\allure-results", "$Run\android", "$Run\desktop", "$Run\test-results" | Out-Null
+$env:ALLURE_RESULTS_DIR = "$Run\allure-results"
+$env:PLAYWRIGHT_OUTPUT_DIR = "$Run\test-results"
+$env:E2E_OUT = "$Run\android"
+
+$results = [System.Collections.Generic.List[object]]::new()
+function Record($name, $status, $detail) {
+  $results.Add([pscustomobject]@{ Suite = $name; Result = $status; Detail = $detail })
+  Write-Host ("[{0}] {1} — {2}" -f $status, $name, $detail)
+}
+function Save-Summary([string]$status) {
+  [pscustomobject]@{
+    status = $status
+    run    = $Run
+    started = $script:startedAt
+    finished = (Get-Date).ToString('o')
+    results = @($results)
+  } | ConvertTo-Json -Depth 6 | Set-Content $Summary -Encoding utf8
+}
+$script:startedAt = (Get-Date).ToString('o')
+Save-Summary 'running'
+
+function Get-CmdVersion([string]$cmd, [string[]]$cmdArgs) {
+  if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { return $null }
+  try {
+    $global:LASTEXITCODE = -1
+    $out = @(& $cmd @cmdArgs 2>&1)
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1) { return "$cmd (probe exited $LASTEXITCODE)" }
+    $line = @($out | Where-Object { $_ } | Select-Object -First 1)
+    if ($line.Count -gt 0) { ([string]$line[0]).Trim() } else { "$cmd (no version output)" }
+  } catch { "$cmd (probe failed)" }
+}
+
+function Stop-Tree([int]$processId) {
+  if (-not $processId) { return }
+  & taskkill /T /F /PID $processId 2>&1 | Out-Null
+  if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
+}
+
+function Test-PortOpen([int]$port) {
+  try { $c = [System.Net.Sockets.TcpClient]::new(); $c.Connect('127.0.0.1', $port); $c.Close(); $true } catch { $false }
+}
+
+# Run sections; a throw becomes a FAIL row instead of killing the run silently.
+function Invoke-Section([string]$name, [scriptblock]$body) {
+  try { & $body }
+  catch { Record $name 'FAIL' $_.Exception.Message }
+}
+
+try {
+  # ---------------------------------------------------------------- verify
+  if ($Verify) {
+    Write-Host "`n== verify =="
+    Invoke-Section 'verify' {
+      $checks = @(
+        @{ n = 'node';            c = 'node';            a = @('-v') },
+        @{ n = 'npm';             c = 'npm';             a = @('-v') },
+        @{ n = 'git';             c = 'git';             a = @('--version') },
+        @{ n = 'python';          c = 'python';          a = @('-V') },
+        @{ n = 'java';            c = 'java';            a = @('-version') },
+        @{ n = 'adb';             c = 'adb';             a = @('version') },
+        @{ n = 'emulator';        c = 'emulator';        a = @('-version') },
+        @{ n = 'maestro';         c = 'maestro';         a = @('--version') },
+        @{ n = 'appium';          c = 'appium';          a = @('--version') },
+        @{ n = 'allure';          c = 'allure';          a = @('--version') },
+        @{ n = 'chrome-devtools-mcp'; c = 'chrome-devtools-mcp'; a = @('--version') },
+        @{ n = 'agent-browser';   c = 'agent-browser';   a = @('--version') },
+        @{ n = 'agent-desktop';   c = 'agent-desktop';   a = @('--version') }
+      )
+      foreach ($k in $checks) {
+        $v = Get-CmdVersion $k.c $k.a
+        if ($v) { Record "tool:$($k.n)" 'PASS' $v } else { Record "tool:$($k.n)" 'FAIL' 'not on PATH' }
+      }
+      # A fresh terminal inherits the User PATH; this run injects tool dirs itself.
+      Record 'tool:ambient-path' $(if ($ambientJava -and $ambientMaestro) {'PASS'} else {'WARN'}) `
+        "java=$(if($ambientJava){'yes'}else{'no'}) maestro=$(if($ambientMaestro){'yes'}else{'no'}) (User env has both; open a new terminal to inherit)"
+
+      $adb = Join-Path $Sdk 'platform-tools\adb.exe'
+      $emu = Join-Path $Sdk 'emulator\emulator.exe'
+      Record 'tool:android-sdk' $(if ((Test-Path $adb) -and (Test-Path $emu)) {'PASS'} else {'FAIL'}) $Sdk
+      Record 'tool:chrome' $(if (Test-Path 'C:\Program Files\Google\Chrome\Application\chrome.exe') {'PASS'} else {'FAIL'}) 'chrome'
+      Record 'tool:android-studio' $(if (Test-Path 'C:\Program Files\Android\Android Studio\bin\studio64.exe') {'PASS'} else {'FAIL'}) 'android studio'
+      $avdIni = Join-Path $HOME ".android\avd\$Avd.ini"
+      Record "avd:$Avd" $(if (Test-Path $avdIni) {'PASS'} else {'FAIL'}) $avdIni
+      $drivers = (& appium driver list --installed 2>&1 | Out-String)
+      $driverLine = @($drivers -split "`n" | Where-Object { $_ -match 'uiautomator2' } | Select-Object -First 1)
+      Record 'appium:uiautomator2' $(if ($drivers -match 'uiautomator2') {'PASS'} else {'FAIL'}) ([string]$driverLine).Trim()
+      $pw = (& npx --yes playwright --version 2>&1 | Out-String).Trim()
+      Record 'playwright' $(if ($pw -match '\d+\.\d+\.\d+') {'PASS'} else {'FAIL'}) $pw
+
+      # MCP: registration text must say Connected, not just list the name.
+      $craph = & claude mcp list 2>&1 | Out-String
+      foreach ($s in 'chrome-devtools', 'maestro', 'codegraph', 'stitch') {
+        $line = @($craph -split "`n" | Where-Object { $_ -match "(?m)^\s*$([regex]::Escape($s)):" } | Select-Object -First 1)
+        $ok = $line.Count -gt 0 -and ($line[0] -match 'Connected')
+        Record "mcp:claude:$s" $(if ($ok) {'PASS'} else {'FAIL'}) $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered' })
+      }
+      $cx = & codex mcp list 2>&1 | Out-String
+      foreach ($s in 'chrome-devtools', 'maestro', 'codegraph') {
+        Record "mcp:codex:$s" $(if ($cx -match "(?m)^$([regex]::Escape($s))\s") {'PASS'} else {'FAIL'}) 'registered'
+      }
+      $curPath = Join-Path $HOME '.cursor\mcp.json'
+      try {
+        $cur = Get-Content $curPath -Raw | ConvertFrom-Json
+        $names = @($cur.mcpServers.PSObject.Properties.Name)
+        Record 'mcp:cursor' $(if (($names -contains 'chrome-devtools') -and ($names -contains 'maestro') -and ($names -contains 'codegraph')) {'PASS'} else {'FAIL'}) ($names -join ',')
+      } catch { Record 'mcp:cursor' 'FAIL' "invalid $curPath" }
+      try {
+        $vs = Get-Content (Join-Path $Root '.vscode\mcp.json') -Raw | ConvertFrom-Json
+        $vsNames = @($vs.servers.PSObject.Properties.Name)
+        $want = @('chrome-devtools', 'codegraph', 'maestro', 'stitch')
+        $okVs = -not (@($want | Where-Object { $vsNames -notcontains $_ }))
+        Record 'mcp:vscode' $(if ($okVs) {'PASS'} else {'FAIL'}) ($vsNames -join ',')
+        $stitchKey = [Environment]::GetEnvironmentVariable('STITCH_API_KEY', 'User')
+        Record 'mcp:vscode-stitch-key' $(if ($stitchKey) {'PASS'} else {'WARN'}) 'STITCH_API_KEY must be set for the workspace stitch server'
+      } catch { Record 'mcp:vscode' 'FAIL' 'missing/invalid .vscode/mcp.json' }
+
+      try {
+        $dsh = Invoke-RestMethod "$DshUrl/api/dsh-mcp-console/servers" -TimeoutSec 10
+        foreach ($s in $dsh.servers) {
+          if ($s.name -notin @('chrome-devtools', 'maestro', 'codegraph', 'stitch')) { continue }
+          Record "dsh:$($s.name)" $(if ($s.error) {'FAIL'} elseif ($s.status -in @('running', 'connected')) {'PASS'} else {'FAIL'}) "$($s.status) $($s.error)"
+        }
+        Record 'dsh:store-errors' $(if (@($dsh.storeErrors).Count -eq 0) {'PASS'} else {'FAIL'}) (@($dsh.storeErrors) -join '; ')
+      } catch { Record 'dsh:api' 'WARN' "not reachable at $DshUrl (DSH closed?) — live MCP status unknown" }
+    }
+  }
+
+  # ---------------------------------------------------------------- web
+  if ($Web) {
+    Write-Host "`n== web =="
+    Invoke-Section 'web' {
+      Push-Location $Root
+      try {
+        $global:LASTEXITCODE = -1
+        $out = & npx playwright test 2>&1 | Out-String
+        $code = $global:LASTEXITCODE
+        $out | Set-Content "$Run\web.log" -Encoding utf8
+        $allureCount = @(Get-ChildItem $env:ALLURE_RESULTS_DIR -File -Filter '*-result.json' -ErrorAction SilentlyContinue).Count
+        if ($code -eq 0 -and $allureCount -gt 0) {
+          Record 'web:suite' 'PASS' "playwright tests/web (allure results: $allureCount)"
+        } else {
+          $tail = ($out -split "`n" | Where-Object { $_ -match 'failed|Error|✘' } | Select-Object -First 3) -join ' | '
+          Record 'web:suite' 'FAIL' ("exit=$code allureResults=$allureCount " + $tail)
+        }
+      } finally { Pop-Location }
+    }
+  }
+
+  # ---------------------------------------------------------------- desktop
+  if ($Desktop) {
+    Write-Host "`n== desktop =="
+    Invoke-Section 'desktop' {
+      $global:LASTEXITCODE = -1
+      $out = & pwsh -NoProfile -File (Join-Path $Root 'tests\desktop\desktop.ps1') -OutDir "$Run\desktop" 2>&1 | Out-String
+      $code = $global:LASTEXITCODE
+      $out | Set-Content "$Run\desktop.log" -Encoding utf8
+      $out.Trim() -split "`n" | ForEach-Object { Write-Host "  $_" }
+      $detail = (@($out -split "`n" | Where-Object { $_ -match '^(PASS|FAIL|SKIP)' } | Select-Object -First 1) -as [string]).Trim()
+      switch ($code) {
+        0 { Record 'desktop:suite' 'PASS' $detail }
+        2 { Record 'desktop:suite' 'SKIP' $detail }
+        default { Record 'desktop:suite' 'FAIL' "exit=$code $detail" }
+      }
+    }
+  }
+
+  # ---------------------------------------------------------------- android (opt-in)
+  if ($Android) {
+    Write-Host "`n== android =="
+    $adbExe = Join-Path $Sdk 'platform-tools\adb.exe'
+    $emuExe = Join-Path $Sdk 'emulator\emulator.exe'
+    $ourPids = [System.Collections.Generic.List[int]]::new()
+    $script:owned = $false
+    $script:serial = $null
+    $script:flow = $null
+    $script:appium = $null
+
+    try {
+      function Get-Devices {
+        @((& $adbExe devices 2>&1) | Where-Object { $_ -match '^(emulator-\d+)\s+(device|offline|unauthorized|booting)' } |
+          ForEach-Object { $p = $_ -split '\s+'; [pscustomobject]@{ serial = $p[0]; state = $p[1] } })
+      }
+
+      # ----- emulator (inline try/catch: a throw here must not abort the cleanup below)
+      try {
+        $devices = Get-Devices
+        $present = @($devices | Where-Object { $_.serial -match '^emulator-' })
+        if ($present.Count -gt 0) {
+          # A device is already there: never start a second emulator on the same AVD, never kill it.
+          $script:serial = $present[0].serial
+          if ($present[0].state -ne 'device') {
+            & $adbExe -s $script:serial reconnect offline 2>&1 | Out-Null
+            for ($i = 0; $i -lt 6; $i++) {
+              Start-Sleep -Seconds 5
+              if ((Get-Devices | Where-Object serial -eq $script:serial).state -eq 'device') { break }
+            }
+          }
+          $boot = (& $adbExe -s $script:serial shell getprop sys.boot_completed 2>&1 | Out-String).Trim()
+          if ($boot -ne '1') { throw "$script:serial is $($present[0].state) and never reports boot_completed (pre-existing device; left untouched)" }
+          Record 'android:emulator' 'PASS' "reused running $script:serial (not ours; will not be killed)"
+          $script:flow = Join-Path $Root 'tests\android\flows\settings-reuse.yaml'
+        } else {
+          $attempts = @(
+            @{ tag = 'auto-gpu'; args = @('-avd', $Avd, '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'auto'); secs = 240 },
+            @{ tag = 'swiftshader'; args = @('-avd', $Avd, '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'swiftshader_indirect'); secs = 180 }
+          )
+          foreach ($a in $attempts) {
+            if ($script:serial) { break }
+            Write-Host "booting AVD $Avd [$($a.tag)] up to $($a.secs)s"
+            $emuProc = Start-Process -FilePath $emuExe -ArgumentList $a.args -WindowStyle Minimized -PassThru -ErrorAction Stop
+            $ourPids.Add($emuProc.Id)
+            $deadline = (Get-Date).AddSeconds($a.secs)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 5
+              $d = Get-Devices | Where-Object { $_.serial -match '^emulator-' -and $_.state -eq 'device' } | Select-Object -First 1
+              if ($d) {
+                $boot = (& $adbExe -s $d.serial shell getprop sys.boot_completed 2>&1 | Out-String).Trim()
+                if ($boot -eq '1') { $script:serial = $d.serial; $script:owned = $true; break }
+              }
+            }
+            if (-not $script:serial) { Stop-Tree $emuProc.Id; $ourPids.Remove($emuProc.Id) | Out-Null; Start-Sleep -Seconds 3 }
+          }
+          if ($script:serial) {
+            Record 'android:emulator' 'PASS' "booted $script:serial (owned by this run)"
+            $script:flow = Join-Path $Root 'tests\android\flows\settings-smoke.yaml'
+          } else {
+            throw "boot_completed not reached (auto GPU + swiftshader). Try: emulator -avd $Avd -wipe-data, then -accel off"
+          }
+        }
+      } catch { Record 'android:emulator' 'FAIL' $_.Exception.Message }
+
+      if ($script:serial -and $script:flow) {
+        $env:ANDROID_DEVICE = $script:serial
+
+        try {
+          $mOutDir = "$Run\android\maestro"
+          New-Item -ItemType Directory -Force -Path $mOutDir | Out-Null
+          $xml = "$Run\android\maestro.xml"
+          $global:LASTEXITCODE = -1
+          $mout = & maestro --device $script:serial test --test-output-dir $mOutDir --format JUNIT --output $xml $script:flow 2>&1 | Out-String
+          $mexit = $global:LASTEXITCODE
+          $mout | Set-Content "$Run\android\maestro.log" -Encoding utf8
+          $png = @(Get-ChildItem $mOutDir -Recurse -File -Filter 'settings-smoke*.png' -ErrorAction SilentlyContinue)
+          if ($mexit -eq 0 -and (Test-Path $xml) -and $png.Count -gt 0) {
+            Record 'android:maestro' 'PASS' "$(Split-Path $script:flow -Leaf) on $script:serial (junit + $($png.Count) screenshot)"
+          } else {
+            $errs = (@($mout -split "`n" | Where-Object { $_ -match 'FAILED|Assertion|Error' } | Select-Object -First 2) -join ' | ')
+            Record 'android:maestro' 'FAIL' ("exit=$mexit junit=$(Test-Path $xml) png=$($png.Count) " + $errs)
+          }
+        } catch { Record 'android:maestro' 'FAIL' $_.Exception.Message }
+
+        try {
+          if (Test-PortOpen 4723) { throw 'port 4723 already in use (another Appium?) — refusing to hijack and kill it' }
+          $appiumCmd = Join-Path $env:APPDATA 'npm\appium.cmd'
+          if (-not (Test-Path $appiumCmd)) { throw "appium.cmd not found at $appiumCmd" }
+          $script:appium = Start-Process -FilePath $appiumCmd -ArgumentList @('--port', '4723', '--log-level', 'info') `
+            -RedirectStandardOutput "$Run\android\appium.log" -RedirectStandardError "$Run\android\appium.err.log" -PassThru -WindowStyle Hidden
+          $ready = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-RestMethod 'http://127.0.0.1:4723/status' -TimeoutSec 2; if ($r.value.ready) { $ready = $true; break } } catch { }
+          }
+          if (-not $ready) { throw 'appium server not ready on 4723' }
+          $global:LASTEXITCODE = -1
+          $out = & node (Join-Path $Root 'tests\android\appium-smoke.mjs') 2>&1 | Out-String
+          $aexit = $global:LASTEXITCODE
+          $out | Set-Content "$Run\android\appium-smoke.log" -Encoding utf8
+          $line = (@($out -split "`n" | Where-Object { $_ } | Select-Object -Last 1) -as [string]).Trim()
+          if ($aexit -eq 0) { Record 'android:appium' 'PASS' $line }
+          else { Record 'android:appium' 'FAIL' ("exit=$aexit " + $line) }
+        } catch { Record 'android:appium' 'FAIL' $_.Exception.Message }
+      }
+    } finally {
+      if ($script:appium) {
+        Stop-Tree $script:appium.Id
+        for ($i = 0; $i -lt 10 -and (Test-PortOpen 4723); $i++) { Start-Sleep -Seconds 1 }
+        if (Test-PortOpen 4723) { Write-Warning 'appium still listening on 4723 after cleanup' }
+      }
+      if ($script:owned -and $script:serial -and -not $KeepEmulator) {
+        & $adbExe -s $script:serial emu kill 2>&1 | Out-Null
+        for ($i = 0; $i -lt 15; $i++) {
+          Start-Sleep -Seconds 1
+          if (-not (Get-Process -Name 'qemu-system-x86_64', 'emulator' -ErrorAction SilentlyContinue)) { break }
+        }
+      }
+      if ($script:owned -and -not $KeepEmulator) { foreach ($p in $ourPids) { Stop-Tree $p } }
+    }
+  }
+
+  # ---------------------------------------------------------------- report
+  if ($Report) {
+    Write-Host "`n== report =="
+    Invoke-Section 'report' {
+      $resultFiles = @(Get-ChildItem $env:ALLURE_RESULTS_DIR -File -Filter '*-result.json' -ErrorAction SilentlyContinue)
+      if ($resultFiles.Count -eq 0) { throw "no test results in $env:ALLURE_RESULTS_DIR — run -Web first" }
+      $bad = 0
+      foreach ($f in $resultFiles) {
+        try { if ((Get-Content $f.FullName -Raw | ConvertFrom-Json).status -in @('failed', 'broken')) { $bad++ } } catch { $bad++ }
+      }
+      Push-Location $Root
+      try {
+        $global:LASTEXITCODE = -1
+        $rout = & allure generate $env:ALLURE_RESULTS_DIR --clean --single-file -o "$Run\allure-report" 2>&1 | Out-String
+        $rexit = $global:LASTEXITCODE
+        $rout | Set-Content "$Run\allure.log" -Encoding utf8
+        $html = "$Run\allure-report\index.html"
+        if ($rexit -ne 0 -or -not (Test-Path $html) -or (Get-Item $html).Length -lt 100000) { throw "allure generate failed (exit=$rexit)" }
+        if ($bad -gt 0) { throw "$bad of $($resultFiles.Count) results failed/broken — report is not evidence of success" }
+        Record 'report:allure' 'PASS' "$html ($($resultFiles.Count) results, $([math]::Round((Get-Item $html).Length/1KB)) KB)"
+      } finally { Pop-Location }
+    }
+  }
+} catch {
+  Record 'runner' 'FAIL' $_.Exception.Message
+} finally {
+  # retention: keep the newest runs, never touch diagnostics/manual
+  try {
+    $cut = (Get-Date).AddDays(-$KeepDays)
+    Get-ChildItem $E2ERoot -Directory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match '^\d{8}-\d{6}$' -and $_.LastWriteTime -lt $cut } |
+      ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+  } catch { Write-Warning "retention: $($_.Exception.Message)" }
+
+  $fails = @($results | Where-Object { $_.Result -eq 'FAIL' })
+  $warns = @($results | Where-Object { $_.Result -eq 'WARN' })
+  $skips = @($results | Where-Object { $_.Result -eq 'SKIP' })
+  Save-Summary $(if ($fails.Count -gt 0) { 'failed' } elseif ($skips.Count -gt 0) { 'passed-with-skips' } else { 'passed' })
+  Write-Host "`n== summary ($Run) =="
+  $results | Format-Table -AutoSize | Out-String | Write-Host
+  Write-Host ("PASS {0}  WARN {1}  SKIP {2}  FAIL {3}" -f @($results | Where-Object Result -eq 'PASS').Count, $warns.Count, $skips.Count, $fails.Count)
+  if ($fails.Count -gt 0) { exit 1 }
+  exit 0
+}
+
+
+
+
+
+
+

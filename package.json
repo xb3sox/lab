@@ -1,0 +1,16 @@
+{
+  "name": "lab-agent-automation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unified web/desktop/Android automation for the agent lab. Host-side only: no containers, no published ports.",
+  "scripts": {
+    "e2e:web": "set ALLURE_RESULTS_DIR=D:/lab-data/reports/e2e/manual/allure-results&& playwright test",
+    "e2e:report": "set JAVA_HOME=%LOCALAPPDATA%\\Programs\\lab-tools\\jdk21&& allure generate D:/lab-data/reports/e2e/manual/allure-results --clean -o D:/lab-data/reports/e2e/manual/allure-report",
+    "e2e:report:single": "set JAVA_HOME=%LOCALAPPDATA%\\Programs\\lab-tools\\jdk21&& allure generate D:/lab-data/reports/e2e/manual/allure-results --clean --single-file -o D:/lab-data/reports/e2e/manual/allure-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "allure-playwright": "3.14.0",
+    "@types/node": "^24.0.0"
+  }
+}

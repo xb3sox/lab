@@ -20,10 +20,22 @@ __pycache__/
 config/garage/garage.toml
 config/caddy/auth.caddyfile
 
+# agent automation: tool download staging (binaries live in %LOCALAPPDATA%\Programs\lab-tools),
+/.codegraph/
+# Playwright/Allure output (reports live in D:\lab-data\reports), generated per-agent configs
+/tools/
+test-results/
+allure-results/
+allure-report/
+.playwright/
+
 # local artifacts: scheduled-task exports, scratch/backup output, exported CA (README command)
 /lab-*.xml
 /caddy-root.crt
 *.bak
+*.bak-*
 *.tmp
 *.orig
 .zcode/
+
+

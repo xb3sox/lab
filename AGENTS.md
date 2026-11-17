@@ -73,6 +73,12 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
   Do not move hashes into `.env`: compose interpolates `$` there and mangles bcrypt.
 - `config/garage/garage.toml` (rpc_secret); `config/searxng/settings.yml` is a TEMPLATE that must keep
   the `ultrasecretkey` placeholder — the live secret file is `D:\lab-data\searxng\settings.yml`.
+- Agent MCP configs hold the Stitch API key (or a `${env:STITCH_API_KEY}` reference):
+  `~/.claude.json`, `~/.cursor/mcp.json`, `~/.dsh/dsh-mcp.json`, `~/.codex/config.toml`, plus their
+  `*.bak-*` siblings. `STITCH_API_KEY` is a User environment variable. These files are
+  inheritance-disabled (see the ACL recipe below); prune their backups, never commit them.
+  Never pass a key via `--header`/`add-json` on a shared or logged command line, and never put one in
+  a repo path (`C:\lab\.vscode\mcp.json` must keep `${env:STITCH_API_KEY}`).
 - Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`,
   `telegram-bot.txt` / `telegram-chat.txt`.
 - DeepSeek + Gemini keys are NOT set. When added: `compose/work/.env`, then restart `litellm`.
@@ -123,4 +129,5 @@ the old `lab-dns-run.ps1` wrapper is gone.
 | `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas |
 | `docs/VERIFICATION.md` | how to prove each phase |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |
+| `docs/AGENTS-AUTOMATION.md` | agent automation: web/desktop/Android tools, MCP sync, `scripts/e2e.ps1` |
 | `docs/RUNBOOK.md` | rebuild from bare Windows |

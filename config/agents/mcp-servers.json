@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "_notes": "Single source of truth for MCP servers. Rendered into Claude Code, Cursor, Codex, VS Code and DSH by scripts/sync-agents.ps1. No secrets here: headerSource pulls secret headers from an existing agent config at sync time. One tool per job: chrome-devtools=web, maestro=android, codegraph=code, stitch=design. playwright/agent-browser/agent-desktop/appium stay CLI-only (no MCP entry) to avoid duplicate drivers.",
+  "servers": {
+    "chrome-devtools": {
+      "transport": "stdio",
+      "command": "chrome-devtools-mcp",
+      "args": [],
+      "env": {},
+      "roles": [
+        "web"
+      ],
+      "enabled": true
+    },
+    "maestro": {
+      "transport": "stdio",
+      "command": "{{LAB_TOOLS}}\\maestro\\bin\\maestro.bat",
+      "args": [
+        "mcp",
+        "--no-viewer"
+      ],
+      "env": {
+        "JAVA_HOME": "{{LAB_TOOLS}}\\jdk21",
+        "ANDROID_HOME": "{{ANDROID_SDK}}",
+        "MAESTRO_CLI_NO_ANALYTICS": "1"
+      },
+      "roles": [
+        "android"
+      ],
+      "enabled": true
+    },
+    "codegraph": {
+      "transport": "stdio",
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp"
+      ],
+      "env": {},
+      "roles": [
+        "code"
+      ],
+      "enabled": true
+    },
+    "stitch": {
+      "transport": "streamable-http",
+      "url": "https://stitch.googleapis.com/mcp",
+      "headerSource": "dsh:stitch.headers",
+      "roles": [
+        "design"
+      ],
+      "enabled": true
+    }
+  },
+  "cliOnly": {
+    "web": [
+      "playwright (@playwright/test)",
+      "agent-browser",
+      "chrome-devtools-mcp (also MCP)"
+    ],
+    "desktop": [
+      "agent-desktop"
+    ],
+    "android": [
+      "maestro",
+      "appium + uiautomator2"
+    ]
+  }
+}

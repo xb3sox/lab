@@ -1,0 +1,11 @@
+appId: com.android.settings
+---
+# Dedicated-AVD flow (runner only uses this file for an emulator it booted itself).
+# Target API 30: the runner's default AVD is lab30 (Appium's UiAutomator2 cannot drive API 36).
+# API-agnostic step 2: Android 11 opens "Wi-Fi", Android 12+ opens "Internet".
+- launchApp:
+    clearState: true
+- assertVisible: "Network & internet"
+- tapOn: "Network & internet"
+- assertVisible: "Wi.Fi|Internet"
+- takeScreenshot: settings-smoke

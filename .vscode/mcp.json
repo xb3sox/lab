@@ -1,0 +1,40 @@
+{
+  "servers": {
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "chrome-devtools-mcp",
+      "args": [],
+      "env": {}
+    },
+    "codegraph": {
+      "type": "stdio",
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp"
+      ],
+      "env": {}
+    },
+    "maestro": {
+      "type": "stdio",
+      "command": "C:\\Users\\basem\\AppData\\Local\\Programs\\lab-tools\\maestro\\bin\\maestro.bat",
+      "args": [
+        "mcp",
+        "--no-viewer"
+      ],
+      "env": {
+        "JAVA_HOME": "C:\\Users\\basem\\AppData\\Local\\Programs\\lab-tools\\jdk21",
+        "ANDROID_HOME": "C:\\Users\\basem\\AppData\\Local\\Android\\Sdk",
+        "MAESTRO_CLI_NO_ANALYTICS": "1"
+      }
+    },
+    "stitch": {
+      "type": "http",
+      "url": "https://stitch.googleapis.com/mcp",
+      "headers": {
+        "X-Goog-Api-Key": "${env:STITCH_API_KEY}"
+      }
+    }
+  },
+  "inputs": []
+}

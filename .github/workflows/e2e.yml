@@ -1,0 +1,62 @@
+name: e2e
+
+# CI is a static/config gate only: the web suite targets the lab's internal Caddy vhosts
+# (*.lab.internal) and the Android suite needs an emulator, so real runs stay on the lab host:
+#   C:\lab\scripts\e2e.ps1 -All            (verify + web + desktop + report)
+#   C:\lab\scripts\e2e.ps1 -Android        (opt-in, needs a bootable device)
+# The repo has no git remote yet, so this workflow is validated locally (YAML parse, actionlint,
+# node --check), not by an actual Actions run.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ALLURE_RESULTS_DIR: ${{ github.workspace }}/allure-results
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Playwright config + test discovery
+        run: npx playwright test --list
+      - name: Node syntax (runner, appium smoke, DNS task is CommonJS)
+        run: |
+          node --check tests/android/appium-smoke.mjs
+          node --check scripts/lab-dns.js
+      - name: Maestro flow YAML parses
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python3 - <<'PY'
+          import yaml, glob
+          for f in sorted(glob.glob('tests/android/flows/*.yaml')):
+              docs = list(yaml.safe_load_all(open(f, encoding='utf-8')))
+              assert len(docs) >= 2 and docs[0].get('appId'), f
+              print('ok', f, len(docs), 'docs')
+          PY
+      - name: MCP config is valid JSON with the managed servers
+        run: |
+          node -e "const c=require('./config/agents/mcp-servers.json');const need=['chrome-devtools','maestro','codegraph','stitch'];for(const n of need){if(!c.servers[n])throw new Error('missing '+n)}if(JSON.stringify(c).includes('X-Goog-Api-Key'))throw new Error('secret in committed config');console.log('mcp config ok')"
+      - name: No credentials in tracked files
+        run: |
+          set -e
+          hits=$(git ls-files -z | xargs -0 grep -InE 'AQ\.Ab|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}' 2>/dev/null || true)
+          if [ -n "$hits" ]; then echo "$hits"; echo 'credential found in a tracked file'; exit 1; fi
+          echo 'no credentials in tracked files'
+      - name: Only Caddy publishes ports
+        run: |
+          set -e
+          files=$(grep -Rl --include='*.yaml' -E '^[[:space:]]+ports:' compose/ || true)
+          echo "files with ports: ${files:-none}"
+          if [ -n "$files" ] && [ "$files" != "compose/core/compose.yaml" ]; then
+            echo 'ports: declared outside compose/core/compose.yaml'; exit 1
+          fi
+          owners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/core/compose.yaml | sort -u)
+          echo "services with ports: $owners"
+          [ "$owners" = "caddy:" ] || { echo 'ports: only caddy may publish'; exit 1; }
