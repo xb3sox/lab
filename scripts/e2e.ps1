@@ -30,7 +30,7 @@ $LabTools = Join-Path $env:LOCALAPPDATA 'Programs\lab-tools'
 $Sdk      = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
 $E2ERoot  = 'D:\lab-data\reports\e2e'
 $Run      = Join-Path $E2ERoot (Get-Date -Format 'yyyyMMdd-HHmmss')
-$Avd      = 'lab30'   # API 30: UiAutomator2 9.2.1 cannot initialise on API 36; the android-34 image here is unbootable
+$Avd      = 'Pixel_8_API35'   # Pixel 8 / API 35: both Maestro and UiAutomator2 work; API 36 breaks Appium, API 34 is unbootable here
 $DshUrl   = 'http://127.0.0.1:64371'
 $Summary  = Join-Path $Run 'summary.json'
 
@@ -287,6 +287,17 @@ try {
         }
       } catch { Record 'android:emulator' 'FAIL' $_.Exception.Message }
 
+      # UiAutomator2 9.2.1 does not reliably install its settings helper on this host (sessions then
+      # fail with "Activity class io.appium.settings/.Settings does not exist"). Install it ourselves
+      # on an emulator we own; on a reused device we never install anything.
+      if ($script:serial -and $script:owned) {
+        $settingsApk = @(Get-ChildItem "$HOME\.appium\node_modules\appium-uiautomator2-driver" -Recurse -Filter 'settings_apk-debug.apk' -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($settingsApk.Count -gt 0) {
+          $inst = & $adbExe -s $script:serial install -r -g $settingsApk[0].FullName 2>&1 | Out-String
+          Record 'android:settings-apk' $(if ($inst -match 'Success') {'PASS'} else {'FAIL'}) ($inst.Trim())
+        } else { Record 'android:settings-apk' 'WARN' 'settings_apk-debug.apk not found in the uiautomator2 driver' }
+      }
+
       if ($script:serial -and $script:flow) {
         $env:ANDROID_DEVICE = $script:serial
 
@@ -389,6 +400,8 @@ try {
   if ($fails.Count -gt 0) { exit 1 }
   exit 0
 }
+
+
 
 
 

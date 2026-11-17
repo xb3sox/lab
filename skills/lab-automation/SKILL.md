@@ -44,10 +44,10 @@ Exit 1 on any FAIL. `summary.json` (in `D:\lab-data\reports\e2e\<timestamp>\`) s
   verdict.
 - Desktop: exit 2 = SKIP. It SKIPs when any Notepad window is already open (it will not touch user
   data) and needs an interactive, unlocked session.
-- Android works on AVD **`lab30`** (API 30): `-Android` boots it (~100 s), runs Maestro + Appium, then
-  shuts it down. Do not use the `demulator`/API-34 AVD (unbootable image) or API 36 (UiAutomator2
-  9.2.1 cannot init `io.appium.settings` there). Android 11 writes `Wi‑Fi` with a non-breaking
-  hyphen, so flows assert `Wi.Fi|Internet`.
+- Android works on AVD **`Pixel_8_API35`** (Pixel 8, API 35): `-Android` boots it (~100 s), runs
+  Maestro + Appium, then shuts it down. Recreate the API-30 `lab30` fallback if needed. Avoid API 36 (UiAutomator2 9.2.1
+  cannot init `io.appium.settings`) and the `demulator`/API-34 AVD (unbootable image here).
+  Flows assert `Wi.Fi|Internet` because Android 11 writes `Wi‑Fi` with a non-breaking hyphen. The runner pre-installs the UiAutomator2 settings helper on its own emulator; if an Appium session dies with "io.appium.settings/.Settings does not exist", that install did not happen.
 - With a phone/other emulator already attached the runner reuses it read-only: it never kills or
   wipes a device it did not start, and refuses to hijack an Appium already on 4723.
 - Maestro + Allure need Java: `%LOCALAPPDATA%\Programs\lab-tools\jdk21`. MCP stdio entries carry
@@ -62,5 +62,8 @@ Exit 1 on any FAIL. `summary.json` (in `D:\lab-data\reports\e2e\<timestamp>\`) s
   scheduled DNS task dies.
 - Existing gate (`scripts/lint.ps1`, `scripts/selftest.ps1`) must stay green; this framework touches
   no compose file.
+
+
+
 
 

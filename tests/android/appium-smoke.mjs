@@ -33,16 +33,30 @@ const caps = {
       'appium:forceAppLaunch': true,
       'appium:noReset': false,
       'appium:newCommandTimeout': 120,
+      // cold emulators are slow: the settings helper and the UiAutomator2 server need headroom
+      'appium:adbExecTimeout': 60000,
+      'appium:uiautomator2ServerLaunchTimeout': 60000,
+      'appium:uiautomator2ServerInstallTimeout': 120000,
     },
   },
 };
 
-const created = await req('/session', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(caps),
-});
-if (!created.ok) throw new Error(`session failed ${created.status}: ${created.text.slice(0, 300)}`);
+// First session on a cold emulator can lose the race with the settings helper; retry a few times.
+let created = null;
+for (let attempt = 1; attempt <= 3; attempt++) {
+  created = await req('/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(caps),
+  });
+  if (created.ok) break;
+  console.error(`session attempt ${attempt} failed ${created.status}: ${created.text.slice(0, 200)}`);
+  if (attempt < 3) await new Promise((r) => setTimeout(r, 10_000));
+}
+if (!created?.ok) {
+  await fs.writeFile(`${outDir}/appium-session-error.json`, String(created?.text ?? ''), 'utf8').catch(() => {});
+  throw new Error(`session failed ${created?.status}: ${String(created?.text).slice(0, 300)}`);
+}
 const id = created.json.value.sessionId;
 console.log(`session ${id} on ${serial}`);
 
@@ -92,6 +106,8 @@ try {
   }
 }
 if (failures > 0) process.exitCode = 1;
+
+
 
 
 

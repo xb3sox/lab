@@ -18,15 +18,21 @@ compose changes.** Tools live in `%LOCALAPPDATA%\Programs\lab-tools`; reports in
 | agent-browser / agent-desktop | 0.39.2 / 1.2.0 | `%APPDATA%\npm` |
 
 Android: SDK `%LOCALAPPDATA%\Android\Sdk` with `cmdline-tools` (sdkmanager/avdmanager), adb,
-emulator 37.2. AVD: **`lab30`** (API 30, google_apis_playstore, x86) — booted cold in ~100 s by the
-runner, Maestro + Appium pass, emulator is shut down afterwards.
+emulator 37.2. Default AVD: **`Pixel_8_API35`** (Pixel 8, API 35 google_apis x86_64) — boots cold in
+~100 s, Maestro + Appium both pass, emulator is shut down afterwards. `lab30` (API 30) was the earlier fallback; recreate it with
+`sdkmanager "system-images;android-30;google_apis_playstore;x86"` + `avdmanager create avd -n lab30 -k "…" -d pixel_5` if API 35 ever breaks.
 
 AVD facts learned the hard way:
+- API 35 is the newest image where UiAutomator2 9.2.1 works; on API 36 it cannot start
+  `io.appium.settings`, so Appium fails there (Maestro alone is fine).
 - The pre-existing `android-34` image on this host cannot boot (`init: Failed to mount required
   partitions early … InitFatalReboot: signal 6`); its AVD (`demulator`) was left untouched.
-- An API 36 image boots, but UiAutomator2 9.2.1 cannot start `io.appium.settings` there, so Appium
-  fails. API 30 is the version both frameworks support here; `lab36` exists for Maestro-only work.
-- Android 11 labels Wi-Fi with a non-breaking hyphen (`Wi‑Fi`), so flows assert `Wi.Fi|Internet`.
+- Android 11 writes `Wi‑Fi` with a non-breaking hyphen, so flows assert `Wi.Fi|Internet`
+  (matches `Wi-Fi` on 11 and `Internet` on 12+).
+- UiAutomator2 9.2.1 does not reliably install its `io.appium.settings` helper here (sessions then
+  fail with "Activity class io.appium.settings/.Settings does not exist"). The runner pre-installs
+  `settings_apk-debug.apk` from the driver bundle on an emulator it owns (`android:settings-apk`);
+  it never installs anything on a reused device.
 - `codegraph index` exists for `C:\lab` (73 files, 4.6k nodes), so code intelligence works now.
 
 ## One MCP source, five agents
@@ -63,7 +69,7 @@ login shell, and the viewer would open a port.
 ```powershell
 pwsh -File C:\lab\scripts\e2e.ps1 -Verify     # versions + MCP registration (Connected) + live DSH status
 pwsh -File C:\lab\scripts\e2e.ps1 -All        # verify + web + desktop + Android + report
-pwsh -File C:\lab\scripts\e2e.ps1 -Android    # boots AVD lab30, Maestro + Appium, then shuts it down
+pwsh -File C:\lab\scripts\e2e.ps1 -Android    # boots AVD Pixel_8_API35, Maestro + Appium, then shuts it down
 ```
 
 Each run writes `D:\lab-data\reports\e2e\<timestamp>\` with `summary.json` (`status: running` is
@@ -80,7 +86,7 @@ window — a pre-existing Notepad means SKIP, never touch), `tests/android` (ded
 Runner guarantees: `-Report` fails on zero results **and** on any `failed`/`broken` result (a green
 report can no longer outlive a red suite); `-Android` reuses — never kills — a device the human
 started, refuses to hijack an Appium already on 4723, kills only PIDs it spawned (`taskkill /T`),
-never restarts the adb server, never wipes AVD data. `-All` now includes Android because AVD `lab30` boots reliably; a failing section becomes a FAIL row
+never restarts the adb server, never wipes AVD data. `-All` includes Android because `Pixel_8_API35` boots reliably; a failing section becomes a FAIL row
 instead of aborting the run.
 
 ## Shared skills
@@ -115,6 +121,9 @@ actionlint).**
 - Do not add `"type": "module"` to `package.json`: `scripts/lab-dns.js` is CommonJS and the
   `lab-dns` scheduled task breaks at its next run (caught during QA).
 - The desktop suite SKIPs while any Notepad window is open (it refuses to touch user data).
+
+
+
 
 
 
