@@ -91,11 +91,11 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 - n8n CLI runs need `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=…`.
 - SearXNG reads a host-generated `D:\lab-data\searxng\settings.yml` (git holds only the template).
 - Whisper image is local: rebuild it, never pull it; model at `D:\lab-data\whisper\ggml-small.bin`.
-- Delete the old `onerahmet/openai-whisper-asr-webservice` image (4.9 GB rollback) once confident.
+  The old `onerahmet/openai-whisper-asr-webservice` rollback image is already gone — no rollback left.
 - **Never** run `docker image prune` / `docker system prune --all`: digest-pinned images
   (`ghcr.io/...@sha256`, `@sha256`-only pins) are untagged in `docker images`, so prune treats them as
   dangling and deletes anything not currently running — and re-pulling a digest is unreliable here
-  (ghcr blobs throttled). The old `onerahmet` whisper image is rollback until deleted on purpose.
+  (ghcr blobs throttled).
 - Reclaiming disk is the *other* direction: the vhdx never shrinks on its own (it was 90.7 GB for 47.8 GB
   of data). Use `scripts/compact-docker-disk.ps1` elevated — it stops Docker Desktop, compacts, restarts,
   and every container comes back on its own (`restart: unless-stopped`).
