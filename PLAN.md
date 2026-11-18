@@ -7,7 +7,7 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 
 ## State at handoff (verified 2026-11-16, re-verify before trusting)
 
-- 23 containers in 13 stacks, none unhealthy; only Caddy publishes ports.
+- 23 containers in 4 compose projects (core, work, heavy, apps), none unhealthy; only Caddy publishes ports.
 - 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
   `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200,
   `chat` 200 (open-webui, locally built).
@@ -31,7 +31,7 @@ official v0.13.3 release tarball with the project's own Dockerfile:
 `compose/apps/open-webui/Dockerfile` (upstream file, two marked adaptations: source tarball instead of
 build context, and `uv` from PyPI instead of the ghcr build-context mount; bases pinned to
 `node:22-alpine3.20@sha256:2289fb1f…` and `python:3.12-slim-trixie@sha256:5e2bdb1b…`).
-Recipe: `docker compose --project-directory C:\lab\compose\apps\open-webui build` (~24 min; 4.64 GB),
+Recipe: `docker compose --project-directory C:\lab\compose\apps build open-webui` (~24 min; 4.64 GB),
 then `up -d`; first boot initialises SQLite under `D:\lab-data\open-webui` (~2 min).
 Same documented local-build exception as whisper. Earlier: `f48e846` hosts script exact-match + prune ·
 `e608240` HANDOFF folded into the core docs and deleted ·

@@ -5,7 +5,7 @@ shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tails
 Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (never in git).
 Workflows are code.
 
-Baseline — re-verify, never trust prose: **23 containers in 13 stacks · 13 Caddy sites, 13 live
+Baseline — re-verify, never trust prose: **23 containers in 4 compose projects (core, work, heavy, apps) · 13 Caddy sites, 13 live
 vhosts · 18 Uptime Kuma monitors, all UP · 145 CRITICAL (107 fixable) / 4056 HIGH over 23 images
 (refresh 2026-11-16 17:50: umami bumped to 3.5.0 `13 -> 0` criticals; ComfyUI is 106/90/1972 and
 needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
@@ -90,7 +90,7 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
 ## Verify
 
 ```powershell
-pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (13 compose files, 13 Caddy sites)
+pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (14 compose files, 13 Caddy sites)
 pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 ```

@@ -291,7 +291,7 @@ a key exists. Never paste a key into a shell command that gets logged; use the c
 4. Rebuild and check the report:
 
 ```powershell
-docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
+docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
 docker exec content-factory python -c "import motion, json; print(json.dumps(motion.describe('kling_kie'), indent=2))"
 # expect: "configured": true, "endpoint": "https://api.kie.ai", "provisional": true
 ```

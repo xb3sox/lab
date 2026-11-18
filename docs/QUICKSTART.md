@@ -204,7 +204,7 @@ model-cache volume (`tts_ttsdata`, re-downloads on start).
 2. **Turn dry-run off** — add `PUBLISH_DRY_RUN=0` to the same `.env` (the compose default is
    `${PUBLISH_DRY_RUN:-1}`). Without this a token alone still stops every publication at
    `processing`.
-3. **Apply** — `docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build`
+3. **Apply** — `docker compose --project-directory C:\lab\compose\apps up -d --build content-factory`
    (a plain restart keeps the old environment).
 4. **Gate** — `pwsh -File C:\lab\scripts\go-live-check.ps1 -Require buffer` must exit 0, then
    `pwsh -File C:\lab\scripts\system-selftest.ps1`.

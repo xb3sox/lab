@@ -20,15 +20,15 @@ $problems = New-Object System.Collections.ArrayList
 function Fail($msg) { $problems.Add($msg) | Out-Null; if (-not $Quiet) { Write-Host "FAIL $msg" -ForegroundColor Red } }
 
 # ---- compose files -------------------------------------------------------------------------
-# Proven capabilities, keyed <stack dir>:<service>. Built from what the running stacks need:
+# Proven capabilities, keyed <service>. Built from what the running stacks need:
 # caddy binds low ports; postgres/redis/comfyui/postiz chown+setuid their dirs; kuma does too.
 $capAllow = @{
-    'core:caddy'       = @('NET_BIND_SERVICE')
-    'core:postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
-    'core:redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
-    'core:uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
-    'heavy:comfyui'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
-    'postiz:postiz'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'caddy'       = @('NET_BIND_SERVICE')
+    'postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
+    'comfyui'     = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'postiz'      = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
 }
 # Network isolation: these services may sit on exactly one network (see docs/ARCHITECTURE.md "Routing").
 $singleNet = @{ browserless = 'core_render'; comfyui = 'core_gpu' }
@@ -56,7 +56,7 @@ foreach ($f in $composeFiles) {
         }
         $caps = @($svc.cap_drop)
         if ($caps -notcontains 'ALL') { Fail "$($f.Name):$name missing cap_drop: [ALL]" }
-        $allowedCaps = @($capAllow["$($f.Directory.Name):$name"])
+        $allowedCaps = @($capAllow[$name])
         foreach ($cap in @($svc.cap_add)) {
             if ($cap -and $allowedCaps -notcontains $cap) { Fail "$($f.Name):$name cap_add not allowlisted: $cap" }
         }

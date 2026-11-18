@@ -536,15 +536,15 @@ desktop use or from Ollama.
 (entrypoint upgrades ComfyUI to v0.3.77 + ComfyUI-GGUF); `docker exec comfyui nvidia-smi` shows the
 GTX 1060; ComfyUI listens on `18188` (`expose`, never published).
 
-### 6.4 apps (one tenant per compose file; `stack.ps1 up <app>` starts these)
+### 6.4 apps (one project, ten tenant fragments; `stack.ps1 up <tenant>` scopes the services)
 
 ```powershell
 # content-factory, whisper and open-webui are the only images any compose file builds
-docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
-docker compose --project-directory C:\lab\compose\apps\whisper up -d --build
+docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
+docker compose --project-directory C:\lab\compose\apps up -d --build whisper-asr
 # open-webui is a local build too (ghcr layers never fetch here): ~24 min, 4.64 GB, upstream
 # Dockerfile + v0.13.3 tarball. First boot initialises SQLite (~2 min).
-docker compose --project-directory C:\lab\compose\apps\open-webui up -d --build
+docker compose --project-directory C:\lab\compose\apps up -d --build open-webui
 foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') {
   docker compose --project-directory "C:\lab\compose\apps\$a" up -d
 }
@@ -764,7 +764,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 9 | **Bare `lab.internal` hosts entry** | the pre-2026-11-15 `hosts-admin.ps1` compared substrings, so `lab.internal` looked present and the stale `ask.lab.internal` was never removed | fixed 2026-11-15: the script matches exactly and prunes stale names; the live file has all 13 entries (2026-11-16) — re-run elevated only when a vhost name changes |
 | 10 | **Tailscale IP is literal** | `compose/core` publishes `100.83.176.115:443` and `lab-dns.js` defaults to that IP | a new tailnet IP means editing both before Step 6 |
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
-| 12 | **`stack.ps1` app mode** | `stack.ps1 up <app>` resolves `core|work|heavy` then `apps/<app>`; `all` starts every stack including the GPU one | prefer `up core`/`up work`; `up all` takes the GPU and ~7 GB RAM. Build stacks still need explicit `--build` (6.4) |
+| 12 | **Tenant dirs are fragments** | files under `apps/` are pulled into the `apps` project by `include`; running `docker compose --project-directory ...\apps\<tenant> up` starts a **second** project and collides on `container_name` | use `stack.ps1 up <tenant>` or `--project-directory ...\apps up -d <service>`; never add `name:` to a fragment (volume rename) |
 | 13 | **Docker VHD is not backed up** | volumes live in `docker_data.vhdx` on `C:`; only the `vol-*` tars are restorable | the tars + `pg_dumpall` are the restore path, and they are on the same disk |
 | 14 | **Offsite does not exist** | one disk failure loses everything; RPO 24 h | do not claim otherwise; offsite USB/restic is user-owned and not built |
 | 15 | **`core_data` has no internet** | containers only on `data` cannot pull models/updates | that is the design: pull through `core_edge` (ollama/litellm are on `edge`) |

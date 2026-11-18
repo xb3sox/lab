@@ -1,39 +1,68 @@
 param(
   [ValidateSet('up','down','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
-  [string]$Mode = 'all'   # all | core | work | heavy | apps/<name> | <app>
+  [string]$Mode = 'all'   # all | core | work | heavy | apps | <tenant-name>
 )
 
 $ErrorActionPreference = 'Stop'
 $root = 'C:\lab\compose'
+$appsDir = Join-Path $root 'apps'
+
+# 4 tiers = 4 compose projects: core, work, heavy, apps (tenants are included into `apps`).
+function Get-Tiers {
+  Get-ChildItem $root -Directory |
+    Where-Object { Test-Path (Join-Path $_.FullName 'compose.yaml') } |
+    ForEach-Object { $_.FullName } | Sort-Object
+}
+$tiers = @(Get-Tiers)
 
 function Resolve-Stacks([string]$m) {
-  if ($m -eq 'all') {
-    return Get-ChildItem $root -Recurse -Filter compose.yaml |
-      Where-Object { $_.FullName -notmatch '_template' } |
-      ForEach-Object { $_.DirectoryName } | Sort-Object
+  if ($m -eq 'all') { return $tiers }
+  $tier = Join-Path $root $m
+  if (Test-Path (Join-Path $tier 'compose.yaml')) { return @($tier) }
+  if (Test-Path (Join-Path $appsDir "$m\compose.yaml")) { return @($appsDir) }
+  throw "no stack '$m' (core | work | heavy | apps | <tenant> | all)"
+}
+
+# Tenant mode: a tenant dir under apps/ is a fragment of the `apps` project, so the
+# operation is scoped to the services that fragment declares.
+function Get-FragmentServices([string]$tenant) {
+  $svc = @(); $in = $false
+  foreach ($line in Get-Content (Join-Path $appsDir "$tenant\compose.yaml")) {
+    if ($line -match '^services:\s*$') { $in = $true; continue }
+    if ($in -and $line -match '^\S') { $in = $false }
+    if ($in -and $line -match '^  ([A-Za-z0-9_-]+):\s*$') { $svc += $Matches[1] }
   }
-  foreach ($d in @((Join-Path $root $m), (Join-Path $root "apps\$m"))) {
-    if (Test-Path (Join-Path $d 'compose.yaml')) { return @($d) }
-  }
-  throw "no stack '$m' (core | work | heavy | <app> | apps/<app> | all)"
+  return $svc
 }
 
 $dirs = @(Resolve-Stacks $Mode)
+$scope = @()
+if ($dirs.Count -eq 1 -and $dirs[0] -eq $appsDir -and $Mode -ne 'apps') {
+  $scope = @(Get-FragmentServices $Mode)
+  if ($scope.Count -eq 0) { throw "no services found in apps\$Mode\compose.yaml" }
+  Write-Host "== apps\$Mode ($($scope -join ', ')) ==" -ForegroundColor Cyan
+}
 
 if ($Action -eq 'status') {
   $proj = @{}
   foreach ($d in $dirs) { $proj[(Split-Path $d -Leaf)] = $d }
-  $rows = docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Names}}|{{.Status}}' |
+  docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Names}}|{{.Status}}' |
     ForEach-Object {
       $p, $n, $s = $_ -split '\|', 3
-      if ($Mode -eq 'all' -or $proj.ContainsKey($p)) {
-        [pscustomobject]@{ Stack = $p; Container = $n; Status = $s }
-      }
-    }
-  $rows | Sort-Object Stack, Container | Format-Table -AutoSize
+      if ($Mode -eq 'all' -or $proj.ContainsKey($p)) { [pscustomobject]@{ Stack = $p; Container = $n; Status = $s } }
+    } | Sort-Object Stack, Container | Format-Table -AutoSize
   $used = docker stats --no-stream --format '{{.Name}}	{{.MemUsage}}	{{.CPUPerc}}' 2>$null
   if ($used) { Write-Host '== resources ==' -ForegroundColor Cyan; $used }
+  exit 0
+}
+
+if ($Action -eq 'list') {
+  foreach ($d in $dirs) {
+    $n = Split-Path $d -Leaf
+    $svc = @(docker compose --project-directory $d config --services) -join ' '
+    Write-Host ("{0,-6} {1,-52}" -f $n, $svc)
+  }
   exit 0
 }
 
@@ -42,21 +71,10 @@ if ($Action -eq 'up') {
   if ($LASTEXITCODE -ne 0) { throw 'invariant lint failed - not starting (run C:\lab\scripts\lint.ps1)' }
 }
 
-if ($Action -eq 'list') {
-  # Declared inventory (works with Docker stopped): one dir = one compose project.
-  foreach ($d in $dirs) {
-    $n = Split-Path $d -Leaf
-    $tier = if ($n -in @('core', 'work', 'heavy')) { $n } else { 'app' }
-    $svc = @(docker compose --project-directory $d config --services) -join ' '
-    Write-Host ("{0,-6} {1,-20} {2}" -f $tier, $n, $svc)
-  }
-  exit 0
-}
-
 if ($Action -eq 'audit') {
-  # Structure drift: repo stack dirs vs what Docker actually runs.
+  # Structure drift: repo tiers vs what Docker actually runs.
   $known = @{}
-  foreach ($d in $dirs) { $known[(Split-Path $d -Leaf)] = $d }
+  foreach ($d in $tiers) { $known[(Split-Path $d -Leaf)] = $d }
   $live = docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Names}}|{{.Status}}' |
     ForEach-Object { $p, $svc, $n, $s = $_ -split '\|', 4; [pscustomobject]@{ Project = $p; Service = $svc; Name = $n; Status = $s } }
   $bad = 0
@@ -70,36 +88,34 @@ if ($Action -eq 'audit') {
     $missing = $declared | Where-Object { $running -notcontains $_ }
     $extra = $running | Where-Object { $declared -notcontains $_ }
     $unhealthy = @($g.Group | Where-Object { $_.Status -match 'unhealthy|Restarting|Exited' })
-    $tier = if ($g.Name -in @('core', 'work', 'heavy')) { $g.Name } else { 'app' }
     $hc = @(docker inspect --format '{{if .Config.Healthcheck}}x{{end}}' @($g.Group.Name) 2>$null | Where-Object { $_ -eq 'x' }).Count
     $status = if ($missing.Count -or $extra.Count -or $unhealthy.Count) { 'DRIFT' } else { 'ok' }
     if ($status -eq 'DRIFT') { $bad++ }
-    Write-Host ("{0,-7} {1,-18} tier={2,-5} services={3}/{4} healthchecks={5}" -f $status, $g.Name, $tier, $running.Count, $declared.Count, $hc)
+    Write-Host ("{0,-7} {1,-8} services={2}/{3} healthchecks={4}" -f $status, $g.Name, $running.Count, $declared.Count, $hc)
     foreach ($m in $missing) { Write-Host "        missing service: $m" -ForegroundColor Red }
-    foreach ($e in $extra) { Write-Host "        orphan container: $e (compose does not declare it)" -ForegroundColor Red }
+    foreach ($e in $extra) { Write-Host "        orphan container: $e (project does not declare it)" -ForegroundColor Red }
     foreach ($u in $unhealthy) { Write-Host "        $($u.Name): $($u.Status)" -ForegroundColor Red }
   }
   foreach ($k in $known.Keys) {
     if ($live.Project -notcontains $k) { Write-Host "DOWN    $k (declared in repo, nothing running)" -ForegroundColor Yellow; $bad++ }
   }
-  $loose = @($live | Where-Object { -not $_.Project })
-  foreach ($l in $loose) { Write-Host "EXTERNAL  $($l.Name): no compose project label" -ForegroundColor Yellow }
+  foreach ($l in @($live | Where-Object { -not $_.Project })) { Write-Host "EXTERNAL  $($l.Name): no compose project label" -ForegroundColor Yellow }
   if ($bad -eq 0) { Write-Host 'audit: no drift' -ForegroundColor Green } else { Write-Host "audit: $bad stack(s) need attention" -ForegroundColor Yellow; exit 1 }
   exit 0
 }
 
 foreach ($dir in $dirs) {
-  Write-Host "== $(Split-Path $dir -Leaf) ==" -ForegroundColor Cyan
+  if (-not $scope) { Write-Host "== $(Split-Path $dir -Leaf) ==" -ForegroundColor Cyan }
   switch ($Action) {
     'up' {
       docker compose --project-directory $dir config --quiet
       if ($LASTEXITCODE -ne 0) { throw "compose config invalid in $dir - not starting" }
-      docker compose --project-directory $dir up -d --remove-orphans
+      docker compose --project-directory $dir up -d --remove-orphans @scope
     }
-    'down'    { docker compose --project-directory $dir down }
-    'restart' { docker compose --project-directory $dir restart }
-    'pull'    { docker compose --project-directory $dir pull }
-    'logs'    { docker compose --project-directory $dir logs --tail 60 }
+    'down'    { docker compose --project-directory $dir down @scope }
+    'restart' { docker compose --project-directory $dir restart @scope }
+    'pull'    { docker compose --project-directory $dir pull @scope }
+    'logs'    { docker compose --project-directory $dir logs --tail 60 @scope }
   }
   if ($LASTEXITCODE -ne 0) { throw "$Action failed in $dir" }
 }

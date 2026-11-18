@@ -45,7 +45,7 @@ To enable auth later:
 
 1. Generate a key and put `KOKORO_API_KEY=<value>` in `C:\lab\compose\apps\tts\.env` (gitignored — never
    commit it; ACL-lock the file: `icacls <path> /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "$env:USERNAME:(F)"`).
-2. `docker compose --project-directory C:\lab\compose\apps\tts up -d` (env changes recreate the container).
+2. `docker compose --project-directory C:\lab\compose\apps up -d tts` (env changes recreate the container).
 3. Put the same value as `TTS_API_KEY` in `C:\lab\compose\apps\content-factory\.env` and restart
    `content-factory`; the render client sends `Authorization: Bearer $TTS_API_KEY`.
 
@@ -67,7 +67,7 @@ binary audio with the matching `Content-Type`. Also `GET /v1/voices`, `GET /v1/m
 Start:
 
 ```powershell
-docker compose --project-directory C:\lab\compose\apps\tts up -d
+docker compose --project-directory C:\lab\compose\apps up -d tts
 docker ps --filter name=tts --format '{{.Names}}\t{{.Status}}'
 # tts	Up (healthy)    # first start downloads the model (~313 MB) in ~60 s
 ```
@@ -116,13 +116,13 @@ docker stats --no-stream tts                        # RAM
 docker pull hwdsl2/kokoro-server:latest
 docker image inspect --format '{{index .RepoDigests 0}}' hwdsl2/kokoro-server:latest
 #   paste into compose.yaml, then:
-docker compose --project-directory C:\lab\compose\apps\tts up -d
+docker compose --project-directory C:\lab\compose\apps up -d tts
 ```
 
 Rollback:
 
 ```powershell
-docker compose --project-directory C:\lab\compose\apps\tts down
+docker compose --project-directory C:\lab\compose\apps stop tts
 ```
 
 `down` stops and removes the container and leaves the `tts_ttsdata` model cache (add `-v` to drop it;

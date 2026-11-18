@@ -137,7 +137,7 @@ and put `HEDRA_API_KEY=...` in `C:\lab\compose\apps\content-factory\.env`. The D
 carry the module (`COPY ... lipsync.py ./`). Then rebuild:
 
 ```powershell
-docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
+docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
 docker exec content-factory python -c "import lipsync, json; print(json.dumps(lipsync.describe(), indent=2))"
 # expect: "configured": true, "endpoint": "https://api.hedra.com", "provisional": true
 ```
@@ -349,7 +349,7 @@ docker exec postgres psql -U postgres -d factory -c "delete from asset where fil
 Remove-Item 'C:\lab\apps\content-factory\lipsync.py','C:\lab\apps\content-factory\test_lipsync.py','C:\lab\docs\APP-LIPSYNC.md' -Force
 # remove the hedra_lipsync record from providers.py (+ "lipsync" in JOBS/PREFERENCE) and its tests
 # remove HEDRA_API_KEY / HEDRA_API_URL from compose/apps/content-factory (compose + .env)
-docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
+docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
 ```
 
 No container, network, port or package was added, so nothing else has to be undone. Rows inserted by

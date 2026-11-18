@@ -68,9 +68,9 @@ Step 'lint (compiled invariants)' {
 }
 
 # ---- b. every stack renders ----------------------------------------------------------------
-Step 'compose render (5 stacks)' {
+Step 'compose render (4 projects)' {
     $bad = @()
-    foreach ($d in @('core', 'work', 'heavy', 'apps\content-factory', 'apps\postiz')) {
+    foreach ($d in @('core', 'work', 'heavy', 'apps')) {
         docker compose --project-directory (Join-Path $repo "compose\$d") config --quiet 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { $bad += $d }
     }

@@ -3,7 +3,7 @@
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
 
-**23 containers in 13 stacks · 13 Caddy sites, 13 live vhosts · 18 Uptime Kuma monitors, all UP.**
+**23 containers in 4 compose projects (core, work, heavy, apps) · 13 Caddy sites, 13 live vhosts · 18 Uptime Kuma monitors, all UP.**
 Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a local build
 (`open-webui:local`, v0.13.3) because its ghcr layers do not fetch from this host.
 
@@ -88,7 +88,7 @@ C:\lab\scripts\stack.ps1 list                # declared inventory (13 projects),
 C:\lab\scripts\stack.ps1 audit               # drift: missing services, orphans, unhealthy, foreign projects
 C:\lab\scripts\stack.ps1 up all              # lint, then every stack (core auto-starts at login; work/heavy are on demand)
 C:\lab\scripts\stack.ps1 up core             # one group: core | work | heavy
-C:\lab\scripts\stack.ps1 up twenty           # one app stack: apps/<app> or bare <app>
+C:\lab\scripts\stack.ps1 up twenty           # one tenant inside the apps project (scoped services)
 ```
 
 `*.lab.internal` needs either the Caddy root CA trusted on this host (per-user) or `curl --resolve`:

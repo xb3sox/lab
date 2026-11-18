@@ -1,4 +1,3 @@
-name: searxng
 
 networks:
   edge:

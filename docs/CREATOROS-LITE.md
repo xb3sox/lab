@@ -96,7 +96,7 @@ Services from the plan are now real, not recommendations:
 
 Evidence: `CREATOROS SELFTEST PASSED` **26/26** (adds providers, TTS, render, ffprobe, ledger and
 provenance checks); rendered MP4 verified `h264 1080x1920` + `aac`, 240 KB, 2.7 s, served
-`200 video/mp4`; 456 hermetic tests; `lint.ps1` clean (13 compose files); `selftest.ps1` 8/8.
+`200 video/mp4`; 456 hermetic tests; `lint.ps1` clean (14 compose files); `selftest.ps1` 8/8.
 
 Still blocked on owner: Buffer key (real publish), platform developer apps, Modal/Kaggle/kie/
 WaveSpeed/Fish/Pexels keys (the registry turns them on the moment they exist). Not deployed yet:

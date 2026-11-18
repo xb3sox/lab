@@ -34,7 +34,7 @@ Current fleet: **22 containers in 12 stacks** (`core`, `work`, `heavy`, and 9 ap
 | work | on demand | n8n, LiteLLM, Ollama, browserless | +3 GB |
 | heavy | on demand, GPU | ComfyUI | +3–8 GB |
 
-Separate compose files per stack, driven by `scripts/stack.ps1`: `status` (default: every stack, grouped
+Four compose projects — `core`, `work`, `heavy`, and `apps` (ten tenant files included into it) — driven by `scripts/stack.ps1`: `status` (default: every stack, grouped
 by compose project, + RAM per container), `audit` (repo vs Docker drift: missing services, orphan
 containers, unhealthy, foreign projects), or `up|down|restart|logs|pull` with `all`, `core`, `work`,
 `heavy`, or an app name (`twenty` resolves to `apps/twenty`).
