@@ -536,7 +536,7 @@ desktop use or from Ollama.
 (entrypoint upgrades ComfyUI to v0.3.77 + ComfyUI-GGUF); `docker exec comfyui nvidia-smi` shows the
 GTX 1060; ComfyUI listens on `18188` (`expose`, never published).
 
-### 6.4 apps (one tenant per compose file; `stack.ps1` does not cover these)
+### 6.4 apps (one tenant per compose file; `stack.ps1 up <app>` starts these)
 
 ```powershell
 # content-factory, whisper and open-webui are the only images any compose file builds
@@ -550,11 +550,10 @@ foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') 
 }
 ```
 
-**Why** `scripts/stack.ps1` has `ValidateSet('core','work','heavy')`, so tenant stacks are driven
-directly (the documented command in `README.md`). `--build` is required for the three in-repo images:
-`content-factory:0.1.0`, the local `whisper-cpp:local` and `open-webui:local` (ghcr blob pulls are
-throttled here), none of which is in a registry. Postiz needs `temporal` beside it (same compose file,
-`temporal:7233`).
+**Why** the three `--build` stacks are driven directly: `--build` is required for the three in-repo
+images (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local` — ghcr blob pulls are throttled
+here), none of which is in a registry. Everything else can go through `stack.ps1 up <app>`, which also
+runs the lint gate. Postiz needs `temporal` beside it (same compose file, `temporal:7233`).
 **Check** `(docker ps -q | Measure-Object).Count` → **22**;
 `docker ps --filter health=unhealthy -q` empty; `docker ps --format '{{.Names}} {{.Ports}}'` shows
 ports on **caddy only**.
@@ -765,7 +764,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 9 | **Bare `lab.internal` hosts entry** | the pre-2026-11-15 `hosts-admin.ps1` compared substrings, so `lab.internal` looked present and the stale `ask.lab.internal` was never removed | fixed 2026-11-15: the script matches exactly and prunes stale names; the live file has all 13 entries (2026-11-16) — re-run elevated only when a vhost name changes |
 | 10 | **Tailscale IP is literal** | `compose/core` publishes `100.83.176.115:443` and `lab-dns.js` defaults to that IP | a new tailnet IP means editing both before Step 6 |
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
-| 12 | **`stack.ps1` covers 3 stacks only** | `ValidateSet('core','work','heavy')` — there is no `stack.ps1 up apps` | use `docker compose --project-directory C:\lab\compose\apps\<app> up -d` |
+| 12 | **`stack.ps1` app mode** | `stack.ps1 up <app>` resolves `core|work|heavy` then `apps/<app>`; `all` starts every stack including the GPU one | prefer `up core`/`up work`; `up all` takes the GPU and ~7 GB RAM. Build stacks still need explicit `--build` (6.4) |
 | 13 | **Docker VHD is not backed up** | volumes live in `docker_data.vhdx` on `C:`; only the `vol-*` tars are restorable | the tars + `pg_dumpall` are the restore path, and they are on the same disk |
 | 14 | **Offsite does not exist** | one disk failure loses everything; RPO 24 h | do not claim otherwise; offsite USB/restic is user-owned and not built |
 | 15 | **`core_data` has no internet** | containers only on `data` cannot pull models/updates | that is the design: pull through `core_edge` (ollama/litellm are on `edge`) |

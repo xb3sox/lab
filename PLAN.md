@@ -56,7 +56,12 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    is still missing.
 7. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
-   deliberate: ~13 GB reclaimable in images/build cache — do not blind-prune (see Traps).
+   deliberate: 2026-11-18 removed the three superseded images (litellm v1.74.9, uptime-kuma 1.23.16,
+   temporalio/server) and the unused `trivy-cache` volume, 6.4 GB; left 3.7 GB images + 0.45 GB build
+   cache — do not blind-prune (see Traps). `D:\lab-data\whisper` is no longer backed up (465 MB model,
+   re-downloadable). Then 2026-11-18 host-space pass: `scripts/compact-docker-disk.ps1` (elevated) shrank
+   `docker_data.vhdx` 90.74 → 47.8 GB, hibernation off (`powercfg /h off`) removed `hiberfil.sys`
+   12.8 GB — C: free 67.7 → 139 GB. All 25 containers returned by themselves after the restart.
 
 ## Blocked on the user
 
@@ -91,3 +96,6 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
   (`ghcr.io/...@sha256`, `@sha256`-only pins) are untagged in `docker images`, so prune treats them as
   dangling and deletes anything not currently running — and re-pulling a digest is unreliable here
   (ghcr blobs throttled). The old `onerahmet` whisper image is rollback until deleted on purpose.
+- Reclaiming disk is the *other* direction: the vhdx never shrinks on its own (it was 90.7 GB for 47.8 GB
+  of data). Use `scripts/compact-docker-disk.ps1` elevated — it stops Docker Desktop, compacts, restarts,
+  and every container comes back on its own (`restart: unless-stopped`).

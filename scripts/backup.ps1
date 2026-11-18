@@ -38,11 +38,13 @@ foreach ($v in $vols) {
     Write-Host "vol -> $out\$name ($([math]::Round((Get-Item "$out\$name").Length/1KB)) KB)"
 }
 
-# 3. host directories that are not Docker volumes
+# 3. host directories that are not Docker volumes.
+#    D:\lab-data\whisper holds only ggml-small.bin (465 MB, re-downloadable) and is
+#    excluded on purpose: it was 426 MB of every nightly staging tar.
 foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz',
         'D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
         'D:\lab-data\media\content-factory', 'D:\lab-data\media\comfyui',
-        'D:\lab-data\changedetection', 'D:\lab-data\whisper', 'D:\lab-data\phoenix',
+        'D:\lab-data\changedetection', 'D:\lab-data\phoenix',
         'D:\lab-data\perplexica', 'D:\lab-data\open-webui', 'D:\lab-data\media\twenty')) {
     if (Test-Path $dir) {
         $name = "dir-" + (Split-Path $dir -Leaf) + "-$stamp.tar.gz"

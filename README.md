@@ -24,8 +24,11 @@ Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a loca
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source (+ `apps/verify/workflow-*.json` = the n8n workflows, as code) |
-| `scripts` | stack.ps1, backup.ps1, lint.ps1, selftest.ps1, hosts-admin.ps1, ... |
+| `scripts` | stack.ps1, backup.ps1, lint.ps1, selftest.ps1, hosts-admin.ps1, compact-docker-disk.ps1, ... |
 | `docs` | architecture, verification, CVE ledger, rebuild runbook |
+
+`docker ps` also lists project `turbostarter` (2 containers) from `C:\Users\basem\Desktop\Dev\sway`:
+a dev project outside this repo, not managed by `stack.ps1`. The lab owns the other 23.
 
 ## Services and URLs
 
@@ -79,10 +82,11 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 ## Use it
 
 ```powershell
-C:\lab\scripts\stack.ps1 status              # health + RAM per container
-C:\lab\scripts\stack.ps1 up core             # core auto-starts at login; work/heavy are on demand
-C:\lab\scripts\stack.ps1 up work|heavy
-docker compose --project-directory C:\lab\compose\apps\<app> up -d   # tenant stacks (stack.ps1 covers 3)
+C:\lab\scripts\stack.ps1 status              # every stack, grouped by project + RAM per container
+C:\lab\scripts\stack.ps1 audit               # drift: missing services, orphans, unhealthy, foreign projects
+C:\lab\scripts\stack.ps1 up all              # lint, then every stack (core auto-starts at login; work/heavy are on demand)
+C:\lab\scripts\stack.ps1 up core             # one group: core | work | heavy
+C:\lab\scripts\stack.ps1 up twenty           # one app stack: apps/<app> or bare <app>
 ```
 
 `*.lab.internal` needs either the Caddy root CA trusted on this host (per-user) or `curl --resolve`:

@@ -34,10 +34,14 @@ Current fleet: **22 containers in 12 stacks** (`core`, `work`, `heavy`, and 9 ap
 | work | on demand | n8n, LiteLLM, Ollama, browserless | +3 GB |
 | heavy | on demand, GPU | ComfyUI | +3–8 GB |
 
-Separate compose files per stack, driven by `scripts/stack.ps1 up core|work|heavy`.
-Only `core` auto-starts at login. Work and heavy never auto-start: they take RAM
-and the GPU away from whatever the human is doing. Tenant stacks are started directly with
-`docker compose --project-directory C:\lab\compose\apps\<app> up -d` (`stack.ps1` covers 3 stacks only).
+Separate compose files per stack, driven by `scripts/stack.ps1`: `status` (default: every stack, grouped
+by compose project, + RAM per container), `audit` (repo vs Docker drift: missing services, orphan
+containers, unhealthy, foreign projects), or `up|down|restart|logs|pull` with `all`, `core`, `work`,
+`heavy`, or an app name (`twenty` resolves to `apps/twenty`).
+
+Start policy is uniform: every service is `restart: unless-stopped`, so whatever is running comes back
+when Docker restarts, and only `core` is also started at login. `work` and `heavy` hold the GPU and
+~8 GB of RAM, so start them on demand (`stack.ps1 up work`) instead of leaving them up 24/7.
 
 ## Routing
 
