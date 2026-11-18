@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('up','down','restart','status','logs','pull','audit')]
+  [ValidateSet('up','down','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
   [string]$Mode = 'all'   # all | core | work | heavy | apps/<name> | <app>
 )
@@ -40,6 +40,17 @@ if ($Action -eq 'status') {
 if ($Action -eq 'up') {
   & "$root\..\scripts\lint.ps1" -Quiet
   if ($LASTEXITCODE -ne 0) { throw 'invariant lint failed - not starting (run C:\lab\scripts\lint.ps1)' }
+}
+
+if ($Action -eq 'list') {
+  # Declared inventory (works with Docker stopped): one dir = one compose project.
+  foreach ($d in $dirs) {
+    $n = Split-Path $d -Leaf
+    $tier = if ($n -in @('core', 'work', 'heavy')) { $n } else { 'app' }
+    $svc = @(docker compose --project-directory $d config --services) -join ' '
+    Write-Host ("{0,-6} {1,-20} {2}" -f $tier, $n, $svc)
+  }
+  exit 0
 }
 
 if ($Action -eq 'audit') {

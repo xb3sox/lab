@@ -29,6 +29,7 @@ Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a loca
 
 `docker ps` also lists project `turbostarter` (2 containers) from `C:\Users\basem\Desktop\Dev\sway`:
 a dev project outside this repo, not managed by `stack.ps1`. The lab owns the other 23.
+Stack map and the rules each stack follows: [`compose/README.md`](compose/README.md).
 
 ## Services and URLs
 
@@ -83,6 +84,7 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 
 ```powershell
 C:\lab\scripts\stack.ps1 status              # every stack, grouped by project + RAM per container
+C:\lab\scripts\stack.ps1 list                # declared inventory (13 projects), no Docker needed
 C:\lab\scripts\stack.ps1 audit               # drift: missing services, orphans, unhealthy, foreign projects
 C:\lab\scripts\stack.ps1 up all              # lint, then every stack (core auto-starts at login; work/heavy are on demand)
 C:\lab\scripts\stack.ps1 up core             # one group: core | work | heavy
