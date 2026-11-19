@@ -125,6 +125,18 @@ Capability URLs live in `D:\lab-data\exports\kuma-push.json` (ACL-locked, never 
 | Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and both workers' `settings->>'errorWorkflow'` equal the error-handler row's id |
 | Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 13 live vhosts through Caddy (8 original + twenty, search, stats, watch, chat; state `kuma-watchdog.edge.state`) |
 
+## UI app (`apps/ui`)
+
+Host-side only: Vite dev server, no container, no published port, mock data.
+
+| Phase | Command | Expected |
+|---|---|---|
+| Install | `cd C:\lab\apps\ui; npm ci` | exit 0 |
+| Lint + types | `npm run lint; npm run typecheck` | no output |
+| Build | `npm run build` | `✓ built in ...`; only the chunk-size warning |
+| Smoke | `npm run test` | `2 passed` (render, theme both ways, validation, added row, system-dark flip) |
+| Tokens | `git diff -- apps/ui/src/index.css` | only `:root` / `.dark` variables change |
+
 ## Multi-device access
 | Phase | Command | Expected |
 |---|---|---|
