@@ -2,9 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>vite-app</title>
+    <title>Lab · Service health</title>
+    <!-- Apply the theme before first paint so dark users never see a white flash. -->
+    <script>
+      (function () {
+        var saved = "light"
+        try {
+          saved = localStorage.getItem("theme") || "system"
+        } catch (error) {
+          saved = "light"
+        }
+        var dark =
+          saved === "dark" ||
+          (saved === "system" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches)
+        document.documentElement.classList.add(dark ? "dark" : "light")
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

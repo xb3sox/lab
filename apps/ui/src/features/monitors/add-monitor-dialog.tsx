@@ -23,8 +23,10 @@ import type { Monitor } from "@/data/lab"
 
 export function AddMonitorDialog({
   onAdd,
+  names,
 }: {
   onAdd: (monitor: Monitor) => void
+  names: string[]
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
@@ -43,6 +45,14 @@ export function AddMonitorDialog({
     const value = name.trim()
     if (!value) {
       setError("Name is required.")
+      return
+    }
+    if (value.includes(".")) {
+      setError("Use a hostname without dots.")
+      return
+    }
+    if (names.includes(value)) {
+      setError("Already monitored.")
       return
     }
     onAdd({ name: value, url: `${value}.lab.internal`, status: "up" })

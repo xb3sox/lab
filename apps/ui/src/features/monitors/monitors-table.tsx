@@ -28,6 +28,7 @@ export function MonitorsTable() {
         <CardTitle>Monitors</CardTitle>
         <CardAction>
           <AddMonitorDialog
+            names={monitors.map((monitor) => monitor.name)}
             onAdd={(monitor) => setMonitors((all) => [...all, monitor])}
           />
         </CardAction>

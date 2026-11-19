@@ -9,6 +9,7 @@ test("dashboard renders, theme toggles, add-monitor form and table work", async 
   await expect(
     page.getByRole("heading", { name: "Lab", level: 1 })
   ).toBeVisible()
+  await expect(page).toHaveTitle("Lab · Service health")
   const statGrid = page.getByTestId("stats")
   await expect(statGrid.locator('[data-slot="card"]')).toHaveCount(3)
   await expect(page.getByText("Containers", { exact: true })).toBeVisible()
@@ -49,4 +50,37 @@ test("system dark: first click goes light", async ({ page }) => {
   await expect(html).toHaveClass(/dark/)
   await page.getByRole("button", { name: "Toggle theme" }).click()
   await expect(html).toHaveClass(/light/)
+})
+
+test("dialog resets, links its hint/error, and rejects bad names", async ({
+  page,
+}) => {
+  await page.goto("/")
+  const open = async () => {
+    await page.getByRole("button", { name: "Add" }).click()
+    return page.getByRole("dialog")
+  }
+
+  let dialog = await open()
+  const input = dialog.getByPlaceholder("pi-hole")
+  await expect(input).toHaveAttribute("aria-describedby", "monitor-name-hint")
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Name is required.")
+  await expect(input).toHaveAttribute("aria-describedby", "monitor-name-error")
+
+  await input.fill("x")
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  await input.fill("foo.bar")
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Use a hostname without dots."
+  )
+  await input.fill("caddy")
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Already monitored.")
+
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  dialog = await open()
+  await expect(dialog.getByPlaceholder("pi-hole")).toHaveValue("")
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
 })

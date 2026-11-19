@@ -135,7 +135,7 @@ Host-side only: Vite dev server, no container, no published port, mock data.
 | Lint + types | `npm run lint; npm run typecheck` | no output |
 | Build | `npm run build` | `✓ built in ...`; only the chunk-size warning |
 | Smoke | `npm run test` | `2 passed` (render, theme both ways, validation, added row, system-dark flip) |
-| Tokens | `git diff -- apps/ui/src/index.css` | only `:root` / `.dark` variables change |
+| No hardcoded colors | `Select-String -Path apps\ui\src\components\*,apps\ui\src\features\* -Pattern 'oklch\(|#[0-9a-fA-F]{6}'` | no matches (tokens only live in `src/index.css`) |
 
 ## Multi-device access
 | Phase | Command | Expected |

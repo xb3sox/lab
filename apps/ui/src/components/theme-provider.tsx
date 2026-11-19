@@ -85,11 +85,14 @@ export function ThemeProvider({
   ...props
 }: ThemeProviderProps) {
   const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = localStorage.getItem(storageKey)
-    if (isTheme(storedTheme)) {
-      return storedTheme
+    try {
+      const storedTheme = localStorage.getItem(storageKey)
+      if (isTheme(storedTheme)) {
+        return storedTheme
+      }
+    } catch {
+      // Storage can be blocked (private mode); fall through to the default.
     }
-
     return defaultTheme
   })
   // Resolved theme is derived, not stored, so an effect never sets React state.
@@ -99,7 +102,14 @@ export function ThemeProvider({
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme)
+      try {
+        localStorage.setItem(storageKey, nextTheme)
+      } catch {
+        // Theme still applies for this session when storage is blocked.
+      }
+      if (nextTheme === "system") {
+        setSystemTheme(getSystemTheme())
+      }
       setThemeState(nextTheme)
     },
     [storageKey]
@@ -158,6 +168,10 @@ export function ThemeProvider({
         return
       }
 
+      if (document.querySelector('[data-slot="dialog-content"]')) {
+        return
+      }
+
       if (event.key.toLowerCase() !== "d") {
         return
       }
@@ -172,7 +186,11 @@ export function ThemeProvider({
                 ? "light"
                 : "dark"
 
-        localStorage.setItem(storageKey, nextTheme)
+        try {
+          localStorage.setItem(storageKey, nextTheme)
+        } catch {
+          // Ignore blocked storage; the theme still applies this session.
+        }
         return nextTheme
       })
     }

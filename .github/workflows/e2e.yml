@@ -78,6 +78,13 @@ jobs:
           cache-dependency-path: apps/ui/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npx prettier --check "**/*.{ts,tsx}"
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-results
+          path: apps/ui/test-results
+          if-no-files-found: ignore
