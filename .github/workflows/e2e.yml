@@ -60,3 +60,24 @@ jobs:
           owners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/core/compose.yaml | sort -u)
           echo "services with ports: $owners"
           [ "$owners" = "caddy:" ] || { echo 'ports: only caddy may publish'; exit 1; }
+
+  # apps/ui is host-side only (no container, no published port). It still has to compile and
+  # pass its own smoke test, otherwise the dashboard rots between frontend rounds.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test

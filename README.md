@@ -23,7 +23,7 @@ Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a loca
 | `compose/heavy` | ComfyUI (on demand, GPU serialized) |
 | `compose/apps/<name>` | one tenant per app, copy `_template` |
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
-| `apps` | application source (+ `apps/verify/workflow-*.json` = the n8n workflows, as code) |
+| `apps` | application source (+ `apps/verify/workflow-*.json` = the n8n workflows, as code; `apps/ui` = host-side Vite dashboard, see its README) |
 | `scripts` | stack.ps1, backup.ps1, lint.ps1, selftest.ps1, hosts-admin.ps1, compact-docker-disk.ps1, ... |
 | `docs` | architecture, verification, CVE ledger, rebuild runbook |
 
