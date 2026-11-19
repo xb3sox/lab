@@ -21,7 +21,7 @@ You need these before you start; two of them are **not** in git.
 | Input | What it is | Where it comes from |
 |---|---|---|
 | **Repo** | `C:\lab` at branch `main` | `git clone <private-url> C:\lab` **or** a copy of the old `C:\lab`. This repo has **no git remote configured** (`git -C C:\lab remote -v` is empty), so there is no URL to clone unless one was added since. Change the path to `C:\lab`: every script hardcodes it. |
-| **Backups** | `D:\lab-data\backups\staging`: `pg-<stamp>.sql.gz` + `vol-*.tar.gz` + `dir-*.tar.gz` | nightly task `lab-backup` (03:00). Copy the whole folder. |
+| **Backups** | `D:\lab-data\backups\staging`: `pg-<stamp>.sql.gz` + `vol-*.tar.gz` + `dir-*.tar.gz` | nightly task `lab-backup` (03:00); `backup-monitor` (15 min) flips the Kuma `backup-freshness` monitor DOWN when the newest dump is >26 h and **restarts the task itself** if it is not running. Copy the whole folder. |
 | **Secrets list** | the 8 `.env` files plus `auth.caddyfile`, `garage.toml` and the generated searxng settings (**Step 2.2**) + `D:\lab-data\exports\*` (account credentials, `root.crt`, Telegram token/chat) + the Telegram bot token/chat id | offline copy. Not in git, **not in the backups**. |
 
 Also have: model weights (**Step 4.1**), and the Tailscale account that owns the old tailnet.

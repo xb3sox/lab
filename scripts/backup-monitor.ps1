@@ -51,8 +51,18 @@ if ($SimulateFail) {
 }
 
 $healthy = -not $reason
+# Self-heal: a scheduled trigger can be missed (no run recorded, exit 0 forever). If the newest dump
+# is stale and no backup is running, kick the task now instead of only alerting.
+$healed = $false
+if (-not $healthy -and -not $DryRun) {
+    $state = (Get-ScheduledTask -TaskName 'lab-backup' -ErrorAction SilentlyContinue).State
+    if ($state -ne 'Running') {
+        Start-ScheduledTask -TaskName 'lab-backup'
+        $healed = $true
+    }
+}
 $status = if ($healthy) { 'up' } else { 'down' }
-$msg = if ($healthy) { "fresh $detail" } else { "FAIL $reason" }
+$msg = if ($healthy) { "fresh $detail" } elseif ($healed) { "FAIL $reason - triggered lab-backup" } else { "FAIL $reason" }
 $pushed = Send-KumaPush -Name $monitor -Status $status -Msg $msg -DryRun:$DryRun
 
 $suffix = if ($DryRun) { ' (dry-run, not pushed)' } else { ' pushed to kuma' }

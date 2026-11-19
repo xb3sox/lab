@@ -83,8 +83,13 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 ## Traps that still bite
 
 - open-webui is a local build: rebuild it, never pull it — `docker compose --project-directory
-  C:\lab\compose\apps\open-webui build` (upstream Dockerfile + tarball in the image build, ~24 min).
+  C:\lab\compose\apps build open-webui` (upstream Dockerfile + tarball in the image build, ~24 min).
   Its data dir is `D:\lab-data\open-webui` (SQLite + model cache).
+- Backup excludes two re-downloadable caches on purpose: `D:\lab-data\whisper\ggml-small.bin` (465 MB)
+  and `D:\lab-data\open-webui\cache` (888 MB embedding models — also the file that made the nightly tar
+  die with `Cannot stat ... .gitattributes` while the container was writing it; only `webui.db` matters).
+- A scheduled trigger can be missed with no failure recorded (`lab-backup` LastRunTime stuck, result 0).
+  `backup-monitor` (15 min) now starts the task itself when the newest dump is >26 h and nothing is running.
 - Task Scheduler windows: all lab tasks run through `conhost.exe --headless`; `-WindowStyle Hidden`
   still flashes and S4U needs admin.
 - Caddy has `admin off`, so a Caddyfile change needs `docker restart caddy` (1 s), not `caddy reload`.
