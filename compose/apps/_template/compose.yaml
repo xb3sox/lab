@@ -1,4 +1,10 @@
-name: TEMPLATE
+# Scaffold for a new tenant. Copy to apps/<name>/, then add one line to the
+# `include:` list in apps/compose.yaml:
+#
+#   - <name>/compose.yaml
+#
+# Never add a `name:` here or in the copy: include merges the file into the `apps`
+# project, and renaming a project renames its volumes (compose/README.md rule 1).
 
 networks:
   edge:

@@ -84,7 +84,7 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 
 ```powershell
 C:\lab\scripts\stack.ps1 status              # every stack, grouped by project + RAM per container
-C:\lab\scripts\stack.ps1 list                # declared inventory (13 projects), no Docker needed
+C:\lab\scripts\stack.ps1 list                # declared inventory (4 projects), no Docker needed
 C:\lab\scripts\stack.ps1 audit               # drift: missing services, orphans, unhealthy, foreign projects
 C:\lab\scripts\stack.ps1 up all              # lint, then every stack (core auto-starts at login; work/heavy are on demand)
 C:\lab\scripts\stack.ps1 up core             # one group: core | work | heavy

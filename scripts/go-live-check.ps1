@@ -36,7 +36,7 @@ $composeDir = Join-Path $repo 'compose\apps\content-factory'
 $composeFile = Join-Path $composeDir 'compose.yaml'
 $envFile = Join-Path $composeDir '.env'
 $container = 'content-factory'
-$composeUp = 'docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build'
+$composeUp = 'docker compose --project-directory C:\lab\compose\apps up -d --build content-factory'
 $script:echo = [bool]$Verbose
 $ansi = [regex]([string][char]27 + '\[[0-9;]*m')
 

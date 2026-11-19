@@ -20,7 +20,7 @@ function Resolve-Stacks([string]$m) {
   if ($m -eq 'all') { return $tiers }
   $tier = Join-Path $root $m
   if (Test-Path (Join-Path $tier 'compose.yaml')) { return @($tier) }
-  if (Test-Path (Join-Path $appsDir "$m\compose.yaml")) { return @($appsDir) }
+  if ($m -notlike '_*' -and (Test-Path (Join-Path $appsDir "$m\compose.yaml"))) { return @($appsDir) }
   throw "no stack '$m' (core | work | heavy | apps | <tenant> | all)"
 }
 

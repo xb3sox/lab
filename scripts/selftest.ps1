@@ -4,7 +4,7 @@
 # commit or a push.
 # Steps (see docs/VERIFICATION.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
-#   b. every compose stack renders: core, work, heavy, apps/content-factory, apps/postiz
+#   b. every compose project renders: core, work, heavy, apps (tenants are included)
 #   c. at least 22 containers and none unhealthy
 #   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
 #   e. 13 live vhosts answer through Caddy (all Caddy sites, open-webui included)
