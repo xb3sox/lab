@@ -29,6 +29,8 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -401,6 +403,50 @@ class GridCapTests(unittest.TestCase):
     def test_normal_grid_is_not_truncated(self):
         result = beat.grid(120, 60)
         self.assertFalse(result["truncated"])
+
+
+# =========================================================================== decode lock
+class AnalyzeLockTests(_Base):
+    """The dashboard can ask for any MEDIA file; one decode at a time per process."""
+
+    def test_concurrent_analyze_calls_do_not_overlap(self):
+        self.add_file("a.wav")
+        self.add_file("b.wav")
+        state = {"active": 0, "peak": 0}
+        guard = threading.Lock()
+
+        class SlowLoad(FakeLibrosa):
+            def load(self, path, sr=None, mono=True, duration=None, **kwargs):
+                with guard:
+                    state["active"] += 1
+                    state["peak"] = max(state["peak"], state["active"])
+                try:
+                    time.sleep(0.05)  # a "cold decode"
+                    return super().load(path, sr=sr, mono=mono, duration=duration, **kwargs)
+                finally:
+                    with guard:
+                        state["active"] -= 1
+
+        self.with_librosa(SlowLoad())
+        threads = [
+            threading.Thread(target=beat.analyze, args=(name,), daemon=True)
+            for name in ("a.wav", "b.wav")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+
+        self.assertEqual(state["peak"], 1)  # never two decodes at once
+        self.assertEqual(state["active"], 0)
+
+    def test_grid_never_takes_the_decode_lock(self):
+        held = beat.ANALYZE_LOCK.acquire(blocking=False)
+        self.assertTrue(held, "the lock should have been free")
+        try:
+            self.assertEqual(beat.grid(120, 10)["beat_count"], 20)  # pure math, no lock
+        finally:
+            beat.ANALYZE_LOCK.release()
 
 
 if __name__ == "__main__":

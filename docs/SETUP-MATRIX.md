@@ -45,6 +45,13 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Pexels (200 req/h, 20k/mo) | Adapter deployed, fail-closed (round 3) | `PEXELS_API_KEY` |
 | Pixabay | Adapter deployed, fail-closed (round 3) | `PIXABAY_API_KEY` |
 
+## Audio lane (free APIs + local analysis)
+
+| Service | State | Flip it with |
+|---|---|---|
+| Openverse audio (Freesound/Jamendo/Wikimedia, CC0 + PDM + BY only) | Adapter deployed 2026-11-21, **works anonymously** (`auth=anonymous`); BY-SA/NC/ND results are dropped because the licence ledger cannot record them | nothing — optionally `OPENVERSE_CLIENT_ID` + `OPENVERSE_CLIENT_SECRET` for a higher rate limit (a half-set pair fails loudly) |
+| Beat grid (`apps/content-factory/beat.py`) | Deployed 2026-11-21: `grid()` needs nothing, `analyze()` runs on the `librosa` that ships in the image; no key, no GPU, CPU decode serialised one file at a time | nothing |
+
 ## Publishing lane
 
 | Service | State | Flip it with |

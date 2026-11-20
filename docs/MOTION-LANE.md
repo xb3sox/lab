@@ -90,6 +90,27 @@ Per `AGENTS.md`, a rebuild that adds packages means refreshing the image's row i
 `docs/SECURITY-SCAN.md` — the lane adds no new container and no new Caddy site, but it does change
 what is inside one image.
 
+### 3. Dashboard surface — `GET /creator/sound`
+
+Both lanes are reachable from the dashboard (2026-11-21), one page, one nav entry **Sound**:
+
+* **Sound effects & music beds** — a GET search form, one card per result with a playable CDN
+  preview (`<audio preload="none">`), the licence badge, the source page, and an import form that
+  posts to `POST /creator/sfx/import-form`. **The form carries only `{"id": …}`**: the licence,
+  provider and URL are re-read from `GET /v1/audio/<id>/`, so the page cannot record rights the
+  item does not have. Import → `303 ?msg=sfx` (or the item page with `?msg=attached`).
+* **Beat grid** — one GET form, two modes: a file name under MEDIA (a `<datalist>` of the audio
+  assets already imported, analysed with librosa) or a known BPM + span (pure `beat.grid`). File
+  wins when both are filled. The result renders bpm/interval/beats/bars (or duration/sample rate)
+  and the first 32 beat or bar marks; nothing is stored.
+
+Layering, deliberately: the page composes the adapters and renders what they return — it holds no
+licence rule, no validation and no write. Typed adapter failures become a `.banner.err`; an absent
+`sfx`/`beat` module degrades to "not installed"; a dead database renders the standard
+"not connected" banner instead of a 500. `beat.ANALYZE_LOCK` keeps the CPU decode to one file at a
+time because the page makes that path reachable by any visitor. Tests:
+`apps/content-factory/test_creator_ui.py` (fastapi/psycopg stubs, fake adapters, 21 tests).
+
 ## Not installed, on purpose
 
 **Manim** (`github.com/ManimCommunity/manim`) — good fit for formula/chart scenes on CPU, but it

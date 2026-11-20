@@ -5,5 +5,6 @@ httpx==0.28.1
 python-multipart==0.0.33
 # Beat detection (apps/content-factory/beat.py). OPTIONAL: beat.describe() reports
 # available=false and beat.analyze() raises BeatUnavailable until the image is rebuilt;
-# beat.grid() needs nothing. Costs ~450 MB of numpy/scipy/sklearn wheels in the image.
+# beat.grid() needs nothing. Measured cost: +488 MB of numpy/scipy/sklearn/numba wheels
+# (image 632 MB -> 1.12 GB on 2026-11-21).
 librosa==1.0.1

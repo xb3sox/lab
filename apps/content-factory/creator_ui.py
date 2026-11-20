@@ -57,6 +57,16 @@ try:  # Stock adapters (Pexels/Pixabay); the stock page says so when absent.
 except ImportError:
     stock = None
 
+try:  # Sound effects/music beds (Openverse); the sound page says so when absent.
+    import sfx
+except ImportError:
+    sfx = None
+
+try:  # Beat grid / onset detection; analyze() needs librosa, grid() never does.
+    import beat
+except ImportError:
+    beat = None
+
 try:  # Copy/caption generation (parallel module); the item page still renders.
     import caption as copy_module
     # "copy" is also a stdlib module: only the captions API counts as installed.
@@ -179,6 +189,15 @@ _STOCK_CONTENT_SQL = (
     "select id, title, status from content_version "
     "where workspace_id = %s::uuid and status in ('review','ideation') "
     "order by created_at desc limit 20"
+)
+
+# Sound page: the audio files already in MEDIA, as beat-analysis candidates. Like _ASSET_SQL
+# below, `asset` is the legacy table (serial id, no workspace_id) and is deliberately not
+# tenant-filtered; the suffix filter keeps the picker to what beat.py can actually decode.
+_AUDIO_ASSET_SQL = (
+    "select id, prompt, file, licence, model, created_at from asset "
+    "where file ~* '\\.(flac|wav|mp3|ogg|oga|opus|m4a|aac|aif|aiff)$' "
+    "order by created_at desc nulls last, id desc limit 50"
 )
 
 # The asset table is legacy (pre-CreatorOS): serial id and no workspace_id, so
@@ -407,6 +426,17 @@ border:1px solid var(--line);background:#0c140f;display:block;margin-bottom:8px}
 .stockcard .photog{font-size:12.5px;color:var(--muted);margin:0 0 4px;
 overflow-wrap:anywhere}
 .stockcard form{margin-top:8px}
+.soundcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+padding:10px;min-width:0}
+.soundcard .title{font-size:13px;margin:0 0 4px;overflow-wrap:anywhere}
+.soundcard .meta{font-size:12px;color:var(--muted);margin:0 0 6px;overflow-wrap:anywhere}
+.soundcard form{margin-top:8px}
+.metricrow{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 0 14px;font-size:13px}
+.metricrow span{color:var(--muted)}
+.metricrow strong{font-variant-numeric:tabular-nums;color:var(--ink)}
+.beatlist{margin:0 0 10px;padding-left:20px;font-family:ui-monospace,SFMono-Regular,Menlo,
+monospace;font-size:12.5px;columns:1}
+@media(min-width:720px){.beatlist{columns:3}}
 .actiongrid{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:720px){.actiongrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .actioncard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
@@ -434,6 +464,7 @@ _NAV = (
     ("/creator/approvals", "Approvals"),
     ("/creator/assets", "Assets"),
     ("/creator/stock", "Stock"),
+    ("/creator/sound", "Sound"),
     ("/creator/cost", "Cost"),
     ("/creator/report", "Report"),
     ("/creator/provider-status", "Providers"),
@@ -702,6 +733,8 @@ _FLASH = {
                  "The note was saved and attached to the content version."),
     "asset": ("ok", "Asset imported.",
               "The stock asset was saved with its licence and source."),
+    "sfx": ("ok", "Sound imported.",
+            "The clip was saved with its licence and source page."),
     "attached": ("ok", "Asset attached.",
                  "The asset id was added to the content version."),
     "music": ("ok", "Music generated.",
@@ -1614,6 +1647,184 @@ def _stock_card(result, index: int, options_html: str, provider: str) -> str:
     )
 
 
+# --------------------------------------------------------------------------- #
+# Sound lane helpers (Openverse clips + beat grid). Same rule as stock: the
+# adapter decides (licence, host, filetype), this layer only renders what it
+# returned — including its typed, already-scrubbed error text.
+
+def _sound_problem(exc) -> str:
+    """Safe banner text for a sound failure; the adapters never emit a credential."""
+    text = str(exc).strip()
+    return _clip(text, 200) if text else type(exc).__name__
+
+
+def _int_param(raw, default: int, low: int, high: int) -> int:
+    """A bounded integer query param; anything unparseable falls back to the default."""
+    text = str(raw or "").strip()
+    if not text.isdigit():
+        return default
+    return min(max(int(text), low), high)
+
+
+def _sound_status_line(info) -> str:
+    """One line from sfx.describe(): booleans, licence ids and host count only."""
+    if not isinstance(info, dict):
+        return ""
+    auth = "client credentials" if info.get("auth") == "client_credentials" else "anonymous"
+    parts = [f"Openverse: {auth}"]
+    licences = info.get("licences")
+    if isinstance(licences, dict) and licences:
+        recorded = sorted({str(value) for value in licences.values() if value})
+        if recorded:
+            parts.append("records " + ", ".join(recorded))
+    domains = info.get("download_domains")
+    if isinstance(domains, list) and domains:
+        parts.append(f"{len(domains)} allowed CDN host(s)")
+    return " · ".join(parts)
+
+
+def _sound_seconds(duration_ms) -> str:
+    """``duration_ms`` -> ``m:ss`` / ``s`` text; empty when the API omitted it."""
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, int):
+        return ""
+    if duration_ms <= 0:
+        return ""
+    total = round(duration_ms / 1000)
+    if total < 60:
+        return f"{total}s"
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _sound_search_form(query: str, per_page: int) -> str:
+    return (
+        '<form class="stocksearch" method="get" action="/creator/sound">'
+        '<div class="formgrid">'
+        '<div class="field"><label for="sfx-q">Search Openverse audio</label>'
+        f'<input id="sfx-q" name="q" type="text" maxlength="200" value="{_esc(query)}" '
+        'placeholder="rain on a window" required></div>'
+        '<div class="field"><label for="sfx-per-page">Results</label>'
+        '<input id="sfx-per-page" name="per_page" type="number" min="1" max="20" '
+        f'value="{_esc(per_page)}"></div>'
+        "</div>"
+        '<div class="formactions"><button class="btn" type="submit">Search</button></div>'
+        "</form>"
+    )
+
+
+def _sound_card(result, index: int, options_html: str) -> str:
+    """One Openverse clip: preview player, licence, source, and an import form."""
+    title = _esc(_clip(result.get("title") or "Untitled clip", 120))
+    creator = _esc(_clip(result.get("creator") or "unknown creator", 80))
+    provider = _esc(_clip(result.get("provider") or "openverse", 40))
+    duration = _esc(_sound_seconds(result.get("duration_ms")))
+    filetype = _esc(_clip(result.get("filetype") or "", 10))
+    preview = _safe_http_url(result.get("preview_url")) or _safe_http_url(result.get("url"))
+    audio_html = (
+        f'<audio controls preload="none" src="{_esc(preview)}"></audio>'
+        if preview else '<p class="empty">No preview URL.</p>'
+    )
+    source = _safe_http_url(result.get("source_page"))
+    source_html = (
+        f' · <a href="{_esc(source)}" rel="noreferrer noopener">source page</a>'
+        if source else ""
+    )
+    facts = " · ".join(part for part in (duration, filetype, provider) if part)
+    # Only the id travels: the import re-fetches licence/provider/URL from the API.
+    payload = json.dumps({"id": result.get("id")}, ensure_ascii=False, sort_keys=True)
+    select_id = f"attach-sfx-{index}"
+    return (
+        f'<article class="soundcard"><p class="title">{title}</p>'
+        f'<p class="meta">{creator} · {facts}</p>'
+        f'<p class="meta">{_badge(result.get("licence"))}{source_html}</p>'
+        f"{audio_html}"
+        '<form method="post" action="/creator/sfx/import-form" '
+        'enctype="application/x-www-form-urlencoded">'
+        f'<input type="hidden" name="result" value="{_esc(payload)}">'
+        f'<div class="field"><label for="{select_id}">Attach to</label>'
+        f'<select id="{select_id}" name="attach_to">{options_html}</select></div>'
+        '<button class="btn" type="submit">Import</button></form></article>'
+    )
+
+
+def _audio_options(rows) -> str:
+    """``<datalist>`` entries for the beat file picker (MEDIA name + readable label)."""
+    if not rows:
+        return ""
+    options = []
+    for row in rows:
+        name = row.get("file")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        label = _clip(row.get("prompt") or "clip", 80)
+        licence = row.get("licence") or ""
+        suffix = f" ({licence})" if licence else ""
+        options.append(f'<option value="{_esc(name)}">{_esc(label)}{_esc(suffix)}</option>')
+    return "".join(options)
+
+
+def _beat_form(file_value: str, bpm_value: str, seconds_value: str, files_html: str) -> str:
+    return (
+        '<form class="stocksearch" method="get" action="/creator/sound">'
+        '<div class="formgrid">'
+        '<div class="field"><label for="beat-file">Audio file under MEDIA</label>'
+        f'<input id="beat-file" name="file" type="text" maxlength="200" '
+        f'value="{_esc(file_value)}" list="beat-files" placeholder="music_ab12.flac">'
+        f'<datalist id="beat-files">{files_html}</datalist></div>'
+        '<div class="field"><label for="beat-bpm">…or a known tempo (BPM)</label>'
+        f'<input id="beat-bpm" name="bpm" type="number" min="30" max="300" step="0.1" '
+        f'value="{_esc(bpm_value)}"></div>'
+        '<div class="field"><label for="beat-seconds">Span (seconds)</label>'
+        f'<input id="beat-seconds" name="seconds" type="number" min="0" max="900" '
+        f'step="0.1" value="{_esc(seconds_value)}"></div>'
+        "</div>"
+        '<div class="formactions"><button class="btn" type="submit">Read the grid</button></div>'
+        "</form>"
+    )
+
+
+def _beat_metric(label: str, value) -> str:
+    return f'<span>{_esc(label)}</span><strong>{_esc(value)}</strong>'
+
+
+def _beat_result_html(result) -> str:
+    """Render a ``beat.grid`` or ``beat.analyze`` result; never invent a missing value."""
+    if not isinstance(result, dict):
+        return ""
+    metrics = [
+        _beat_metric("bpm", result.get("bpm")),
+        _beat_metric("beats", result.get("beat_count")),
+    ]
+    if result.get("interval") is not None:
+        metrics.append(_beat_metric("interval (s)", result.get("interval")))
+        metrics.append(_beat_metric("bars", result.get("bars")))
+    if result.get("duration") is not None:
+        metrics.append(_beat_metric("analysed (s)", result.get("duration")))
+    if result.get("sample_rate") is not None:
+        metrics.append(_beat_metric("sample rate", result.get("sample_rate")))
+    if result.get("file"):
+        metrics.append(_beat_metric("file", result.get("file")))
+    marks = result.get("bar_starts")
+    if not isinstance(marks, list) or not marks:
+        beats = result.get("beats")
+        marks = beats if isinstance(beats, list) else []
+    shown = [value for value in marks if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    items = "".join(f"<li>{_esc(value)}</li>" for value in shown[:32])
+    more = (
+        f'<p class="note">Showing the first 32 of {len(shown):,}.</p>'
+        if len(shown) > 32 else ""
+    )
+    truncated = (
+        '<p class="note">The grid stopped at the 2048-beat cap.</p>'
+        if result.get("truncated") else ""
+    )
+    return (
+        '<div class="metricrow">' + "".join(metrics) + "</div>"
+        + truncated
+        + (f'<ol class="beatlist">{items}</ol>' if items else "")
+        + more
+    )
+
+
 def _hashtag_text(value) -> str:
     if isinstance(value, (list, tuple)):
         return " ".join(str(tag).strip() for tag in value if str(tag).strip())
@@ -1664,9 +1875,17 @@ def _music_meta_block(render_meta) -> str:
         f'<audio controls preload="metadata" src="{_esc(audio_url)}"></audio>'
         if audio_url else ""
     )
+    # Only a flat MEDIA file can be analysed by beat.py (it resolves names under MEDIA).
+    beat_link = ""
+    local_name = _media_file_url(file_value)
+    if local_name:
+        beat_link = (
+            f'<p class="note"><a href="/creator/sound?file={quote(local_name[7:])}">'
+            "Beat-check this bed →</a></p>"
+        )
     return (
         '<div class="musicblock"><h3>Music</h3>'
-        '<dl class="facts">' + "".join(rows) + "</dl>" + audio_html + "</div>"
+        '<dl class="facts">' + "".join(rows) + "</dl>" + audio_html + beat_link + "</div>"
     )
 
 
@@ -2180,6 +2399,129 @@ def stock_page(request: Request):
         + results_html
     )
     return HTMLResponse(_page("Stock", "/creator/stock", body, workspace))
+
+
+@router.get("/creator/sound", response_class=HTMLResponse)
+def sound_page(request: Request):
+    """Openverse clips (search + import) and the beat grid, in one lane page.
+
+    Read-only like every other GET here: the only write is the import POST, which main.py owns.
+    Both halves compute only when their own query params are present, so a cold page does no
+    network I/O and no decode.
+    """
+    src = _Source()
+    workspace = _workspace(src)
+
+    query = _clip(request.query_params.get("q") or "", 200)
+    per_page = _int_param(request.query_params.get("per_page"), 10, 1, 20)
+    file_value = _clip(request.query_params.get("file") or "", 200)
+    bpm_value = _clip(request.query_params.get("bpm") or "", 20)
+    seconds_value = _clip(request.query_params.get("seconds") or "", 20)
+    offset_value = _clip(request.query_params.get("offset") or "", 20)
+
+    content_rows = src.rows(_STOCK_CONTENT_SQL, (WS,), table="content_version")
+    options_html = _content_options(content_rows)
+    audio_rows = src.rows(_AUDIO_ASSET_SQL, (), table="asset")
+
+    # -- Openverse clips ---------------------------------------------------
+    sfx_problem = ""
+    sfx_results = None
+    status_line = ""
+    if sfx is None:
+        sfx_problem = "sfx module not installed — search and import are unavailable"
+    else:
+        try:
+            status_line = _sound_status_line(sfx.describe())
+        except Exception as exc:  # defensive: a broken status table must not 500 the page
+            sfx_problem = type(exc).__name__
+        if not sfx_problem and query:
+            try:
+                sfx_results = sfx.search(query, per_page=per_page)
+            except Exception as exc:  # sfx.py messages are typed and already scrubbed
+                sfx_problem = _sound_problem(exc)
+            if sfx_results is not None and not isinstance(sfx_results, list):
+                sfx_problem, sfx_results = "sfx.search() returned no result list", None
+
+    if sfx_results is not None:
+        items = [item for item in sfx_results if isinstance(item, dict)]
+        if items:
+            cards = "".join(
+                _sound_card(item, index, options_html) for index, item in enumerate(items)
+            )
+            sfx_results_html = (
+                '<section aria-labelledby="sfx-results">'
+                f'<h3 id="sfx-results">Results ({len(items):,})</h3>'
+                f'<div class="stockgrid">{cards}</div>'
+                '<p class="note">Import downloads the chosen clip into MEDIA and records its '
+                "provider, licence and source page.</p></section>"
+            )
+        else:
+            sfx_results_html = '<p class="empty">No results. Try another query.</p>'
+    elif not sfx_problem and not query:
+        sfx_results_html = (
+            '<p class="note">Enter a query — results are fetched live, never cached. Only CC0, '
+            "PDM and BY clips are offered: anything the licence ledger cannot record is dropped "
+            "before it reaches this page.</p>"
+        )
+    else:
+        sfx_results_html = ""
+
+    # -- Beat grid ---------------------------------------------------------
+    beat_problem = ""
+    beat_result = None
+    if beat is None:
+        beat_problem = "beat module not installed — the grid is unavailable"
+    else:
+        try:
+            if file_value:
+                beat_result = beat.analyze(file_value)
+            elif bpm_value or seconds_value:
+                # beat validates the numbers and raises typed errors we render verbatim.
+                beat_result = beat.grid(
+                    bpm_value or 120, seconds_value or 30, offset_value or 0.0
+                )
+        except Exception as exc:  # typed, single-line, no secret
+            beat_problem = _sound_problem(exc)
+
+    if beat_result is not None:
+        beat_help = ""
+    elif beat_problem:
+        beat_help = ""
+    else:
+        beat_help = (
+            '<p class="note">Name a file under MEDIA to detect its tempo (librosa decodes one '
+            "file at a time), or type a tempo you already know for an exact grid. If both are "
+            "filled, the file wins. Nothing is stored.</p>"
+        )
+
+    def problem_banner(text: str) -> str:
+        return (
+            f'<div class="banner err" role="status">{_esc(text)}</div>' if text else ""
+        )
+
+    body = (
+        _heading(
+            "Sound",
+            "Search free Openverse clips (CC0/PDM/BY), import one with its licence and source "
+            "page, and read the beat grid of any audio file under MEDIA. Imports write an asset "
+            "row with provenance; nothing is downloaded until you press Import.",
+        )
+        + _banner(src)
+        + _flash(request)
+        + '<section aria-labelledby="sfx"><h2 id="sfx">Sound effects &amp; music beds</h2>'
+        + _sound_search_form(query, per_page)
+        + (f'<p class="note">{_esc(status_line)}</p>' if status_line else "")
+        + problem_banner(sfx_problem)
+        + sfx_results_html
+        + "</section>"
+        + '<section aria-labelledby="beat"><h2 id="beat">Beat grid</h2>'
+        + _beat_form(file_value, bpm_value, seconds_value, _audio_options(audio_rows))
+        + problem_banner(beat_problem)
+        + beat_help
+        + (_beat_result_html(beat_result) if beat_result is not None else "")
+        + "</section>"
+    )
+    return HTMLResponse(_page("Sound", "/creator/sound", body, workspace))
 
 
 @router.get("/creator/item/{content_version_id}", response_class=HTMLResponse)

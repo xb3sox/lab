@@ -426,6 +426,41 @@ async def creator_stock_import_form(request: Request):
     return RedirectResponse("/creator/stock?msg=asset", status_code=303)
 
 
+@app.post("/creator/sfx/import-form")
+async def creator_sfx_import_form(request: Request):
+    """Import one chosen Openverse result from the dashboard and optionally attach it.
+
+    The form carries the result JSON from the search card, but only its ``id`` is used:
+    ``sfx.import_asset`` re-fetches the licence/provider/URL from the API, so a hand-built
+    body cannot record rights metadata the item does not have.
+    """
+    form = dict(await request.form())
+    attach_to = str(form.get("attach_to") or "")
+    try:
+        result = json.loads(str(form.get("result") or "{}"))
+        if not isinstance(result, dict):
+            raise ValueError("sfx result must be an object")
+        # Download + provenance transaction are blocking: keep the event loop free.
+        imported = await run_in_threadpool(creator_sfx.import_asset, {"id": result.get("id")})
+    except creator_sfx.SfxConfigError as exc:
+        return RedirectResponse(
+            "/creator/sound?" + urlencode({"msg": "error", "detail": str(exc)[:120]}),
+            status_code=303,
+        )
+    except (ValueError, json.JSONDecodeError, creator_sfx.SfxRequestError) as exc:
+        return RedirectResponse(
+            "/creator/sound?" + urlencode({"msg": "error", "detail": str(exc)[:120]}),
+            status_code=303,
+        )
+    if attach_to:
+        try:
+            _attach_asset(attach_to, int(imported["asset_id"]))
+        except (ValueError, TypeError, KeyError):
+            return RedirectResponse("/creator/sound?msg=sfx", status_code=303)
+        return RedirectResponse(f"/creator/item/{attach_to}?msg=attached", status_code=303)
+    return RedirectResponse("/creator/sound?msg=sfx", status_code=303)
+
+
 @app.post("/creator/music-form")
 async def creator_music_form(request: Request):
     """Generate an ACE-Step track from the dashboard and attach it to a content version."""

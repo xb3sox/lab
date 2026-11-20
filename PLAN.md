@@ -59,10 +59,10 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    +~490 MB for librosa; the sfx half needs none of it). Rebuild with `docker compose
    --project-directory C:\lab\compose\apps up -d --build content-factory` — the umbrella `apps`
    project; from `compose\apps\content-factory` it is a different project and the name clashes.
-   Both modules must stay in that Dockerfile's `COPY` (without it the service crash-loops). Next:
-   refresh this image's row in `docs/SECURITY-SCAN.md` (the trivy cache was pruned 2026-11-18, so the
-   first scan after a rebuild downloads the DB instead of `--skip-db-update`), then the assembly
-   lane is Remotion, which needs Node in the same image — decide that with the rebuild.
+   Both modules must stay in that Dockerfile's `COPY` (without it the service crash-loops). The
+   dashboard surface shipped with it (`GET /creator/sound`: Openverse search/import + beat grid);
+   the image's `SECURITY-SCAN` row was refreshed at the rebuild. Next: the assembly lane is
+   Remotion, which needs Node in the same image — decide that with the next rebuild.
 8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
    deliberate: 2026-11-18 removed the three superseded images (litellm v1.74.9, uptime-kuma 1.23.16,

@@ -32,6 +32,7 @@ import importlib.util
 import math
 import os
 import pathlib
+import threading
 from typing import Any
 
 # --------------------------------------------------------------------------- constants
@@ -67,8 +68,13 @@ MAX_BPM = 300.0
 LIBRARY = "librosa"
 REBUILD_HINT = (
     "add librosa to apps/content-factory/requirements.txt (already listed) and rebuild: "
-    "docker compose --project-directory C:\\lab\\compose\\apps\\content-factory up -d --build"
+    "docker compose --project-directory C:\\lab\\compose\\apps up -d --build content-factory"
 )
+
+#: One decode at a time per process. The dashboard can ask for any file under MEDIA, and a cold
+#: 15-minute FLAC is the most expensive thing this lane can do on the CPU (shared with ComfyUI and
+#: the render lane), so a second request waits instead of stacking a second decode.
+ANALYZE_LOCK = threading.Semaphore(1)
 
 
 # --------------------------------------------------------------------------- errors
@@ -337,10 +343,11 @@ def analyze(name: str, *, max_beats: int = MAX_BEATS) -> dict:
         # No ``res_type``: the default ``soxr_hq`` is a declared librosa dependency, while
         # ``kaiser_fast``/``kaiser_best`` route through ``resampy``, which librosa does NOT
         # install -- that would make every 44.1 kHz file fail to decode.
-        samples, decoded_rate = librosa.load(
-            str(path), sr=rate, mono=True, duration=MAX_SECONDS
-        )
-        tempo, frames = librosa.beat.beat_track(y=samples, sr=decoded_rate)
+        with ANALYZE_LOCK:
+            samples, decoded_rate = librosa.load(
+                str(path), sr=rate, mono=True, duration=MAX_SECONDS
+            )
+            tempo, frames = librosa.beat.beat_track(y=samples, sr=decoded_rate)
     except BeatError:
         raise
     except Exception as error:  # noqa: BLE001 - any decoder failure is a request failure
@@ -403,6 +410,7 @@ __all__ = [
     "MIN_BPM",
     "MAX_BPM",
     "LIBRARY",
+    "ANALYZE_LOCK",
     "BeatError",
     "BeatUnavailable",
     "BeatRequestError",

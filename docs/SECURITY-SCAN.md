@@ -52,7 +52,7 @@ fixable critical, and no new image row** — the platform roll-up in the paragra
 | `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 1.23 is EOL; 2.5.11 measured worse (15/652) |
 | `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | scanned by image id; the 4.9 GB tar scan aborts |
 | `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 3 OS criticals have no Debian 12 fix; 1 is Go stdlib in the image |
-| `content-factory:0.1.0` | 1 | 0 | **344** | re-scanned 2026-11-21 01:14 by image id (`sha256:417e551d…`) after the sfx/beat rebuild; was 1 / 0 / 281 at the 08:53 scan — the +63 HIGH is the beat lane's numpy/scipy/sklearn/numba chain plus a 5-day-newer DB; the 1 CRITICAL is no-fix `CVE-2026-6653` (libxml2) |
+| `content-factory:0.1.0` | 1 | 0 | **344** | re-scanned 2026-11-21 01:14 by image id (`sha256:417e551d…`) after the sfx/beat rebuild; was 1 / 0 / 281 at the 08:53 scan — the +63 HIGH is the beat lane's numpy/scipy/sklearn/numba chain plus a 5-day-newer DB; the 1 CRITICAL is no-fix `CVE-2026-6653` (libxml2). Rebuilt again 2026-11-21 02:12 for the dashboard surface (`sha256:7b7e6da0…`, app code only — **same dependency set, not re-scanned**), so these numbers still describe the image |
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 | `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
