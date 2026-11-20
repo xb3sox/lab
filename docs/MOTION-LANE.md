@@ -74,13 +74,16 @@ returned 3 Freesound rows, all `cc-by`, `audio/mpeg` on `cdn.freesound.org`, 3.2
 Path rules: a *name* relative to `MEDIA` only — absolute paths, `..`, blank names and non-audio
 suffixes are refused, and the resolved file must stay inside `MEDIA`.
 
-**Activating both lanes** (the routes only exist in a rebuilt image — the container does not
-bind-mount its source, and `apps/content-factory/Dockerfile` must `COPY` the two modules, which it
-now does):
+**Activating both lanes** — done 2026-11-21 01:14 (`content-factory` recreated on
+`content-factory:0.1.0` @ `sha256:417e551d…`, 1.12 GB). The routes only exist in a rebuilt image
+(the container does not bind-mount its source, and `apps/content-factory/Dockerfile` must `COPY`
+the two modules, which it now does):
 
 ```powershell
-docker compose --project-directory C:\lab\compose\apps\content-factory up -d --build
-# adds ~450 MB of numpy/scipy/sklearn wheels for the beat lane; the sfx half needs none of it
+# the umbrella `apps` project (it `include`s content-factory/compose.yaml); do NOT run this from
+# compose\apps\content-factory -- that path is a different compose project and the container name clashes
+docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
+# +~490 MB of numpy/scipy/sklearn wheels for the beat lane; the sfx half needs none of it
 ```
 
 Per `AGENTS.md`, a rebuild that adds packages means refreshing the image's row in

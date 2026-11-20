@@ -54,13 +54,15 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
 6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-7. **Motion lane, next step** — `docs/MOTION-LANE.md`: `sfx.py` (Openverse audio) and `beat.py` (beat
-   grid) are written and unit-tested but **not in the running image** (no source bind mount; both
-   modules are now in the Dockerfile `COPY`, without which the rebuild would crash-loop the service).
-   One rebuild activates both: `docker compose --project-directory C:\lab\compose\apps\content-factory
-   up -d --build` (+~450 MB for librosa; the sfx half needs none of it), then refresh this image's row
-   in `docs/SECURITY-SCAN.md`. Then the assembly lane is Remotion, which needs Node in the same image
-   — decide that with the rebuild.
+7. **Motion lane — shipped 2026-11-21** (`docs/MOTION-LANE.md`): `sfx.py` (Openverse audio) and
+   `beat.py` (beat grid) are live in the rebuilt image (`content-factory:0.1.0` @ `sha256:417e551d…`,
+   +~490 MB for librosa; the sfx half needs none of it). Rebuild with `docker compose
+   --project-directory C:\lab\compose\apps up -d --build content-factory` — the umbrella `apps`
+   project; from `compose\apps\content-factory` it is a different project and the name clashes.
+   Both modules must stay in that Dockerfile's `COPY` (without it the service crash-loops). Next:
+   refresh this image's row in `docs/SECURITY-SCAN.md` (the trivy cache was pruned 2026-11-18, so the
+   first scan after a rebuild downloads the DB instead of `--skip-db-update`), then the assembly
+   lane is Remotion, which needs Node in the same image — decide that with the rebuild.
 8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
    deliberate: 2026-11-18 removed the three superseded images (litellm v1.74.9, uptime-kuma 1.23.16,

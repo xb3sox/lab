@@ -33,6 +33,18 @@ uptime-kuma 9, postiz 3, open-webui 4, postgres 1. Raw JSON: `D:\lab-data\report
 ffmpeg/libass HIGHs are the price of rendering on the box — a deliberate trade documented in
 `docs/APP-TTS.md` / round-2 notes, not an accidental drift.
 
+**Refresh 2026-11-21 01:14 — `content-factory:0.1.0` re-scanned alone after the motion-lane rebuild
+(`sha256:417e551d…`, 1.12 GB): 1 CRITICAL (0 fixable) / 344 HIGH.** Method note: the 2026-11-18 disk
+cleanup removed the `trivy-cache` volume, so `--skip-db-update` now fails with *"cannot be specified
+on the first run"* — the first scan after any rebuild downloads the ~135 MB DB again (~5 min here).
+That makes these numbers **not** directly comparable to the 08:53 row: the DB is 5 days newer and the
+image gained the beat lane's dependency chain (`librosa` 1.0.1 → numpy 2.5.5, scipy 1.18.1,
+scikit-learn 1.9.1, numba 0.68.1, llvmlite 0.50.0, soundfile, soxr, pooch, msgpack, joblib), so HIGH
+went 281 → 344. The single CRITICAL is the same no-fix `CVE-2026-6653` in Debian's libxml2; **no new
+fixable critical, and no new image row** — the platform roll-up in the paragraph above
+(145 / 107 / 4056) was **not** re-derived, because only this one image was re-scanned. Raw JSON:
+`D:\lab-data\reports\trivy\20261121-0114\content-factory.json`.
+
 | Image | CRITICAL | fixable | HIGH | note |
 |---|---:|---:|---:|---|
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | **106** | 90 | 1972 | ai-dock has no newer base (all 48 tags = CUDA 12.1.1 / Ubuntu 22.04); dominates the total |
@@ -40,7 +52,7 @@ ffmpeg/libass HIGHs are the price of rendering on the box — a deliberate trade
 | `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 1.23 is EOL; 2.5.11 measured worse (15/652) |
 | `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | scanned by image id; the 4.9 GB tar scan aborts |
 | `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 3 OS criticals have no Debian 12 fix; 1 is Go stdlib in the image |
-| `content-factory:0.1.0` | 0 | 0 | 47 | all remaining HIGH have no upstream fix |
+| `content-factory:0.1.0` | 1 | 0 | **344** | re-scanned 2026-11-21 01:14 by image id (`sha256:417e551d…`) after the sfx/beat rebuild; was 1 / 0 / 281 at the 08:53 scan — the +63 HIGH is the beat lane's numpy/scipy/sklearn/numba chain plus a 5-day-newer DB; the 1 CRITICAL is no-fix `CVE-2026-6653` (libxml2) |
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
 | `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
 | `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
