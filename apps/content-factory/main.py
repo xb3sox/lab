@@ -24,6 +24,8 @@ import providers as creator_providers
 import render as creator_render  # noqa: F401 - import registers the "render" job handler
 import learning as creator_learning
 import stock as creator_stock
+import sfx as creator_sfx
+import beat as creator_beat
 import music as creator_music
 import caption as creator_caption
 import retention as creator_retention  # noqa: F401 - import only; register() is explicit
@@ -71,6 +73,8 @@ def creator_providers_status():
         "jobs": list(creator_providers.JOBS),
         "providers": creator_providers.describe(),
         "stock": creator_stock.describe(),
+        "sfx": creator_sfx.describe(),
+        "beat": creator_beat.describe(),
         "music": creator_music.describe(),
         "caption": creator_caption.describe(),
         "upscale": creator_upscale.describe(),
@@ -105,6 +109,71 @@ def creator_stock_import(result: dict, provider: str | None = None, brand: str |
         raise HTTPException(503, f"stock not configured: {', '.join(exc.env_names)}")
     except creator_stock.StockRequestError as exc:
         raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/creator/sfx/search")
+def creator_sfx_search(q: str, per_page: int = 10):
+    """Search free Openverse audio (CC0/PDM/BY only); nothing is downloaded."""
+    try:
+        return {"results": creator_sfx.search(q, per_page=per_page)}
+    except creator_sfx.SfxConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except creator_sfx.SfxRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/creator/sfx/import")
+def creator_sfx_import(result: dict):
+    """Download one chosen Openverse result into MEDIA and record provenance.
+
+    Only ``result["id"]`` is used: the licence and file come from the API, not the body.
+    """
+    try:
+        return creator_sfx.import_asset(result)
+    except creator_sfx.SfxConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except creator_sfx.SfxRequestError as exc:
+        raise HTTPException(502, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/creator/beat")
+async def creator_beat_analyze(request: Request):
+    """Beat grid: ``{file}`` analyses a MEDIA file (librosa), ``{bpm, seconds}`` needs nothing."""
+    is_json = "application/json" in request.headers.get("content-type", "")
+    try:
+        if is_json:
+            raw = await request.json()
+        else:
+            form = await request.form()
+            raw = {key: form.get(key) for key in form}
+        payload = raw if isinstance(raw, dict) else {}
+        if payload.get("file"):
+            max_beats = payload.get("max_beats")
+            if max_beats in (None, ""):
+                cap = creator_beat.MAX_BEATS
+            elif isinstance(max_beats, bool) or not isinstance(max_beats, int):
+                raise HTTPException(400, "max_beats must be an integer")
+            else:
+                cap = max_beats
+            # Decoding + onset detection is blocking: keep the event loop free.
+            return await run_in_threadpool(creator_beat.analyze, payload.get("file"), max_beats=cap)
+        return creator_beat.grid(
+            payload.get("bpm"),
+            payload.get("seconds"),
+            0.0 if payload.get("offset") is None else payload.get("offset"),
+        )
+    except creator_beat.BeatUnavailable as exc:
+        raise HTTPException(503, str(exc))
+    except creator_beat.BeatNotFound as exc:
+        raise HTTPException(404, str(exc))
+    except creator_beat.BeatRequestError as exc:
+        raise HTTPException(422, str(exc))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 

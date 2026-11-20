@@ -79,6 +79,7 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 | [`docs/QUICKSTART.md`](docs/QUICKSTART.md) | operator walkthrough: create → approve → render → publish, API cookbook, troubleshooting, go-live |
 | [`docs/CREATOROS-LITE.md`](docs/CREATOROS-LITE.md) | the content/product system built on top: pipeline, approval, publish, render, music, report |
 | [`docs/APP-TTS.md`](docs/APP-TTS.md) · [`docs/APP-MUSIC.md`](docs/APP-MUSIC.md) | the two media lanes: Kokoro TTS container, ACE-Step music through ComfyUI |
+| [`docs/MOTION-LANE.md`](docs/MOTION-LANE.md) | motion/sound shortlist decisions: Openverse SFX + beat grid adapters, what was rejected and why |
 
 ## Use it
 

@@ -3,3 +3,7 @@ uvicorn[standard]==0.54.0
 psycopg[binary]==3.3.9
 httpx==0.28.1
 python-multipart==0.0.33
+# Beat detection (apps/content-factory/beat.py). OPTIONAL: beat.describe() reports
+# available=false and beat.analyze() raises BeatUnavailable until the image is rebuilt;
+# beat.grid() needs nothing. Costs ~450 MB of numpy/scipy/sklearn wheels in the image.
+librosa==1.0.1

@@ -130,4 +130,5 @@ the old `lab-dns-run.ps1` wrapper is gone.
 | `docs/VERIFICATION.md` | how to prove each phase |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |
 | `docs/AGENTS-AUTOMATION.md` | agent automation: web/desktop/Android tools, MCP sync, `scripts/e2e.ps1` |
+| `docs/MOTION-LANE.md` | motion/sound lane decisions: Openverse SFX + beat grid, rejected tools |
 | `docs/RUNBOOK.md` | rebuild from bare Windows |

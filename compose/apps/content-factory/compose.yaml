@@ -69,6 +69,10 @@ services:
       FISH_API_KEY: ${FISH_API_KEY:-}
       PEXELS_API_KEY: ${PEXELS_API_KEY:-}
       PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
+      # Openverse audio (sfx lane): anonymous search works with both blank; a client-credentials
+      # pair only raises the rate limit. Blank pair = anonymous, never a fallback surprise.
+      OPENVERSE_CLIENT_ID: ${OPENVERSE_CLIENT_ID:-}
+      OPENVERSE_CLIENT_SECRET: ${OPENVERSE_CLIENT_SECRET:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its

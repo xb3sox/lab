@@ -54,7 +54,14 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
 6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-7. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
+7. **Motion lane, next step** — `docs/MOTION-LANE.md`: `sfx.py` (Openverse audio) and `beat.py` (beat
+   grid) are written and unit-tested but **not in the running image** (no source bind mount; both
+   modules are now in the Dockerfile `COPY`, without which the rebuild would crash-loop the service).
+   One rebuild activates both: `docker compose --project-directory C:\lab\compose\apps\content-factory
+   up -d --build` (+~450 MB for librosa; the sfx half needs none of it), then refresh this image's row
+   in `docs/SECURITY-SCAN.md`. Then the assembly lane is Remotion, which needs Node in the same image
+   — decide that with the rebuild.
+8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
    deliberate: 2026-11-18 removed the three superseded images (litellm v1.74.9, uptime-kuma 1.23.16,
    temporalio/server) and the unused `trivy-cache` volume, 6.4 GB; left 3.7 GB images + 0.45 GB build
