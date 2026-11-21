@@ -107,6 +107,10 @@ semgrep --config auto apps
 nuclei -u <own-host>      # never a host outside your scope
 ```
 
+Runtime form for agents: `skills/lab-automation` (web/desktop/Android) and `skills/lab-osint`
+(usernames, domains, social media). This table is the inventory and the rationale; the skills carry the
+commands an agent actually runs.
+
 ### Two deliberate exceptions
 
 1. **Plugin-owned.** `openmotion` MCP is shipped and connected by the DSH profile plugin, and the

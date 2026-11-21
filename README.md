@@ -3,9 +3,10 @@
 Host: Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Local-first. Tailscale-only ingress. Docker Compose, no Kubernetes. Shared with daily desktop use.
 
-**23 containers in 4 compose projects (core, work, heavy, apps) · 13 Caddy sites, 13 live vhosts · 18 Uptime Kuma monitors, all UP.**
-Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a local build
-(`open-webui:local`, v0.13.3) because its ghcr layers do not fetch from this host.
+Four compose projects (`core`, `work`, `heavy`, `apps`), every service behind Caddy on `*.lab.internal`,
+monitored by Uptime Kuma. Live counts, CVEs and monitor state are dated facts: `PLAN.md` →
+**State at handoff**. `open-webui` is a local build (`open-webui:local`) because its ghcr layers do not
+fetch from this host.
 
 ## Two roots
 
@@ -114,24 +115,17 @@ all 13 exact entries, including `127.0.0.1 lab.internal` and no `ask.lab.interna
 |---|---|---|---|
 | content-factory | factory.lab.internal | factory | `API_TOKEN` required on everything except `/health` and `/health/comfy`; send it as `x-api-key` (or the `cf_token` cookie set out of band; `?token=` was removed) |
 
-Content-factory endpoints — `POST /brands` `GET /brands` `POST /generate` `POST /generate-image`
-(`engine`: `sdxl`|`zimage`) `GET /drafts?status=` `GET /assets?status=` `POST /drafts/{id}/review`
-`POST /assets/{id}/review` `GET /review` (HTML approval UI) `GET /media/{file}` `GET /health`
-`GET /health/comfy`, RAG: `POST /ingest {url,limit?}` `POST /rag/ingest-due {limit?}`
-`GET /rag/sources` `POST /rag/sources {url}` `GET /rag/stats` `POST /search {query,k?}`
-`POST /rag/ask {question,k?,model?}`, and browser checks: `POST /verify {url,expect}` `POST /screenshot {url}`.
-Guards and limits are in `docs/ARCHITECTURE.md` ("content-factory API") — read them before
-touching `/ingest` or the review UI.
+Content-factory endpoints, request bodies and the operator walkthrough: `docs/CONTENT.md` → **Operator
+quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: `docs/ARCHITECTURE.md`
+→ content-factory API. This file lists what exists, not how to call it.
 
 ## Open work
 
-The single next-steps list is `PLAN.md` → **"Open work, in priority order"** (8 items, priority order).
-Read it there, not here: this file only says what exists and how to use it.
-`AGENTS.md` → "Blockers" lists the items that need the human first.
+The single next-steps list is `PLAN.md` → **"Open work, in priority order"**. Read it there, not here:
+this file only says what exists and how to use it. `AGENTS.md` → "Blockers" lists what needs the human.
 
 ## Rules
 
-**`AGENTS.md` is the only rule list** — hard rules, verify commands, secrets handling and the
-user-owned blockers. The summary that used to live here was a second copy that drifted; it is gone
-on purpose. Read `AGENTS.md` before changing anything.
+**`AGENTS.md` is the only rule list** (hard rules, verify commands, secrets, blockers). Read it before
+changing anything; it is deliberately not summarised here.
 

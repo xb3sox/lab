@@ -2,7 +2,11 @@
 
 The media lanes and their decisions: cloud motion (kie/WaveSpeed/fal/Replicate), local ACE-Step music, Kokoro TTS, Hedra lipsync, RIFE/SeedVR2 upscale, plus the motion/sound shortlist rationale.
 
-**Contents** — Motion lane (cloud) · Music lane · Speech lane · Lipsync lane · Upscale lane · Motion-lane sound 
+**Contents** — Motion lane (cloud) · Music lane · Speech lane · Lipsync lane · Upscale lane · Motion-lane sound
+
+Every lane reads in the same order: what it does → documented API → environment → first-call
+verification → cost → integration → security → limits → tests → rollback. Lanes marked PROVISIONAL have
+never been called live from this host. 
 
 ## Motion lane (cloud) — kie Kling 3.0, WaveSpeed Seedance 2.5, fal, Replicate (PROVISIONAL)
 

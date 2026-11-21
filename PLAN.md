@@ -24,6 +24,13 @@ continuation plan: state, done, open work, traps. Rules live in `AGENTS.md`; the
 
 ## Done recently (do not redo)
 
+**Disk + repo housekeeping (2026-11-18):** three superseded images (litellm v1.74.9, uptime-kuma
+1.23.16, temporalio/server) and the unused `trivy-cache` volume removed, 6.4 GB; 3.7 GB images + 0.45 GB
+build cache left on purpose. `scripts/compact-docker-disk.ps1` shrank `docker_data.vhdx` 90.74 → 47.8 GB
+and `powercfg /h off` removed `hiberfil.sys` (12.8 GB) — C: free 67.7 → 139 GB; all 25 containers came
+back by themselves. Pre-push gate active (`.githooks`), stale `feat/service-expansion` branch deleted.
+`D:\lab-data\whisper` is no longer backed up (465 MB model, re-downloadable). Do not blind-prune (Traps).
+
 **Docs normalized (2026-11-22):** one standard for the five topic docs — H1 + one-line purpose +
 inline contents + sentence-case `##` sections + `## Related` footer, no self-named wrapper headings,
 no per-doc TOCs. Every `docs/*.md` reference now resolves (13 dead links from the earlier merges were
@@ -89,24 +96,9 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
 6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-7. **Motion lane — shipped 2026-11-21** (`docs/MEDIA.md`): `sfx.py` (Openverse audio) and
-   `beat.py` (beat grid) are live in the rebuilt image (`content-factory:0.1.0` @ `sha256:417e551d…`,
-   +~490 MB for librosa; the sfx half needs none of it). Rebuild with `docker compose
-   --project-directory C:\lab\compose\apps up -d --build content-factory` — the umbrella `apps`
-   project; from `compose\apps\content-factory` it is a different project and the name clashes.
-   Both modules must stay in that Dockerfile's `COPY` (without it the service crash-loops). The
-   dashboard surface shipped with it (`GET /creator/sound`: Openverse search/import + beat grid);
-   the image's CVE row in `docs/OPERATIONS.md` was refreshed at the rebuild. Next: the assembly lane is
-   Remotion, which needs Node in the same image — decide that with the next rebuild.
-8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
-   (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
-   deliberate: 2026-11-18 removed the three superseded images (litellm v1.74.9, uptime-kuma 1.23.16,
-   temporalio/server) and the unused `trivy-cache` volume, 6.4 GB; left 3.7 GB images + 0.45 GB build
-   cache — do not blind-prune (see Traps). `D:\lab-data\whisper` is no longer backed up (465 MB model,
-   re-downloadable). Then 2026-11-18 host-space pass: `scripts/compact-docker-disk.ps1` (elevated) shrank
-   `docker_data.vhdx` 90.74 → 47.8 GB, hibernation off (`powercfg /h off`) removed `hiberfil.sys`
-   12.8 GB — C: free 67.7 → 139 GB. All 25 containers returned by themselves after the restart.
-
+7. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
+   Motion-lane sound). The open part: assembly needs Node inside the same content-factory image — decide
+   it at the next rebuild. Keep both modules in that Dockerfile's `COPY` or the service crash-loops.
 ## Blocked on the user
 
 The single list is `AGENTS.md` → **Blockers**; nothing is duplicated here on purpose.

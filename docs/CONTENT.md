@@ -2,7 +2,7 @@
 
 The CreatorOS Lite content/product system: pipeline, approval, publish, render, music and report; its review notes, the content plan, and the operator quickstart from create to go-live.
 
-**Contents** — Pipeline · Design review · Content plan · Operator quickstart 
+**Contents** — Pipeline · Decisions · Operator quickstart 
 
 ## Pipeline — CreatorOS Lite, single now and tenant-shaped later
 
@@ -346,13 +346,18 @@ multi-user roles, generated-video-in-UI until the pipeline exists, fake metrics 
 
 ---
 
-## Design review
+## Decisions
+
+Two 2026-11-16 records, kept for the reasoning only: the design review (what to keep, what to change)
+and the content plan of record. Reference material is above and below; nothing here is current state.
+
+### Design review
 
 Reviewed 2026-11-16. Source: the pasted "Technical Design" (all architecture provisional).
 Verdict: **unusually rigorous spec, and the wrong thing to build first for a solo lab.** Adopt it as
 the SaaS target architecture; build the vertical slice in `C:\lab` first.
 
-### Keep (genuinely strong)
+#### Keep (genuinely strong)
 
 - **Approval snapshot hash + dispatch linearization point.** Approve exact snapshot, recheck after
   pause/expiry, immutable permit — this is the correct answer to autopilot risk and better than most
@@ -364,7 +369,7 @@ the SaaS target architecture; build the vertical slice in `C:\lab` first.
   opinion. That honesty is the document's best feature.
 - **Defer list** (Kafka, K8s, OpenSearch, ClickHouse, Redis, vector service) — correct restraint.
 
-### Change
+#### Change
 
 1. **ADR-004 kills the product.** "Owned-media templates, no generative video" contradicts the
    dashboard's "Generate Video" and your whole lab direction. Split it: creation stays generative
@@ -389,7 +394,7 @@ the SaaS target architecture; build the vertical slice in `C:\lab` first.
 8. **Missing: design tokens/UX spec.** The document has no information architecture for the dashboard
    you mocked; add it, or the first UI will drift.
 
-### Reconciliation
+#### Reconciliation
 
 | Area | Lab slice (now) | CreatorOS (later) |
 |---|---|---|
@@ -405,7 +410,7 @@ Share one domain model — the entity list in the design (workspace, brain_versi
 approval, publication, commercial_event, learning_note, audit_event, usage_entry) is good enough to
 use in the lab unchanged.
 
-### Sequencing
+#### Sequencing
 
 1. **Slice 1 (lab, 2 weeks):** dashboard v0 + pipeline + approval + provenance + one real YouTube or
    Buffer post. Prove the loop.
@@ -414,7 +419,7 @@ use in the lab unchanged.
 4. **Gate 2:** observed demand (someone pays or a client asks) — only then port to AWS/CreatorOS.
 5. **Slice 3 (SaaS):** RLS, Cognito, Temporal, deletion machinery, eval gate — in that order.
 
-### Decisions
+#### Decisions taken
 
 1. Is CreatorOS a single-user product (lab) or a paid multi-tenant SaaS? Everything downstream depends on this.
 2. Does AI video creation belong in CreatorOS, or beside it? (ADR-004 says no; the mock says yes.)
@@ -422,18 +427,18 @@ use in the lab unchanged.
 
 ---
 
-## Content plan
+### Content plan
 
 Status: plan of record, 2026-11-16. Supersedes the chat threads on tools, free tiers and relay.
 Runs inside the existing self-hosted lab (`C:\lab`); no new platform, no SaaS dashboard.
 
-### Principle
+#### Principle
 
 Free compute you own > free UIs you scrape. Local for anything recurring; free GPU credit for
 video; paid API only for hero shots. Every asset carries provenance and licence. Nothing publishes
 without human approval.
 
-### Stack of record
+#### Stack of record
 
 | Layer | Tool | Cost |
 |---|---|---|
@@ -457,7 +462,7 @@ Higgsfield subscription (buy one month to extract Marketing Studio templates, th
 self-hosted Fish S2 Pro weights (research licence), Flux Kontext (non-commercial), any browser
 relay except the optional Kling adapter in `docs/ARCHITECTURE.md`.
 
-### Pipeline
+#### Pipeline
 
 1. Brief — SearXNG + content-factory `/rag/ask` + Twenty CRM.
 2. Script — Ollama; Groq/OpenRouter fallback. Prompt compiler translates one brief into
@@ -471,7 +476,7 @@ relay except the optional Kling adapter in `docs/ARCHITECTURE.md`.
 9. Publish — Buffer MCP (now) / Postiz MCP (at scale). Never watermarked or non-commercial output.
 10. Report — weekly Telegram; monthly licence/provenance audit.
 
-### Build order
+#### Build order
 
 | Phase | Work | Done when |
 |---|---|---|
@@ -484,7 +489,7 @@ relay except the optional Kling adapter in `docs/ARCHITECTURE.md`.
 Every add: digest-pinned image · `expose:` only · data under `D:\lab-data` · backup entry ·
 Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green before any restart.
 
-### Cost
+#### Cost
 
 | Item | Monthly |
 |---|---|
@@ -493,7 +498,7 @@ Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green bef
 | Heroes (≈5 × $0.90) + stills + hero VO | $6 |
 | **Total** | **≈$13 (cap $25)** |
 
-### Rules
+#### Rules
 
 - Human approves every publish; autonomy is production, not release.
 - Provenance row for every asset; licence snapshot required; no watermarked or non-commercial output.
@@ -503,7 +508,7 @@ Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green bef
 - Only the Kling adapter is ever allowed in the relay (see `docs/ARCHITECTURE.md`); AI Studio, Suno and
   Ideogram stay manual or paid.
 
-### Blocked on the owner
+#### Blocked on the owner
 
 1. Platform developer apps (Meta, TikTok, LinkedIn, YouTube) → required for Postiz scale-out.
 2. Buffer account + API key/MCP connection → unblocks publishing today.
@@ -511,7 +516,7 @@ Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green bef
 4. Approval policy: every post human-approved, or auto-publish low-risk formats only.
 5. Existing lab blockers: first-run UI setups, offsite backup drive, Tailscale ACLs/MFA.
 
-### Definition of done (30 days)
+#### Definition of done (30 days)
 
 10 approved posts published via Buffer, 100% with provenance rows, ≤$25 spent, zero take-downs,
 one weekly report delivered, and the render farm rerunning unattended from n8n.
