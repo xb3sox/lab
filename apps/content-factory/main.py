@@ -79,10 +79,7 @@ def creator_providers_status():
         "caption": creator_caption.describe(),
         "upscale": creator_upscale.describe(),
         "lipsync": creator_lipsync.describe(),
-        "motion": {
-            "kling_kie": creator_motion.describe("kling_kie"),
-            "seedance_wavespeed": creator_motion.describe("seedance_wavespeed"),
-        },
+        "motion": {pid: creator_motion.describe(pid) for pid in sorted(creator_motion.PROVIDERS)},
     }
 
 
@@ -303,7 +300,8 @@ async def creator_lipsync_generate(asset_id: int, request: Request):
 
 @app.post("/creator/motion")
 async def creator_motion_generate(request: Request):
-    """Text-to-video / image-to-video via kie Kling 3.0 or WaveSpeed Seedance (PROVISIONAL)."""
+    """Text-to-video / image-to-video via kie Kling 3.0, WaveSpeed Seedance, fal or Replicate
+    (all PROVISIONAL; fal/Replicate are text-to-video only)."""
     is_json = "application/json" in request.headers.get("content-type", "")
     raw = await request.json() if is_json else dict(await request.form())
     payload = raw if isinstance(raw, dict) else {}

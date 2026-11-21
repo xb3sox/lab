@@ -77,7 +77,8 @@ PREFERENCE: dict[str, tuple[str, ...]] = {
     "tts": ("kokoro", "fish_tts"),
     "music": ("ace_step",),
     "image": ("comfyui",),
-    "video": ("wan_modal", "kaggle", "kling_kie", "seedance_wavespeed"),
+    "video": ("wan_modal", "kaggle", "fal_video", "kling_kie", "replicate_video",
+              "seedance_wavespeed"),
     "lipsync": ("hedra_lipsync",),
     "stock_image": ("pexels", "pixabay"),
     "stock_video": ("pexels", "pixabay"),
@@ -151,6 +152,19 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "notes": "Kaggle T4x2 batch lane; asynchronous, not for interactive renders.",
     },
     {
+        "id": "fal_video",
+        "job": "video",
+        "kind": "api",
+        "env_required": ("FAL_KEY",),
+        "licence": "lab-owned",
+        "model": "fal-ai/kling-video/v2.5-turbo/pro/text-to-video",
+        "source_url": "https://fal.ai",
+        "cost_hint": "~$0.095/s at 720p (list price; per-model price varies)",
+        "notes": "fal.ai queue text-to-video lane (adapter in motion.py; model id from FAL_MODEL, "
+                 "default above). PROVISIONAL: shape from the fal queue docs, no live call "
+                 "verified yet; text-to-video only.",
+    },
+    {
         "id": "kling_kie",
         "job": "video",
         "kind": "api",
@@ -162,6 +176,19 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "notes": "Kling 3.0 std motion finals via kie (api.kie.ai createTask/recordInfo); paid API, "
                  "PROVISIONAL adapter in motion.py, no live call verified yet; image-to-video needs a "
                  "public image_url (no base64 input).",
+    },
+    {
+        "id": "replicate_video",
+        "job": "video",
+        "kind": "api",
+        "env_required": ("REPLICATE_API_TOKEN",),
+        "licence": "lab-owned",
+        "model": "google/veo-3-fast",
+        "source_url": "https://replicate.com",
+        "cost_hint": "~$0.10/s at 720p (list price; per-model price varies)",
+        "notes": "Replicate official-model text-to-video lane (adapter in motion.py; model id "
+                 "from REPLICATE_MODEL, default above). PROVISIONAL: /models/<id>/predictions "
+                 "shape from the HTTP docs, no live call verified yet; text-to-video only.",
     },
     {
         "id": "seedance_wavespeed",

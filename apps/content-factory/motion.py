@@ -57,8 +57,9 @@ Rules kept on purpose (same as the sibling ``lipsync.py`` / ``upscale.py``):
 * every URL must be http(s) without embedded credentials, every SQL statement is
   parameterized, there is no DDL, and no secret is ever printed. A local still is read only
   to validate magic bytes/size; its bytes are never sent anywhere;
-* the provider registry (``providers.py``) is not imported or modified: the two entries
-  ``kling_kie`` / ``seedance_wavespeed`` stay exactly as they are.
+* the provider registry (``providers.py``) is not imported; its entries are mirrored here, and
+  the four ids this module knows are ``kling_kie`` / ``seedance_wavespeed`` / ``fal_video`` /
+  ``replicate_video`` (the last two are text-to-video only, model id from env).
 
 Not a job handler: one call can legitimately poll for up to 900 s, longer than ``jobs.py``'s
 300 s watchdog, so this lane is a route call (FastAPI runs ``def`` routes in a worker thread),
@@ -114,9 +115,33 @@ SEEDANCE_MODEL = "bytedance/seedance-2.5"
 SEEDANCE_T2V_MODEL = "bytedance/seedance-2.5/text-to-video"
 SEEDANCE_I2V_MODEL = "bytedance/seedance-2.5/image-to-video"
 
+#: fal.ai queue API -- documented at https://docs.fal.ai/model-apis/model-endpoints/queue
+#: The model id is part of every URL, so the same id is used for submit, status and result.
+FAL_API_KEY_ENV = "FAL_KEY"
+FAL_API_URL_ENV = "FAL_API_URL"
+FAL_DEFAULT_API_URL = "https://queue.fal.run"
+FAL_MODEL_ENV = "FAL_MODEL"
+FAL_DEFAULT_MODEL = "fal-ai/kling-video/v2.5-turbo/pro/text-to-video"
+FAL_STATUS_SUFFIX = "/requests/{task_id}/status"
+FAL_RESULT_SUFFIX = "/requests/{task_id}"
+
+#: Replicate HTTP API -- documented at https://replicate.com/docs/reference/http
+REPLICATE_API_KEY_ENV = "REPLICATE_API_TOKEN"
+REPLICATE_API_URL_ENV = "REPLICATE_API_URL"
+REPLICATE_DEFAULT_API_URL = "https://api.replicate.com/v1"
+REPLICATE_MODEL_ENV = "REPLICATE_MODEL"
+REPLICATE_DEFAULT_MODEL = "google/veo-3-fast"
+#: Official models are called as ``/models/{owner}/{name}/predictions`` (no version pin needed).
+REPLICATE_MODELS_PREFIX = "/models/"
+REPLICATE_MODEL_SUFFIX = "/predictions"
+REPLICATE_POLL_PATH = "/predictions/{task_id}"
+
 #: Per-provider cost estimates in **minor units per output second** (USD cents). List prices
 #: from the provider docs; kie numbers are ``credits/s`` converted by the published $ rate
 #: (``$0.0755`` for 15.1 credits/s), WaveSpeed's from the Seedance 2.5 resolution table.
+FAL_COST_MINOR_PER_SECOND = {"720p": 9.5, "1080p": 12.0, "4k": 40.0}
+REPLICATE_COST_MINOR_PER_SECOND = {"720p": 10.0, "1080p": 15.0, "4k": 45.0}
+
 KIE_COST_MINOR_PER_SECOND = {"720p": 7.55, "1080p": 10.1, "4k": 37.75}
 WAVESPEED_COST_MINOR_PER_SECOND = {"480p": 18.0, "720p": 36.0, "1080p": 90.0, "4k": 180.0}
 
@@ -174,6 +199,58 @@ PROVIDERS: dict[str, dict[str, Any]] = {
             "alone. Sent with generate_audio=false."
         ),
     },
+    "fal_video": {
+        "provider": "fal_video",
+        "label": "fal.ai queue (text-to-video)",
+        "job": "motion",
+        "kind": "api",
+        "model": FAL_DEFAULT_MODEL,
+        "api_key_env": FAL_API_KEY_ENV,
+        "api_url_env": FAL_API_URL_ENV,
+        "default_api_url": FAL_DEFAULT_API_URL,
+        "api_model_env": FAL_MODEL_ENV,
+        "submit_path": "",  # built per request: /<model-id>
+        "poll_path": FAL_STATUS_SUFFIX,
+        "auth_scheme": "key",     # fal sends `Authorization: Key <FAL_KEY>`
+        "envelope": "flat",       # no {code,data} wrapper
+        "supports": {"text_to_video": True, "image_to_video": False, "image_base64": False},
+        "resolutions": ("720p", "1080p", "4k"),
+        "seconds_range": (4, 10),
+        "cost_minor_per_second": FAL_COST_MINOR_PER_SECOND,
+        "cost_hint": "~$0.095/s at 720p, $0.12/s at 1080p (list price; per-model price varies)",
+        "notes": (
+            "PROVISIONAL: fal queue API shape from https://docs.fal.ai/model-apis/model-endpoints/queue. "
+            "Model id is part of every URL and the input object is model-specific, so FAL_MODEL "
+            f"(default {FAL_DEFAULT_MODEL}) must match a model that accepts prompt/duration/"
+            "aspect_ratio. Text-to-video only: no base64 or start-image input is assumed."
+        ),
+    },
+    "replicate_video": {
+        "provider": "replicate_video",
+        "label": "Replicate (text-to-video)",
+        "job": "motion",
+        "kind": "api",
+        "model": REPLICATE_DEFAULT_MODEL,
+        "api_key_env": REPLICATE_API_KEY_ENV,
+        "api_url_env": REPLICATE_API_URL_ENV,
+        "default_api_url": REPLICATE_DEFAULT_API_URL,
+        "api_model_env": REPLICATE_MODEL_ENV,
+        "submit_path": "",  # built per request: /models/<owner>/<name>/predictions
+        "poll_path": REPLICATE_POLL_PATH,
+        "auth_scheme": "bearer",
+        "envelope": "flat",
+        "supports": {"text_to_video": True, "image_to_video": False, "image_base64": False},
+        "resolutions": ("720p", "1080p", "4k"),
+        "seconds_range": (4, 10),
+        "cost_minor_per_second": REPLICATE_COST_MINOR_PER_SECOND,
+        "cost_hint": "~$0.10/s at 720p, $0.15/s at 1080p (list price; per-model price varies)",
+        "notes": (
+            "PROVISIONAL: Replicate HTTP API shape from https://replicate.com/docs/reference/http "
+            "(official model -> /models/{owner}/{name}/predictions, then /predictions/{id}). "
+            f"REPLICATE_MODEL (default {REPLICATE_DEFAULT_MODEL}) must be an official model that "
+            "accepts prompt/duration/aspect_ratio. Text-to-video only."
+        ),
+    },
 }
 
 #: Destination file prefix: ``motion_<provider>_<request hash>.<ext>`` in MEDIA.
@@ -228,13 +305,22 @@ _WAVESPEED_COMPLETE_STATUSES = frozenset({"completed", "complete", "succeeded", 
 _WAVESPEED_ERROR_STATUSES = frozenset(
     {"failed", "failure", "error", "cancelled", "canceled", "timeout", "deleted"}
 )
+#: fal queue statuses: IN_QUEUE / IN_PROGRESS / COMPLETED (documented), plus FAILED defensively.
+_FAL_COMPLETE_STATUSES = frozenset({"completed", "complete", "succeeded", "success"})
+_FAL_ERROR_STATUSES = frozenset({"failed", "failure", "error", "cancelled", "canceled"})
+_FAL_PENDING_STATUSES = frozenset({"in_queue", "in_progress", "queued", "queueing", "pending",
+                                   "starting", "processing", "running"})
+#: Replicate prediction statuses: starting / processing / succeeded / failed / canceled.
+_REPLICATE_COMPLETE_STATUSES = frozenset({"succeeded", "success", "completed", "complete"})
+_REPLICATE_ERROR_STATUSES = frozenset({"failed", "failure", "error", "canceled", "cancelled"})
+_REPLICATE_PENDING_STATUSES = frozenset({"starting", "processing", "queued", "pending", "running"})
 
 #: The honest label every surface repeats: this integration is not verified.
 PROVISIONAL = True
 NOTE = (
-    "Cloud motion API shape documented from the official docs; neither KIE_API_KEY nor "
-    "WAVESPEED_API_KEY exists in this lab, so the first live call must be verified before "
-    "trusting the lane"
+    "Cloud motion API shape documented from the official docs; none of KIE_API_KEY, "
+    "WAVESPEED_API_KEY, FAL_KEY or REPLICATE_API_TOKEN exists in this lab, so the first live "
+    "call must be verified before trusting the lane"
 )
 
 # Self-contained logger (uvicorn configures uvicorn.* only), same as lipsync/upscale/music.
@@ -560,7 +646,18 @@ def _model_for(cfg: Mapping[str, Any], mode: str) -> str:
     """The provider model id that will actually be called (provenance + idempotency key)."""
     if cfg["provider"] == "seedance_wavespeed":
         return SEEDANCE_I2V_MODEL if mode == "image_to_video" else SEEDANCE_T2V_MODEL
-    return cfg["model"]
+    return _model_id(cfg)
+
+
+def _model_id(cfg: Mapping[str, Any]) -> str:
+    """Model id for lanes whose model is deploy-time config (fal, Replicate).
+
+    The env override exists because both providers version their models by name in the URL:
+    a hard-coded id goes stale, while an override keeps the lane usable without a code change.
+    """
+    model_env = cfg.get("api_model_env")
+    override = _env(str(model_env)) if model_env else ""
+    return override or str(cfg["model"])
 
 
 # --------------------------------------------------------------------------- media paths
@@ -765,7 +862,9 @@ def _api_request(cfg: Mapping[str, Any], base: str, path_or_url: str, *, data: b
     headers = {
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
-        "Authorization": f"Bearer {api_key(provider)}",
+        # fal uses `Key <secret>`, every other lane `Bearer <secret>`; the value stays in this
+        # header and is never logged.
+        "Authorization": f"{('Key' if str(cfg.get('auth_scheme') or 'bearer') == 'key' else 'Bearer')} {api_key(provider)}",
     }
     if content_type:
         headers["Content-Type"] = content_type
@@ -827,6 +926,10 @@ def _envelope(cfg: Mapping[str, Any], payload: Any, what: str) -> dict[str, Any]
     provider = cfg["provider"]
     if not isinstance(payload, Mapping):
         raise MotionRequestError(f"motion {provider} {what} returned an unexpected response")
+    if str(cfg.get("envelope") or "code-data") == "flat":
+        # fal and Replicate answer with the object itself, no {code,data} wrapper; HTTP status is
+        # the real verdict and _require_success already checked it.
+        return {str(key): value for key, value in payload.items()}
     code = _response_code(payload)
     if code is None:
         raise MotionRequestError(
@@ -857,7 +960,7 @@ def _provider_id_value(value: Any) -> bool:
 
 def _task_id(data: Mapping[str, Any], provider: str, what: str) -> str:
     """Extract the provider task id from a submit/data payload (documented key names)."""
-    for key in ("taskId", "task_id", "id", "prediction_id"):
+    for key in ("taskId", "task_id", "request_id", "id", "prediction_id"):
         value = data.get(key)
         if _provider_id_value(value):
             return str(value).strip()
@@ -884,7 +987,48 @@ def _submit(cfg: Mapping[str, Any], base: str, mode: str, prompt: str,
     """Submit one generation using the provider's documented request shape."""
     if cfg["provider"] == "kling_kie":
         return _kling_submit(cfg, base, prompt, image_url, seconds, resolution)
+    if cfg["provider"] == "fal_video":
+        return _fal_submit(cfg, base, prompt, image_url, seconds)
+    if cfg["provider"] == "replicate_video":
+        return _replicate_submit(cfg, base, prompt, image_url, seconds)
     return _seedance_submit(cfg, base, mode, prompt, image_url, seconds, resolution)
+
+
+def _fal_submit(cfg: Mapping[str, Any], base: str, prompt: str, image_url: str | None,
+                seconds: int) -> str:
+    """``POST /<model-id>`` on the fal queue; the model id is the first path segment."""
+    if image_url:
+        raise MotionAssetError(
+            "motion fal_video is text-to-video only; image-to-video is not wired for this lane"
+        )
+    model = _model_id(cfg)
+    payload: dict[str, Any] = {
+        "prompt": prompt,
+        "duration": int(seconds),
+        "aspect_ratio": "16:9",
+    }
+    response = _post_json(cfg, base, f"/{model}", payload, "submit")
+    data = _envelope(cfg, response, "submit")
+    return _task_id(data, cfg["provider"], "submit")
+
+
+def _replicate_submit(cfg: Mapping[str, Any], base: str, prompt: str, image_url: str | None,
+                      seconds: int) -> str:
+    """``POST /models/<owner>/<name>/predictions`` for an official Replicate model."""
+    if image_url:
+        raise MotionAssetError(
+            "motion replicate_video is text-to-video only; image-to-video is not wired for this lane"
+        )
+    model = _model_id(cfg)
+    if model.count("/") != 1 or not model.strip():
+        raise MotionRequestError(
+            f"{REPLICATE_MODEL_ENV} must be an official model id 'owner/name' (value not shown)"
+        )
+    payload = {"input": {"prompt": prompt, "duration": int(seconds), "aspect_ratio": "16:9"}}
+    path = f"{REPLICATE_MODELS_PREFIX}{model}{REPLICATE_MODEL_SUFFIX}"
+    response = _post_json(cfg, base, path, payload, "submit")
+    data = _envelope(cfg, response, "submit")
+    return _task_id(data, cfg["provider"], "submit")
 
 
 def _kling_submit(cfg: Mapping[str, Any], base: str, prompt: str, image_url: str | None,
@@ -932,6 +1076,20 @@ def _poll(cfg: Mapping[str, Any], base: str, task_id: str) -> dict[str, Any]:
     quoted = urllib.parse.quote(task_id, safe="")
     if cfg["provider"] == "kling_kie":
         path = f"{KIE_POLL_PATH}?taskId={quoted}"
+    elif cfg["provider"] == "fal_video":
+        model = _model_id(cfg)
+        status_path = f"/{model}" + FAL_STATUS_SUFFIX.format(task_id=quoted)
+        status_data = _envelope(cfg, _get_json(cfg, base, status_path, "poll"), "poll")
+        if str(status_data.get("status") or "").strip().lower() in _FAL_COMPLETE_STATUSES:
+            # fal separates status and result: one more GET returns the model output itself.
+            result_path = f"/{model}" + FAL_RESULT_SUFFIX.format(task_id=quoted)
+            result = _envelope(cfg, _get_json(cfg, base, result_path, "poll"), "poll")
+            merged = dict(result)
+            merged.setdefault("status", status_data.get("status"))
+            return merged
+        return status_data
+    elif cfg["provider"] == "replicate_video":
+        path = REPLICATE_POLL_PATH.format(task_id=quoted)
     else:
         path = WAVESPEED_RESULT_PATH.format(task_id=quoted)
     data = _envelope(cfg, _get_json(cfg, base, path, "poll"), "poll")
@@ -974,10 +1132,48 @@ def _seedance_state(data: Mapping[str, Any]) -> tuple[str, str, str]:
     return "pending", status, ""
 
 
+def _fal_state(data: Mapping[str, Any]) -> tuple[str, str, str]:
+    """Map a fal queue status to ``(kind, state, detail)``; unknown values keep polling."""
+    value = data.get("status")
+    if not isinstance(value, str) or not value.strip():
+        raise MotionRequestError("motion fal_video poll returned no usable status")
+    status = value.strip()
+    lowered = status.lower()
+    if lowered in _FAL_COMPLETE_STATUSES:
+        return "complete", status, ""
+    if lowered in _FAL_ERROR_STATUSES:
+        return "error", status, _error_detail(data)
+    if lowered in _FAL_PENDING_STATUSES:
+        return "pending", status, ""
+    # fal documents "any other status: keep polling"; a completed result without a status is
+    # handled by the result merge in _poll, so anything else is still pending.
+    return "pending", status, ""
+
+
+def _replicate_state(data: Mapping[str, Any]) -> tuple[str, str, str]:
+    """Map a Replicate prediction status to ``(kind, state, detail)``."""
+    value = data.get("status")
+    if not isinstance(value, str) or not value.strip():
+        raise MotionRequestError("motion replicate_video poll returned no usable status")
+    status = value.strip()
+    lowered = status.lower()
+    if lowered in _REPLICATE_COMPLETE_STATUSES:
+        return "complete", status, ""
+    if lowered in _REPLICATE_ERROR_STATUSES:
+        return "error", status, _error_detail(data)
+    if lowered in _REPLICATE_PENDING_STATUSES:
+        return "pending", status, ""
+    return "pending", status, ""
+
+
 def _state(cfg: Mapping[str, Any], data: Mapping[str, Any]) -> tuple[str, str, str]:
     """Dispatch the status mapping for the selected provider."""
     if cfg["provider"] == "kling_kie":
         return _kling_state(data)
+    if cfg["provider"] == "fal_video":
+        return _fal_state(data)
+    if cfg["provider"] == "replicate_video":
+        return _replicate_state(data)
     return _seedance_state(data)
 
 
@@ -1083,10 +1279,34 @@ def _seedance_result_url(data: Mapping[str, Any]) -> str:
     return url
 
 
+def _flat_result_url(provider: str, data: Mapping[str, Any]) -> str:
+    """Video URL from a flat provider body (fal model output or a Replicate prediction)."""
+    candidates: list[Any] = []
+    for key in ("output", "video", "videos", "urls", "url", "video_url", "download_url", "outputs"):
+        value = data.get(key)
+        if isinstance(value, str):
+            candidates.append(value)
+        elif isinstance(value, list):
+            candidates.extend(value)
+        elif isinstance(value, Mapping):
+            for inner in ("url", "video_url", "download_url", "file_url"):
+                candidates.append(value.get(inner))
+            for inner in ("urls", "videos", "output"):
+                nested = value.get(inner)
+                candidates.extend(nested if isinstance(nested, list) else [nested])
+    url = _first_http_url(provider, candidates, "poll")
+    if url is None:
+        raise MotionRequestError(f"motion {provider} poll completed without a video URL")
+    return url
+
+
 def _result_url(cfg: Mapping[str, Any], data: Mapping[str, Any]) -> str:
     """Dispatch result-URL extraction for the selected provider."""
-    if cfg["provider"] == "kling_kie":
+    provider = cfg["provider"]
+    if provider == "kling_kie":
         return _kling_result_url(data)
+    if provider in ("fal_video", "replicate_video"):
+        return _flat_result_url(provider, data)
     return _seedance_result_url(data)
 
 
@@ -1333,8 +1553,10 @@ def generate(provider: str, *, prompt: str | None = None, image_asset_id: int | 
              resolution: str = DEFAULT_RESOLUTION, force: bool = False) -> dict[str, Any]:
     """Generate one motion clip (MP4) with a cloud provider -- **PROVISIONAL**, fail-closed.
 
-    ``provider`` is ``"kling_kie"`` (kie.ai Kling 3.0) or ``"seedance_wavespeed"`` (WaveSpeedAI
-    Seedance 2.5). Text-to-video uses ``prompt`` alone. Image-to-video needs an image input:
+    ``provider`` is ``"kling_kie"`` (kie.ai Kling 3.0), ``"seedance_wavespeed"`` (WaveSpeedAI
+    Seedance 2.5), ``"fal_video"`` (fal queue) or ``"replicate_video"`` (Replicate). The last two
+    are text-to-video only and their model id comes from ``FAL_MODEL`` / ``REPLICATE_MODEL``.
+    Text-to-video uses ``prompt`` alone. Image-to-video needs an image input:
     these APIs fetch the image themselves, so a local ``image_asset_id`` is only accepted
     together with an explicit public ``image_url`` -- the still is validated under MEDIA but
     its bytes are never sent, and a local-only asset is refused with :class:`MotionAssetError`
@@ -1352,7 +1574,7 @@ def generate(provider: str, *, prompt: str | None = None, image_asset_id: int | 
     key is unset, :class:`MotionAssetError` (a ``ValueError``) for an unusable input, and
     :class:`MotionRequestError` when the provider fails.
 
-    **Provisional**: neither lane has ever been called live from this host.
+    **Provisional**: none of the four lanes has ever been called live from this host.
     """
     provider_value = _provider_value(provider)
     cfg = PROVIDERS[provider_value]
@@ -1364,6 +1586,11 @@ def generate(provider: str, *, prompt: str | None = None, image_asset_id: int | 
     used_prompt = _request_prompt(prompt_value, image_value, image_url_value)
     mode = "image_to_video" if (image_value is not None or image_url_value) else "text_to_video"
     _require_public_image(cfg, image_value, image_url_value)  # loud refusal, before any call
+    if mode == "image_to_video" and not cfg["supports"]["image_to_video"]:
+        raise MotionAssetError(
+            f"motion {provider_value} is text-to-video only; image-to-video is not wired for "
+            f"this lane"
+        )
 
     api_key(provider_value)  # fail closed before touching the database or the network
     base = api_url(provider_value)
@@ -1436,7 +1663,7 @@ def describe(provider: str = DEFAULT_PROVIDER) -> dict[str, Any]:
     """Configuration snapshot for one lane: booleans, env *names*, host-only endpoint.
 
     ``provisional`` is always ``True``: the API shapes are transcribed from public docs and
-    neither key exists in this lab yet, so the first live call must be verified before the
+    no key exists in this lab yet, so the first live call must be verified before the
     lane is trusted (see :data:`NOTE`).
     """
     provider_value = _provider_value(provider)

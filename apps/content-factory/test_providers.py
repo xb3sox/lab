@@ -69,7 +69,9 @@ EXPECTED_ENV: dict[str, list[str]] = {
     "comfyui": ["COMFY_URL"],
     "wan_modal": ["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"],
     "kaggle": ["KAGGLE_USERNAME", "KAGGLE_KEY"],
+    "fal_video": ["FAL_KEY"],
     "kling_kie": ["KIE_API_KEY"],
+    "replicate_video": ["REPLICATE_API_TOKEN"],
     "seedance_wavespeed": ["WAVESPEED_API_KEY"],
     "hedra_lipsync": ["HEDRA_API_KEY"],
     "fish_tts": ["FISH_API_KEY"],
@@ -87,7 +89,9 @@ EXPECTED_JOB = {
     "comfyui": "image",
     "wan_modal": "video",
     "kaggle": "video",
+    "fal_video": "video",
     "kling_kie": "video",
+    "replicate_video": "video",
     "seedance_wavespeed": "video",
     "hedra_lipsync": "lipsync",
     "fish_tts": "tts",
@@ -150,7 +154,8 @@ class ProvidersTest(unittest.TestCase):
                 "tts": ("kokoro", "fish_tts"),
                 "music": ("ace_step",),
                 "image": ("comfyui",),
-                "video": ("wan_modal", "kaggle", "kling_kie", "seedance_wavespeed"),
+                "video": ("wan_modal", "kaggle", "fal_video", "kling_kie",
+                          "replicate_video", "seedance_wavespeed"),
                 "lipsync": ("hedra_lipsync",),
                 "stock_image": ("pexels", "pixabay"),
                 "stock_video": ("pexels", "pixabay"),
@@ -304,8 +309,12 @@ class ProvidersTest(unittest.TestCase):
         del os.environ["MODAL_TOKEN_ID"]
         self.assertEqual(providers.pick("video")["id"], "kaggle")
         del os.environ["KAGGLE_USERNAME"]
+        self.assertEqual(providers.pick("video")["id"], "fal_video")
+        del os.environ["FAL_KEY"]
         self.assertEqual(providers.pick("video")["id"], "kling_kie")
         del os.environ["KIE_API_KEY"]
+        self.assertEqual(providers.pick("video")["id"], "replicate_video")
+        del os.environ["REPLICATE_API_TOKEN"]
         self.assertEqual(providers.pick("video")["id"], "seedance_wavespeed")
 
     def test_pick_video_cheaper_api_beats_expensive(self) -> None:
@@ -418,7 +427,9 @@ class ProvidersTest(unittest.TestCase):
                 "MODAL_TOKEN_SECRET",
                 "KAGGLE_USERNAME",
                 "KAGGLE_KEY",
+                "FAL_KEY",
                 "KIE_API_KEY",
+                "REPLICATE_API_TOKEN",
                 "WAVESPEED_API_KEY",
             ),
         )

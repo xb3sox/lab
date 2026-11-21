@@ -164,7 +164,7 @@
     "android":   { "primary": "maestro (MCP/CLI)",       "system": "appium + uiautomator2", "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Android" },
     "code":      { "primary": "codegraph (MCP)",         "fallback": "glob/grep/read" },
     "design":    { "primary": "stitch (MCP)",            "components": "shadcn (MCP + skill)", "review": "impeccable / web-design-guidelines skills" },
-    "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg" },
+    "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg", "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)" },
     "docs":      { "primary": "office skills",           "other": "office-docx / office-pptx / office-xlsx" },
     "publish":   { "primary": "Postiz",                  "metrics": "Umami" },
     "operate":   { "primary": "stack.ps1 / selftest.ps1","monitor": "Uptime Kuma", "automation": "n8n workflows as code" }

@@ -1,28 +1,28 @@
-# APP-MOTION — Cloud motion lane (kie Kling 3.0 + WaveSpeed Seedance 2.5, PROVISIONAL)
+# APP-MOTION — Cloud motion lane (kie Kling 3.0, WaveSpeed Seedance 2.5, fal, Replicate — PROVISIONAL)
 
 Text-to-video and image-to-video for content-factory: one **prompt** (and, for image-to-video, one
 explicit public **image_url**) becomes one MP4 downloaded into `MEDIA`, recorded as an asset with
 provenance and a cost **estimate** in `usage_entry`.
 
 > **Status: PROVISIONAL — never called live from this host.**
-> There is no `KIE_API_KEY` and no `WAVESPEED_API_KEY` in this lab, so this adapter has **never made
-> a paid call**. Every request shape below is transcribed from the providers' public documentation
-> and exercised **only against faked responses** in `test_motion.py`. The lane fails closed without
-> the key, reports `provisional: true` in `describe()`, and must not be trusted for price, latency
-> or output quality until the first live call has been run and recorded in
-> [First call](#first-call-how-to-verify-the-provisional-shape). Nothing here claims a verified
-> integration.
+> None of `KIE_API_KEY`, `WAVESPEED_API_KEY`, `FAL_KEY` or `REPLICATE_API_TOKEN` has been used from
+> this lab, so none of the four lanes has **ever made a paid call**. Every request shape below is
+> transcribed from the providers' public documentation and exercised **only against faked responses**
+> in `test_motion.py`. Each lane fails closed without its key, reports `provisional: true` in
+> `describe()`, and must not be trusted for price, latency or output quality until the first live call
+> has been run and recorded in [First call](#first-call-how-to-verify-the-provisional-shape). Nothing
+> here claims a verified integration.
 
 | Item | Value |
 |---|---|
-| Adapters | `C:\lab\apps\content-factory\motion.py` (+ `test_motion.py`, 103 tests) |
-| Provider ids | `kling_kie` (kie.ai Kling 3.0), `seedance_wavespeed` (WaveSpeedAI Seedance 2.5) |
-| Registry | `providers.kling_kie` and `providers.seedance_wavespeed` — **not modified by this module** |
-| Auth | `Authorization: Bearer <key>` on every API call; **never printed, logged, or stored in a row** |
-| Required env | `KIE_API_KEY` and/or `WAVESPEED_API_KEY` (per lane; blank = that lane unavailable) |
-| Optional env | `KIE_API_URL` (default `https://api.kie.ai`), `WAVESPEED_API_URL` (default `https://api.wavespeed.ai/api/v3`), `MEDIA_DIR` |
-| Models | kie `kling-3.0/video`; WaveSpeed `bytedance/seedance-2.5/text-to-video` / `.../image-to-video` |
-| Inputs | text prompt (text-to-video); prompt + **public image URL** (image-to-video) |
+| Adapters | `C:\lab\apps\content-factory\motion.py` (+ `test_motion.py`) |
+| Provider ids | `kling_kie` (kie.ai Kling 3.0), `seedance_wavespeed` (WaveSpeedAI Seedance 2.5), `fal_video` (fal queue), `replicate_video` (Replicate official model) |
+| Registry | `providers.kling_kie` / `seedance_wavespeed` / `fal_video` / `replicate_video` |
+| Auth | kie/WaveSpeed/Replicate: `Authorization: Bearer <key>`; fal: `Authorization: Key <key>`; **never printed, logged, or stored in a row** |
+| Required env | one of `KIE_API_KEY`, `WAVESPEED_API_KEY`, `FAL_KEY`, `REPLICATE_API_TOKEN` (per lane; blank = that lane unavailable) |
+| Optional env | `KIE_API_URL`, `WAVESPEED_API_URL`, `FAL_API_URL` (default `https://queue.fal.run`), `REPLICATE_API_URL` (default `https://api.replicate.com/v1`), `FAL_MODEL`, `REPLICATE_MODEL`, `MEDIA_DIR` |
+| Models | kie `kling-3.0/video`; WaveSpeed `bytedance/seedance-2.5/{text,image}-to-video`; fal = `FAL_MODEL` (default `fal-ai/kling-video/v2.5-turbo/pro/text-to-video`); Replicate = `REPLICATE_MODEL` (default `google/veo-3-fast`, must be `owner/name`) |
+| Inputs | text prompt (all lanes); prompt + **public image URL** (kie, WaveSpeed only — fal/Replicate are text-to-video only) |
 | Output | `MEDIA/motion_<provider>_<sha256[:16]>.<ext>` (MP4 unless the provider says otherwise) |
 | Ledger | `usage_entry`: `kind='other'`, `unit='second'`, `quantity=<requested seconds>`, `reserved_minor=<estimate>`, `settled_minor=0`, `provider=<provider id>`, `model=<model id>` |
 | Provenance | `asset.licence='lab-owned'`, `asset.model=<model id>`, `asset.prompt=<prompt or "motion of asset <id>">`, `asset.source_url=NULL` |

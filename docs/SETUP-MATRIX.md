@@ -34,6 +34,8 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 |---|---|---|
 | kie — Kling 3.0 std | **Wired, PROVISIONAL** — `motion.py`, `POST /creator/motion`; text-to-video from prompt, image-to-video needs a public `image_url` (no base64 input) | `KIE_API_KEY` | 
 | WaveSpeed — Seedance 2.5 | **Wired, PROVISIONAL** — same adapter, hero finals | `WAVESPEED_API_KEY` |
+| fal — any queue model | **Wired, PROVISIONAL** — `motion.py` lane `fal_video`, text-to-video only; model from `FAL_MODEL` | `FAL_KEY` |
+| Replicate — official model | **Wired, PROVISIONAL** — lane `replicate_video`, text-to-video only, `/models/<owner>/<name>/predictions`; model from `REPLICATE_MODEL` | `REPLICATE_API_TOKEN` |
 | Fish S2 Pro TTS (~1.5¢/min) | Keyed (`providers.fish_tts`) | `FISH_API_KEY` |
 | Hedra Omnia lipsync | **Wired, PROVISIONAL** (round 7) — `lipsync.py`, `POST /creator/lipsync/{asset_id}`, provider `hedra_lipsync`; never exercised against a live key | `HEDRA_API_KEY` (`HEDRA_API_URL` optional) |
 | Vercel AI Gateway ($5/30d free credits) | Not wired | add as a LiteLLM provider |
@@ -88,7 +90,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Burned-in subtitles (local Whisper) | Deployed (round 6) — render default ON, SRT + libass captions, graceful fallback; DejaVu font + libass in the image |
 | Owner go-live kit | Deployed (round 6) — `scripts/go-live-check.ps1`: 13-lane table, dry-run warning, registry cross-check, `-Require` gate |
 | Env pass-through | Deployed (round 6) — every owner lane name is now passed through by the content-factory compose file; `.env.example` documents all keys |
-| Cloud motion adapter (kie Kling / WaveSpeed Seedance) | Wired, PROVISIONAL (round 8) — `motion.py`, `POST /creator/motion`; verified cost from docs: Kling $0.0755/s 720p std, Seedance $0.18/s 480p / $0.36/s 720p; image-to-video requires a public URL (providers accept no base64) |
+| Cloud motion adapter (kie Kling / WaveSpeed Seedance / fal / Replicate) | Wired, PROVISIONAL — `motion.py`, `POST /creator/motion`; documented list prices: Kling $0.0755/s 720p, Seedance $0.18/s 480p, fal ~$0.095/s 720p, Replicate ~$0.10/s 720p; kie/WaveSpeed image-to-video needs a public URL (no base64); fal/Replicate are text-to-video only, model id from `FAL_MODEL`/`REPLICATE_MODEL` |
 | Media retention / orphan cleanup | Deployed (round 8) — `retention.py`, weekly dry-run cleanup job, `GET /creator/retention`, `POST /creator/retention/cleanup` (dry-run unless `dry_run=false`); never deletes a referenced file |
 | QA hardening (round 9) | Deployed — singleton job chains + stale-run recovery, worker liveness in `/health`, no blocking lanes, no token in logs, input hardening (negative ids, urn UUIDs, NUL/control chars, non-string scalars), retryable-aware queue, transient audio cleanup; 1,316 tests |
 

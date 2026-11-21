@@ -25,6 +25,15 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 
 ## Done recently (do not redo)
 
+**fal + Replicate motion lanes (2026-11-21, night):** `motion.py` grew two text-to-video lanes —
+`fal_video` (`Authorization: Key`, queue API, model from `FAL_MODEL`) and `replicate_video` (official
+model via `/models/<owner>/<name>/predictions`, model from `REPLICATE_MODEL`) — with flat-envelope
+handling, per-lane status mapping, result-URL extraction and the text-only refusal. Both are in the
+provider registry (`PREFERENCE`: Modal → Kaggle → fal → kie → Replicate → WaveSpeed) and exposed by
+`/creator/providers`. 1439 tests pass; image rebuilt and serving four lanes; live selftest PASS.
+Keys: `FAL_KEY`, `REPLICATE_API_TOKEN` in `compose/apps/content-factory/.env`. PROVISIONAL until a
+live call is verified. Docs: `docs/APP-MOTION.md`, `docs/SETUP-MATRIX.md`.
+
 **External agent packs + security (2026-11-21, later):** 32 third-party skills installed by junction
 from `~/.agents/skill-sources` — Addy Osmani's 26 lifecycle skills (MIT; **three** skipped as
 duplicates: `test-driven-development`, `debugging-and-error-recovery`, `using-agent-skills`) and

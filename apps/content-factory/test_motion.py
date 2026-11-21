@@ -1671,5 +1671,71 @@ class SafetyTests(_Base):
             self.assertNotIn(KIE_KEY, json.dumps(entry))
 
 
+class FalReplicateLanestest(unittest.TestCase):
+    """fal_video / replicate_video: the parts that need no network (shape, state, result)."""
+
+    def test_lanes_are_registered_with_their_wire_differences(self):
+        fal = motion.PROVIDERS["fal_video"]
+        rep = motion.PROVIDERS["replicate_video"]
+        self.assertEqual(fal["api_key_env"], "FAL_KEY")
+        self.assertEqual(fal["auth_scheme"], "key")          # fal: `Authorization: Key ...`
+        self.assertEqual(fal["envelope"], "flat")            # no {code,data} wrapper
+        self.assertTrue(fal["supports"]["text_to_video"])
+        self.assertFalse(fal["supports"]["image_to_video"])  # deliberately text-to-video only
+        self.assertEqual(rep["api_key_env"], "REPLICATE_API_TOKEN")
+        self.assertEqual(rep["auth_scheme"], "bearer")
+        self.assertEqual(rep["envelope"], "flat")
+        self.assertFalse(rep["supports"]["image_to_video"])
+
+    def test_model_id_honours_the_env_override(self):
+        cfg = motion.PROVIDERS["fal_video"]
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(motion._model_id(cfg), cfg["model"])
+        with mock.patch.dict(os.environ, {"FAL_MODEL": "fal-ai/other/model"}, clear=True):
+            self.assertEqual(motion._model_id(cfg), "fal-ai/other/model")
+
+    def test_flat_envelope_returns_the_body_itself(self):
+        cfg = motion.PROVIDERS["replicate_video"]
+        body = {"id": "abc", "status": "starting"}
+        self.assertEqual(motion._envelope(cfg, body, "submit"), body)
+
+    def test_fal_status_mapping(self):
+        self.assertEqual(motion._fal_state({"status": "COMPLETED"})[0], "complete")
+        self.assertEqual(motion._fal_state({"status": "IN_QUEUE"})[0], "pending")
+        self.assertEqual(motion._fal_state({"status": "IN_PROGRESS"})[0], "pending")
+        self.assertEqual(motion._fal_state({"status": "FAILED"})[0], "error")
+        with self.assertRaises(motion.MotionRequestError):
+            motion._fal_state({})
+
+    def test_replicate_status_mapping(self):
+        self.assertEqual(motion._replicate_state({"status": "succeeded"})[0], "complete")
+        self.assertEqual(motion._replicate_state({"status": "processing"})[0], "pending")
+        kind, _, detail = motion._replicate_state({"status": "failed", "error": "boom"})
+        self.assertEqual(kind, "error")
+        self.assertIn("boom", detail)
+        with self.assertRaises(motion.MotionRequestError):
+            motion._replicate_state({"status": ""})
+
+    def test_flat_result_url_reads_nested_video_and_output(self):
+        self.assertEqual(
+            motion._flat_result_url("fal_video", {"video": {"url": "https://cdn/x.mp4"}}),
+            "https://cdn/x.mp4",
+        )
+        self.assertEqual(
+            motion._flat_result_url("replicate_video", {"output": ["https://cdn/y.mp4"]}),
+            "https://cdn/y.mp4",
+        )
+        with self.assertRaises(motion.MotionRequestError):
+            motion._flat_result_url("fal_video", {"status": "COMPLETED"})
+
+    def test_text_only_lanes_refuse_an_image_submit(self):
+        with self.assertRaises(motion.MotionAssetError):
+            motion._fal_submit(motion.PROVIDERS["fal_video"], "https://q", "p",
+                               "https://img/x.png", 5)
+        with self.assertRaises(motion.MotionAssetError):
+            motion._replicate_submit(motion.PROVIDERS["replicate_video"], "https://api", "p",
+                                     "https://img/x.png", 5)
+
+
 if __name__ == "__main__":
     unittest.main()
