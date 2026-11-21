@@ -172,7 +172,7 @@ Only ever point it at systems you own; it actively exploits what it finds.
 | LangGraph | **reject.** An orchestrator service beside n8n and the agent clients is the second engine this lab bans; orchestration is `AGENTS.md` rules plus `apps/verify/workflow-*.json`. |
 | HexStrike | **reject.** Same slot as `strix`, which is installed and already carries the 9 security skills. |
 | Langfuse | **defer — already recorded.** +6 GB with ClickHouse on a SATA disk, and Phoenix already collects the LLM traces: `docs/ARCHITECTURE.md` → Resource budget. |
-| OpenSandbox | **reject.** Docker already caps the stack at 20 GB; isolating generated code is a `docker run --rm --network none` wrapper, not a platform. |
+| OpenSandbox | **reject.** Docker already caps the stack at 20 GB; isolating generated code is `scripts/sandbox-run.ps1` (one mount, `--network none`, caps dropped, read-only root), not a platform. |
 | Namevet, DomainHunter | **reject.** Small single-purpose scripts that `subfinder` + `dnsx` + `openosint` already cover. |
 | Chatwoot, Plane, Listmonk, Penpot, Blender, Crawl4AI, TrendRadar | **not now.** Each is a new platform with its own DB, port, backup entry and monitor for zero current demand. When a project needs one: `compose/apps/_template`, one at a time. |
 | "Human control center" — a projects / objectives / approvals / budgets UI | **reject.** Projects are `compose/apps/*`, objectives are `README.md` open work, approvals are the hard rules. A UI over those is a second orchestrator. |

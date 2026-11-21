@@ -108,6 +108,9 @@ C:\lab\scripts\stack.ps1 audit               # drift: missing services, orphans,
 C:\lab\scripts\stack.ps1 up all              # lint, then every stack (core auto-starts at login; work/heavy are on demand)
 C:\lab\scripts\stack.ps1 up core             # one group: core | work | heavy
 C:\lab\scripts\stack.ps1 up twenty           # one tenant inside the apps project (scoped services)
+C:\lab\scripts\sandbox-run.ps1 -Path C:\lab\apps\content-factory -Image python:3.12-slim -Command 'python -V'
+                                             # untrusted/generated code: one mount, no network, no caps
+C:\lab\scripts\backup-offsite.ps1 -Repo E:\restic-lab -DryRun   # restic plan; drop -DryRun to copy
 ```
 
 `*.lab.internal` needs either the Caddy root CA trusted on this host (per-user) or `curl --resolve`:
@@ -141,8 +144,9 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 1. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
    `core_gpu`. Real migration, needs a plan; compensating controls are documented in `docs/OPERATIONS.md`.
 2. **Offsite backup** — `D:\lab-data\backups` is local only, so one disk failure still loses everything
-   (trap: `docs/ARCHITECTURE.md` → Step 9 — Known traps, row 14). Needs a USB drive plus `restic` +
-   `age`; until then the RPO stays 24 h and nothing offsite may be claimed.
+   (trap: `docs/ARCHITECTURE.md` → Step 9 — Known traps, row 14). `scripts/backup-offsite.ps1` (restic
+   0.20, verified end to end against a temporary repo) is ready; what is missing is the USB drive, one
+   `-Init` run and a scheduled task. RPO stays 24 h until then.
 3. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
    (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
@@ -153,9 +157,12 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
    domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
 6. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
-7. **Budgets + sandbox wrapper** (optional, one file each): LiteLLM virtual keys with `max_budget` give
-   the agents a cost ceiling without a new service; `scripts/sandbox-run.ps1` (`docker run --rm
-   --network none`, caps dropped, one project dir mounted) runs generated code off the host.
+7. **Budgets + sandbox wrapper** — the sandbox shipped: `scripts/sandbox-run.ps1` (`docker run --rm
+   --network none`, caps dropped, read-only root, one project dir mounted; verified on alpine and
+   python) runs generated code off the host. Cost caps are parked on purpose: LiteLLM has no
+   `DATABASE_URL`, so there is no spend store to cap, and `DEEPSEEK_API_KEY`/`GEMINI_API_KEY` are
+   unset, so there are no paid calls to limit. When a cloud key lands: add a `litellm` DB +
+   `DATABASE_URL`, restart litellm, then set `max_budget`.
 8. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
 9. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
