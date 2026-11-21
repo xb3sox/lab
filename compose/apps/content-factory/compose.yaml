@@ -66,6 +66,14 @@ services:
       KAGGLE_KEY: ${KAGGLE_KEY:-}
       KIE_API_KEY: ${KIE_API_KEY:-}
       WAVESPEED_API_KEY: ${WAVESPEED_API_KEY:-}
+      # fal + Replicate text-to-video lanes (motion.py); model ids are deploy-time config because
+      # both providers version models by name. Empty key = lane stays unconfigured and fails closed.
+      FAL_KEY: ${FAL_KEY:-}
+      FAL_API_URL: ${FAL_API_URL:-}
+      FAL_MODEL: ${FAL_MODEL:-}
+      REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
+      REPLICATE_API_URL: ${REPLICATE_API_URL:-}
+      REPLICATE_MODEL: ${REPLICATE_MODEL:-}
       FISH_API_KEY: ${FISH_API_KEY:-}
       PEXELS_API_KEY: ${PEXELS_API_KEY:-}
       PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
