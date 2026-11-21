@@ -18,6 +18,7 @@ Repo `C:\lab`, data `D:\lab-data`. All recon artifacts go to
 | Video/channel metadata + captions | **`yt-dlp`** | — |
 | Subdomains, live-host resolution | **`subfinder`** → **`dnsx`** | sublist3r (dead) |
 | Instagram followers/posts | **`instaloader`** | Osintgram (IG-only, ban risk) |
+| Static page fetch, anti-bot, no browser | **`scrapling`** | launching a browser for HTML |
 | Email → registered accounts | ask first; no engine here (OpenOSINT hides `search_email`) | installing holehe silently |
 
 Missing after a rebuild: `pwsh -File C:\lab\scripts\e2e.ps1 -Verify` reports each CLI as an
@@ -54,6 +55,9 @@ subfinder -d acme.com -all -silent -oJ | Tee-Object "$out\subdomains.jsonl" | dn
 
 # instagram profile metadata only
 instaloader --no-pictures --no-videos --count 0 "<instagram-profile>"
+
+# any static page -> markdown, no browser (.html / .md / .txt by extension)
+scrapling extract get "<url>" "$out\page.md"
 ```
 
 Domain questions belong to the **MCP `openosint`** tools, not the shell — one call answers DNS +
@@ -74,6 +78,8 @@ gallery-dl --cookies-from-browser edge -s -j "<url>"
 - `subfinder -all` is slow (minutes); run without `-all` for a fast pass.
 - `instaloader` anonymous access is rate-limited by Instagram; a login is `instaloader --login <user>`
   (never store the session in the repo).
+- `scrapling` is installed with the HTTP fetcher only. `scrapling install` (browser fetchers, hundreds
+  of MB) is deliberately **not** run — `chrome-devtools` owns browsers on this host.
 - OpenOSINT keeps its noisy, target-touching tools out of `tools/list`. `--allow-active` (or
   `OPENOSINT_ALLOW_ACTIVE=1`) is a scope decision, not a convenience flag.
 - Everything here is CLI/MCP already wired by `config/agents/toolchain.json`; do not hand-edit any

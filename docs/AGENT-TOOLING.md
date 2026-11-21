@@ -77,7 +77,9 @@ the manifest and running the renderer — never hand-editing an agent's config.
 | UI design | `stitch` | MCP | — |
 | UI components | `shadcn` | MCP + skill | hand-rolled primitives |
 | AI/prompt/agent eval | `promptfoo` | CLI | eyeballing an agent once |
-| Code security | `semgrep` (+ `scripts/scan-images.ps1` for images) | CLI | trusting a green test run |
+| Code security | `semgrep` + `gitleaks` (+ `scripts/scan-images.ps1` for images) | CLI | trusting a green test run |
+| Web vuln templates | `nuclei` | CLI | ZAP as a second scanner |
+| Scrape without a browser | `scrapling` | CLI | adding a browser for static HTML |
 | Recon — domain/DNS/WHOIS/CT | `openosint` | MCP (passive) | SpiderFoot, social-analyzer |
 | Recon — usernames | `maigret` | CLI | sherlock, blackbird |
 | Recon — social media | `gallery-dl` / `yt-dlp` | CLI | a per-site scraper |
@@ -96,6 +98,17 @@ dork and paste questions and deliberately hides its noisy tools; `maigret` (user
 `instaloader` (Instagram) are host CLIs in `%USERPROFILE%\.local\bin`. Artifacts go to
 `D:\lab-data\recon\<target>\<timestamp>\`. Nothing touches a target until it is in scope —
 commands, scope gate and gotchas live in the `lab-osint` skill.
+
+**Security lane.** `strix` (agent + 9 skills) owns the assessment; `semgrep` reads code, `gitleaks`
+reads git history for secrets, `scripts/scan-images.ps1` (trivy) reads images, `nuclei` runs its
+14.5k-template library (`%USERPROFILE%\nuclei-templates`, 47 MB) against a host you own. One scanner
+per input — do not add ZAP, Grype or a second secrets tool.
+
+```powershell
+gitleaks git .            # history only; 6 known hits are test fixtures + one comment in compose
+semgrep --config auto apps
+nuclei -u <own-host>      # never a host outside your scope
+```
 
 ### Two deliberate exceptions
 

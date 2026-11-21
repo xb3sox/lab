@@ -160,7 +160,10 @@
     { "name": "yt-dlp",              "command": "yt-dlp",              "args": ["--version"],  "required": false },
     { "name": "instaloader",         "command": "instaloader",         "args": ["--version"],  "required": false },
     { "name": "subfinder",           "command": "subfinder",           "args": ["-version"],   "required": false },
-    { "name": "dnsx",                "command": "dnsx",                "args": ["-h"],         "required": false }
+    { "name": "dnsx",                "command": "dnsx",                "args": ["-h"],         "required": false },
+    { "name": "gitleaks",            "command": "gitleaks",            "args": ["version"],    "required": false },
+    { "name": "nuclei",              "command": "nuclei",              "args": ["-version"],   "required": false },
+    { "name": "scrapling",           "command": "scrapling",           "args": ["--version"],  "required": false }
   ],
   "unmanaged": [
     { "agent": "codex", "server": "turbostarter", "_why": "HTTP server from another project; reported by -Verify, never deleted by the renderer." },
@@ -183,7 +186,8 @@
     "desktop":   { "primary": "agent-desktop (CLI)",     "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Desktop" },
     "android":   { "primary": "maestro (MCP/CLI)",       "system": "appium + uiautomator2", "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Android" },
     "code":      { "primary": "codegraph (MCP)",         "fallback": "glob/grep/read" },
-    "recon":     { "primary": "openosint (MCP, passive)", "usernames": "maigret", "social": "gallery-dl + yt-dlp", "domains": "subfinder + dnsx", "instagram": "instaloader", "skill": "lab-osint", "rule": "passive first; nothing touches a target until the target is in scope and authorized" },
+    "recon":     { "primary": "openosint (MCP, passive)", "usernames": "maigret", "social": "gallery-dl + yt-dlp", "domains": "subfinder + dnsx", "instagram": "instaloader", "scrape": "scrapling (no browser)", "skill": "lab-osint", "rule": "passive first; nothing touches a target until the target is in scope and authorized" },
+    "security":  { "primary": "strix (agent + skills)",   "code": "semgrep", "secrets": "gitleaks", "images": "scan-images.ps1 (trivy)", "web": "nuclei", "deps": "supply-chain-risk-auditor skill" },
     "design":    { "primary": "stitch (MCP)",            "components": "shadcn (MCP + skill)", "review": "impeccable / web-design-guidelines skills" },
     "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg", "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)" },
     "docs":      { "primary": "office skills",           "other": "office-docx / office-pptx / office-xlsx" },
