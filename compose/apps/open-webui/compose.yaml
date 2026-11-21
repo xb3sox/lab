@@ -10,7 +10,7 @@ services:
     # the published ghcr.io/open-webui/open-webui layers cannot be fetched from this host (two large
     # blobs loop on "Retrying" forever, small ones succeed), so the project's own Dockerfile is built
     # against Docker Hub bases instead. No registry digest to pin: same documented exception as
-    # whisper-cpp:local and content-factory:0.1.0 in docs/SECURITY-SCAN.md. Rebuild with
+    # whisper-cpp:local and content-factory:0.1.0 in docs/OPERATIONS.md. Rebuild with
     # `docker compose --project-directory C:\lab\compose\apps\open-webui build`.
     image: open-webui:local
     build:

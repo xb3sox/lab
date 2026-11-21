@@ -17,10 +17,13 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
 1. `AGENTS.md` (this file) — rules you may not break
 2. `README.md` — what exists, services + URLs, how to use it
 3. `PLAN.md` — open work in priority order; the ONLY next-steps list, `README.md` points here
-4. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas
-5. `docs/VERIFICATION.md` — command-by-command proof for every phase
-6. `docs/SECURITY-SCAN.md` — image CVE ledger; read before touching any image
-7. `docs/RUNBOOK.md` — only when rebuilding from bare Windows (order, restore, traps)
+4. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas (and the
+   rebuild order when you are restoring from bare Windows)
+5. `docs/OPERATIONS.md` — command-by-command proof for every phase, the setup matrix, and the image
+   CVE ledger (read before touching any image)
+6. `docs/CONTENT.md` — the CreatorOS Lite pipeline, publishing and the operator quickstart
+7. `docs/MEDIA.md` — motion, music, speech, lipsync and upscale lanes
+8. `docs/AGENT-TOOLING.md` — the agent tool manifest, shared skills and the automation suites
 
 ## Hard rules
 
@@ -32,7 +35,7 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
   `D:\lab-data\<app>` (or `media\<app>`), and that dir added to `scripts/backup.ps1`. Also add the
   Caddy block, the name to `scripts/hosts-admin.ps1`, and a Kuma monitor to `scripts/kuma-monitors.cjs`.
 - Pin every image by `tag@sha256` (`@sha256` alone is fine). Never `:latest`. Read
-  `docs/SECURITY-SCAN.md` before touching any image; update it after a bump. Locally built images
+  `docs/OPERATIONS.md` before touching any image; update it after a bump. Locally built images
   (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) have no registry digest: a
   `build:` block is the documented exception, and their Dockerfiles pin the base images by digest.
 - Never print, commit, or move secrets (list under **Secrets**). Never put a secret in a URL or query
@@ -104,7 +107,7 @@ pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify   # agent toolchain: servers +
 pwsh -File C:\lab\scripts\e2e.ps1 -Verify           # CLI probes + MCP registration + live DSH status
 ```
 
-Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
+Then work through `docs/OPERATIONS.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
 no unhealthy, only caddy publishes. The DNS task runs `conhost.exe --headless node.exe scripts\lab-dns.js`;
 the old `lab-dns-run.ps1` wrapper is gone.
 
@@ -140,10 +143,9 @@ the old `lab-dns-run.ps1` wrapper is gone.
 |---|---|
 | `README.md` | what the lab is, services + URLs, how to use it |
 | `PLAN.md` | open work in priority order (the single next-steps list) |
-| `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas |
-| `docs/VERIFICATION.md` | how to prove each phase |
-| `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |
-| `docs/AGENTS-AUTOMATION.md` | agent automation: web/desktop/Android tools, MCP sync, `scripts/e2e.ps1` |
-| `docs/AGENT-TOOLING.md` | the one manifest (`config/agents/toolchain.json`): servers, skills, CLIs, capability matrix |
-| `docs/MOTION-LANE.md` | motion/sound lane decisions: Openverse SFX + beat grid, rejected tools |
-| `docs/RUNBOOK.md` | rebuild from bare Windows |
+| `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas, WEBRELAY, and the bare-Windows rebuild runbook |
+| `docs/OPERATIONS.md` | how to prove each phase, the setup matrix (service → env var), image CVE ledger + decisions |
+| `docs/CONTENT.md` | CreatorOS Lite pipeline, approval, publish, render, report; content plan; operator quickstart |
+| `docs/MEDIA.md` | motion (kie/WaveSpeed/fal/Replicate), music, TTS, lipsync, upscale lanes + decisions |
+| `docs/AGENT-TOOLING.md` | the one manifest (`config/agents/toolchain.json`): servers, skills, CLIs, capability matrix, web/desktop/Android suites |
+

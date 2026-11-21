@@ -25,7 +25,7 @@ Vane was removed 2026-11-15 (137 CRITICAL, unmaintained). `open-webui` is a loca
 | `config` | Caddyfile, Postgres init SQL, LiteLLM config |
 | `apps` | application source (+ `apps/verify/workflow-*.json` = the n8n workflows, as code; `apps/ui` = host-side Vite dashboard, see its README) |
 | `scripts` | stack.ps1, backup.ps1, lint.ps1, selftest.ps1, hosts-admin.ps1, compact-docker-disk.ps1, ... |
-| `docs` | architecture, verification, CVE ledger, rebuild runbook |
+| `docs` | five topic docs: architecture+rebuild, operations+proof+CVE ledger, content, media, agent tooling |
 
 `docker ps` also lists project `turbostarter` (2 containers) from `C:\Users\basem\Desktop\Dev\sway`:
 a dev project outside this repo, not managed by `stack.ps1`. The lab owns the other 23.
@@ -34,7 +34,7 @@ Stack map and the rules each stack follows: [`compose/README.md`](compose/README
 ## Services and URLs
 
 Every URL goes through Caddy (`tls internal`, `*.lab.internal`). "internal" means no vhost — reach it
-by container name. Expected codes are the live baseline (see `docs/VERIFICATION.md`).
+by container name. Expected codes are the live baseline (see `docs/OPERATIONS.md`).
 
 | Service | URL | Note |
 |---|---|---|
@@ -66,22 +66,19 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 
 ## Docs map
 
+Three root files and five topic docs. Each topic doc opens with a contents list and keeps every
+former page as a titled section, so old links resolve to the merged file.
+
 | Doc | Answers |
 |---|---|
 | `AGENTS.md` | read first: hard rules, verify commands, secrets, blockers |
 | `PLAN.md` | open work in priority order — the only next-steps list in the repo |
 | `README.md` (this file) | what exists, services + URLs, how to use it |
-| [docs/AGENT-TOOLING.md](docs/AGENT-TOOLING.md) | the one agent-tool manifest: MCP servers, shared skills, CLI probes, one tool per phase |
-| [docs/AGENTS-AUTOMATION.md](docs/AGENTS-AUTOMATION.md) | agent automation: web/desktop/Android suites, MCP sync, `scripts/e2e.ps1` |
-| `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data layout, monitoring, backups, gotchas |
-| `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
-| `docs/SECURITY-SCAN.md` | image CVE ledger + decisions, read before any image change |
-| `docs/RUNBOOK.md` | rebuild the lab from bare Windows (order, restore, known traps) |
-| [`docs/SETUP-MATRIX.md`](docs/SETUP-MATRIX.md) | every recommended service (local, free-GPU, paid, stock, publish) and the exact env var that turns it on |
-| [`docs/QUICKSTART.md`](docs/QUICKSTART.md) | operator walkthrough: create → approve → render → publish, API cookbook, troubleshooting, go-live |
-| [`docs/CREATOROS-LITE.md`](docs/CREATOROS-LITE.md) | the content/product system built on top: pipeline, approval, publish, render, music, report |
-| [`docs/APP-TTS.md`](docs/APP-TTS.md) · [`docs/APP-MUSIC.md`](docs/APP-MUSIC.md) | the two media lanes: Kokoro TTS container, ACE-Step music through ComfyUI |
-| [`docs/MOTION-LANE.md`](docs/MOTION-LANE.md) | motion/sound shortlist decisions: Openverse SFX + beat grid adapters, what was rejected and why |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | how it is wired (networks, routing, data, monitoring, backups), the WEBRELAY lane, traps, and the bare-Windows rebuild runbook |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | command-by-command proof for each phase, the setup matrix (every service + the env var that enables it), and the image CVE ledger |
+| [`docs/CONTENT.md`](docs/CONTENT.md) | CreatorOS Lite pipeline/approval/publish/render/report, its design review, the content plan, and the operator quickstart from create to go-live |
+| [`docs/MEDIA.md`](docs/MEDIA.md) | cloud motion (kie/WaveSpeed/fal/Replicate), ACE-Step music, Kokoro TTS, Hedra lipsync, Real-ESRGAN upscale, and the motion/sound decisions |
+| [`docs/AGENT-TOOLING.md`](docs/AGENT-TOOLING.md) | the one agent-tool manifest (MCP, skills, CLI probes, capability matrix) plus the web/desktop/Android automation suites and the `e2e.ps1` runner |
 
 ## Use it
 
@@ -142,3 +139,4 @@ Summarised; `AGENTS.md` is authoritative.
   Locally built images have no registry digest to pin; `build:` makes them exempt in `lint.ps1`
   (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`).
 - Core auto-starts. Work and heavy are started on demand.
+

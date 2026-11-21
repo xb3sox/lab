@@ -1,9 +1,10 @@
 # PLAN — start here in a new session
 
 Self-hosted lab on Windows 11 (`C:\lab`, branch `main`, data `D:\lab-data`). This file is the
-continuation plan; `AGENTS.md` holds the rules, `README.md` the service list, `docs/ARCHITECTURE.md`
-the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` the CVE ledger,
-`docs/RUNBOOK.md` the bare-Windows rebuild.
+continuation plan; `AGENTS.md` holds the rules, `README.md` the service list, and `docs/` holds five
+topic docs: `ARCHITECTURE.md` (wiring + rebuild), `OPERATIONS.md` (proof + setup matrix + CVE ledger),
+`CONTENT.md` (CreatorOS pipeline + quickstart), `MEDIA.md` (media lanes) and `AGENT-TOOLING.md`
+(agent manifest + automation suites).
 
 ## State at handoff (verified 2026-11-16, re-verify before trusting)
 
@@ -32,7 +33,7 @@ handling, per-lane status mapping, result-URL extraction and the text-only refus
 provider registry (`PREFERENCE`: Modal → Kaggle → fal → kie → Replicate → WaveSpeed) and exposed by
 `/creator/providers`. 1439 tests pass; image rebuilt and serving four lanes; live selftest PASS.
 Keys: `FAL_KEY`, `REPLICATE_API_TOKEN` in `compose/apps/content-factory/.env`. PROVISIONAL until a
-live call is verified. Docs: `docs/APP-MOTION.md`, `docs/SETUP-MATRIX.md`.
+live call is verified. Docs: `docs/MEDIA.md`, `docs/OPERATIONS.md`.
 
 **External agent packs + security (2026-11-21, later):** 32 third-party skills installed by junction
 from `~/.agents/skill-sources` — Addy Osmani's 26 lifecycle skills (MIT; **three** skipped as
@@ -84,7 +85,7 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
 6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-7. **Motion lane — shipped 2026-11-21** (`docs/MOTION-LANE.md`): `sfx.py` (Openverse audio) and
+7. **Motion lane — shipped 2026-11-21** (`docs/MEDIA.md`): `sfx.py` (Openverse audio) and
    `beat.py` (beat grid) are live in the rebuilt image (`content-factory:0.1.0` @ `sha256:417e551d…`,
    +~490 MB for librosa; the sfx half needs none of it). Rebuild with `docker compose
    --project-directory C:\lab\compose\apps up -d --build content-factory` — the umbrella `apps`
@@ -145,5 +146,6 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 - Reclaiming disk is the *other* direction: the vhdx never shrinks on its own (it was 90.7 GB for 47.8 GB
   of data). Use `scripts/compact-docker-disk.ps1` elevated — it stops Docker Desktop, compacts, restarts,
   and every container comes back on its own (`restart: unless-stopped`).
+
 
 

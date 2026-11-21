@@ -204,7 +204,7 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
     },
     {
         # PROVISIONAL: the HTTP shape comes from Hedra's public docs and no key exists in
-        # this lab yet, so the first live call is still unverified (see docs/APP-LIPSYNC.md).
+        # this lab yet, so the first live call is still unverified (see docs/MEDIA.md).
         "id": "hedra_lipsync",
         "job": "lipsync",
         "kind": "api",
@@ -419,3 +419,4 @@ __all__ = [
     "require",
     "provenance_for",
 ]
+

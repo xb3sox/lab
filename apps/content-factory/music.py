@@ -9,7 +9,7 @@ Backend selection is automatic and env-gated (names only, never values):
   to ``${COMFY_URL}/prompt`` and poll ``/history/<prompt_id>``.
 * neither -> :class:`MusicUnavailable` (typed; no default service, no cloud fallback).
 
-ComfyUI lane details (verified on this lab's GTX 1060, ``--lowvram``; see docs/APP-MUSIC.md):
+ComfyUI lane details (verified on this lab's GTX 1060, ``--lowvram``; see docs/MEDIA.md):
 
 * ``checkpoint`` loads the all-in-one ``ace_step_v1_3.5b.safetensors`` (MODEL+CLIP+VAE);
   ``text_encode.tags`` = the brief, ``lyrics`` = ``[inst]`` (instrumental), ``empty_latent.seconds``
@@ -1279,3 +1279,4 @@ __all__ = [
     "describe",
     "media_dir",
 ]
+

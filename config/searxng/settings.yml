@@ -2,7 +2,7 @@
 #
 # This tracked file is a TEMPLATE. The container does not mount it: compose mounts
 # D:\lab-data\searxng\settings.yml, generated from this file with the real secret
-# substituted for the official placeholder (see docs/RUNBOOK.md, Step 2.2).
+# substituted for the official placeholder (see docs/ARCHITECTURE.md, Step 2.2).
 # Regenerate that host file after editing this template.
 use_default_settings: true
 
@@ -15,3 +15,4 @@ search:
   formats:
     - html
     - json
+

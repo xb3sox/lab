@@ -2,7 +2,7 @@
 #
 # ComfyUI on a current, supported base: CUDA 12.6.3 + cuDNN runtime (Ubuntu 24.04), Python 3.12,
 # PyTorch cu126 wheels. Replaces ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04 (CUDA 12.1.1 /
-# Ubuntu 22.04, 106 CRITICAL / 90 fixable / 1972 HIGH in docs/SECURITY-SCAN.md).
+# Ubuntu 22.04, 106 CRITICAL / 90 fixable / 1972 HIGH in docs/OPERATIONS.md).
 #
 # Why cu126 and not cu128+: PyTorch's CUDA 12.6 wheels are the last ones still built for Pascal
 # (sm_60/sm_61); the cu128/cu129 line dropped Maxwell/Pascal, and CUDA 13 dropped everything below
@@ -11,7 +11,7 @@
 # here, not at the first GPU workflow.
 #
 # Locally built: no registry digest to pin. Same documented exception as content-factory:0.1.0,
-# whisper-cpp:local and open-webui:local in docs/SECURITY-SCAN.md. Every input is pinned:
+# whisper-cpp:local and open-webui:local in docs/OPERATIONS.md. Every input is pinned:
 #   * base image by digest (below),
 #   * torch/torchvision/torchaudio by exact version from the cu126 wheel index,
 #   * ComfyUI at tag v0.3.77 by commit (the version the app and saved workflows expect),

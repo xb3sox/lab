@@ -5,7 +5,7 @@ other lane in this app, this one has **never made a live call on this host**: th
 no ``HEDRA_API_KEY`` in the lab, so the HTTP shape below is transcribed from Hedra's
 public documentation and exercised only against faked responses. Treat it as wiring
 plus an honest label, not a verified integration -- the first real call must be checked
-before any output is trusted (see ``docs/APP-LIPSYNC.md``).
+before any output is trusted (see ``docs/MEDIA.md``).
 
 Flow of :func:`generate`::
 
@@ -1205,3 +1205,4 @@ __all__ = [
     "generate",
     "describe",
 ]
+

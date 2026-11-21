@@ -4,7 +4,7 @@
 # here, so this image is built locally from a GitHub source tarball (fast on this host).
 # Base pinned by digest: rebuilds are a deliberate bump, not a CVE surprise. A locally built image
 # has no registry digest to pin; that is the same documented exception as content-factory:0.1.0
-# in docs/SECURITY-SCAN.md ("pin every image" holds for pulled images).
+# in docs/OPERATIONS.md ("pin every image" holds for pulled images).
 
 # ---- stage 1: build ---------------------------------------------------------
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS build

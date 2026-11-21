@@ -18,7 +18,7 @@ Honesty rules enforced by construction:
 * every dynamic value is escaped with :func:`html.escape` before it reaches the
   HTML.
 
-Column assumptions live in ``docs/CONTENT-PLAN.md`` + ``creator_schema.py``; see
+Column assumptions live in ``docs/CONTENT.md`` + ``creator_schema.py``; see
 the SQL constants below, they are the single place the schema touches this file.
 """
 
@@ -2743,3 +2743,4 @@ def creator_health():
             "errors": sorted(set(errors)),
         }
     )
+

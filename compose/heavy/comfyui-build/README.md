@@ -1,7 +1,7 @@
 # comfyui-build — locally built ComfyUI on CUDA 12.6 / Ubuntu 24.04 (candidate, NOT in production)
 
 Goal: replace `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04@sha256:9f99d538…`
-(CUDA 12.1.1 / Ubuntu 22.04, **106 CRITICAL / 90 fixable / 1972 HIGH** in `docs/SECURITY-SCAN.md`)
+(CUDA 12.1.1 / Ubuntu 22.04, **106 CRITICAL / 90 fixable / 1972 HIGH** in `docs/OPERATIONS.md`)
 with a locally built image on a current base that runs every committed workflow.
 
 **Status: candidate built and partly verified, switch ABORTED on 2026-11-16.** `compose/heavy/compose.yaml`
@@ -135,3 +135,4 @@ sampled from `nvidia-smi`:
 docker cp C:\lab\compose\heavy\comfyui-build\smoke-workflows.py comfyui-candidate:/tmp/
 docker exec comfyui-candidate python /tmp/smoke-workflows.py --base-url http://127.0.0.1:18188
 ```
+

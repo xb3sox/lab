@@ -2,7 +2,7 @@
 # workflow imports, no writes to services, and no secret is ever printed. Every step prints PASS/FAIL
 # (SKIP for the live half under -SkipLive) and the exit code is 1 if any step failed, so it can gate a
 # commit or a push.
-# Steps (see docs/VERIFICATION.md "Change gate"):
+# Steps (see docs/OPERATIONS.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
 #   b. every compose project renders: core, work, heavy, apps (tenants are included)
 #   c. at least 22 containers and none unhealthy
@@ -195,3 +195,4 @@ if ($failed) {
 }
 Write-Host "selftest: all steps PASS (${elapsed}s)" -ForegroundColor Green
 exit 0
+
