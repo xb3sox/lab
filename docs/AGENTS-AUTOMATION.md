@@ -35,9 +35,10 @@ AVD facts learned the hard way:
   it never installs anything on a reused device.
 - `codegraph index` exists for `C:\lab` (73 files, 4.6k nodes), so code intelligence works now.
 
-## One MCP source, five agents
+## One manifest, five agents
 
-`config/agents/mcp-servers.json` is the single source. `scripts/sync-agents.ps1` renders it to:
+`config/agents/toolchain.json` is the single source (servers, skill roots, CLI probes, plugin-owned
+exceptions). `scripts/sync-agents.ps1` renders it to:
 
 | Agent | Target | Scope |
 |---|---|---|
@@ -48,21 +49,33 @@ AVD facts learned the hard way:
 | DSH | `~/.dsh/dsh-mcp.json` + `/api/dsh-mcp-console/refresh` | global |
 
 Managed servers, one per job: `chrome-devtools` (web), `maestro` (Android), `codegraph` (code),
-`stitch` (design, URL corrected to `https://stitch.googleapis.com/mcp`). Not in MCP on purpose —
-`playwright`, `agent-browser`, `agent-desktop`, `appium` — so no two drivers fight for a page,
-a window or a device. Codex has no flag for arbitrary HTTP headers (`--bearer-token-env-var` only),
-so the authenticated `stitch` server is deliberately skipped there instead of registering a 401.
+`shadcn` (UI components), `stitch` (design, `https://stitch.googleapis.com/mcp`). `rea` is declared
+`enabled:false`: written disabled to DSH and **removed** from the CLI agents so it cannot drift back.
+Not in MCP on purpose — `playwright`, `agent-browser`, `agent-desktop`, `appium` — so no two drivers
+fight for a page, a window or a device. Codex has no flag for arbitrary HTTP headers
+(`--bearer-token-env-var` only), so the authenticated `stitch` server is deliberately skipped there
+instead of registering a 401. `openmotion` (DSH plugin) and the `office*`/`dsh-doc` skills are listed
+under `pluginOwned` and never copied.
 
-Rules encoded in the sync script: preflight on `claude`/`codex` **and** on every managed command
-(a missing binary fails the run before anything is written); backup before each file or CLI mutation,
-including `~/.claude.json` and `~/.codex/config.toml`, with restore on a failed write; abort — never
-write `{}` — when a server's secret source cannot be resolved; per-write exit codes; `unchanged:`
-skips identical files; stable key order so two runs are byte-identical; secrets redacted from every
-message; exit 1 with a failure list. `.vscode/mcp.json` (repo) and Cursor's file both render the key
-as `${env:STITCH_API_KEY}`; the variable exists in the User environment, and the files that still hold
-it literally (`~/.claude.json`, `~/.dsh/dsh-mcp.json`, their backups) are inheritance-disabled per
-`AGENTS.md`. Maestro gets `JAVA_HOME`/`ANDROID_HOME`/`--no-viewer`: stdio servers spawn without a
-login shell, and the viewer would open a port.
+Rules encoded in the sync script: preflight on `claude`/`codex` **and** on every managed command — a
+missing binary throws before anything is written (in `-Verify` it is a FAIL row instead); a server whose
+`headerSource` resolves to no headers is **skipped** with a failure recorded, so one unauthenticated
+server never blocks the rest of the render or the skills; JSON files are backed up before a write and
+restored only if that write fails (a failed CLI `add` is reported, not countered by restoring the
+whole pre-run file, which would undo the servers that succeeded); backup copies of the credential-bearing
+files are pruned to the newest 3; `unchanged:` skips identical files (byte compare) and unchanged Claude
+entries are left alone (a remove+add per run dropped the server for live sessions); stable key order so
+two runs are byte-identical; secrets redacted from every message; exit 1 with a failure list.
+`.vscode/mcp.json` (repo) and Cursor's file both render the key as `${env:STITCH_API_KEY}`. Two files
+still hold it literally — `~/.dsh/dsh-mcp.json` and `~/.claude.json` (written by `claude mcp add-json`) —
+and both are inheritance-disabled per `AGENTS.md`. Codex is the one target re-registered on every run:
+`codex mcp add` has no readable equivalent, so its config is re-added rather than compared. Maestro gets
+`JAVA_HOME`/`ANDROID_HOME`/`--no-viewer`: stdio servers spawn without a login shell, and the viewer
+would open a port.
+
+The DSH origin is discovered at run time (`$env:DSH_WEB_URL` → the listening port of
+`DeepSeek Harness.exe` → none). It used to be hardcoded `64371`, which silently stopped matching when
+the GUI moved; a missing API now WARNs with the MCP-console instruction instead of a false PASS.
 
 ## One runner
 
@@ -91,29 +104,43 @@ instead of aborting the run.
 
 ## Shared skills
 
-`skills/lab-automation/SKILL.md` is junctioned into `~/.agents/skills`, `~/.claude/skills`,
-`~/.cursor/skills`, `~/.codex/skills` by `sync-agents.ps1 -Skills`. Existing unrelated skills are
-left untouched; same-name conflicts are reported, not overwritten.
+`skills/lab-automation/SKILL.md` is the lab-owned skill; `~/.agents/skills` is the canonical root for
+third-party skills. `sync-agents.ps1 -Skills` junctions **every** skill from both roots into
+`~/.agents/skills`, `~/.claude/skills`, `~/.cursor/skills` — 68 skills × 3 roots, verified by
+`e2e.ps1 -Verify` (`skills` + `skills-support` rows). Codex is not a target: per OpenAI's docs its
+user scope **is** `$HOME/.agents/skills`, so it already reads the canonical root (its
+`~/.codex/skills/.system` stays Codex's own; `skills.max_context_tokens = 10000` in
+`~/.codex/config.toml` keeps the catalog from being truncated, and `sync-agents.ps1 -Verify` fails if
+that line disappears). Cursor also reads `~/.agents/skills` and `~/.claude/skills`, so a skill is
+reachable through more than one of its roots; only `~/.cursor/skills` syncs to its Cloud Agents,
+which is why that root is kept rather than pruned. Junctions only, and a junction always points at the
+real directory: no copies, no link chains. Same-name conflicts are reported, never overwritten;
+`-AdoptRealDirs` moves a duplicate real directory into the backup store first.
 
 ## CI
 
 `.github/workflows/e2e.yml` is a static gate: `npm ci`, Playwright discovery, `node --check` on the
 runner inputs (including `scripts/lab-dns.js`, which stays CommonJS), multi-document YAML parse of the
-Maestro flows, MCP JSON validation, a `git ls-files` credential scan, and the "only Caddy publishes
-ports" check. The live suites cannot run on a hosted runner — they need `*.lab.internal` and an
-emulator — so they stay host-local. **The framework is not committed yet and the repo has no git
-remote, so this workflow has never run; it is validated locally (multi-doc YAML parse, `node --check`,
-actionlint).**
+Maestro flows, toolchain-manifest validation (`config/agents/toolchain.json`: required servers, valid
+transports, skill targets, CLI rows, no literal credential), a `git ls-files` credential scan, and the
+"only Caddy publishes ports" check. The live suites cannot run on a hosted runner — they need
+`*.lab.internal` and an emulator — so they stay host-local. `origin` is now
+`https://github.com/xb3sox/lab.git`; the gate is validated locally (manifest check, multi-doc YAML
+parse, `node --check`) and on push.
 
 ## Unresolved / user-owned
 
-- `C:\lab` has no git remote → Actions cannot be pushed or executed here; commit the framework before
-  treating the workflow as a gate.
-- Claude Code lists `shadcn` as *pending approval*; approving it needs an interactive `claude` run.
-- Codex still carries a stale unauthenticated `stitch` entry from before this framework; delete it
-  with `codex mcp remove stitch` if you do not want a permanently failing HTTP server listed.
-- `codegraph` is registered in five agents but `C:\lab` has no `.codegraph/` index, so code
-  intelligence for this repo is empty until `codegraph init C:\lab` is run (user's decision).
+- `act` (0.2.98) and `uv` (0.13.9) are installed but optional in the manifest (`required:false`), so
+  the verifier reports them as WARN only if they disappear. The runner appends the User PATH before
+  probing: a shell started before an install would otherwise report the tool as missing forever.
+- Claude Code's `shadcn` pending-approval entry was resolved by the re-registration; a project-scope
+  duplicate at `C:\Users\basem\.mcp.json` was retired (backed up to
+  `%LOCALAPPDATA%\Programs\lab-tools\agent-backups\home\`). If Claude reports a conflicting scope
+  again, that is a stray `.mcp.json`, not the manifest.
+- Codex app servers (`codex_app`, `cua_repl`, `node_repl`, `turbostarter`) are listed in the manifest
+  as `unmanaged`: reported, never deleted.
+- `codegraph` is registered in five agents and `C:\lab\.codegraph\` holds the index; re-index after
+  large refactors with `codegraph index` (user's decision).
 - `npm run e2e:web` / `e2e:report` use `D:\lab-data\reports\e2e\manual` — a hand-run pair, separate
   from the timestamped runner dirs; the report command does not clean old results itself.
 - Nothing in this framework is included in the lab gate (`lint.ps1`/`selftest.ps1`); they must

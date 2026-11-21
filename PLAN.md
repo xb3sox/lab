@@ -25,6 +25,25 @@ the wiring, `docs/VERIFICATION.md` the proof commands, `docs/SECURITY-SCAN.md` t
 
 ## Done recently (do not redo)
 
+**External agent packs + security (2026-11-21, later):** 32 third-party skills installed by junction
+from `~/.agents/skill-sources` — Addy Osmani's 26 lifecycle skills (MIT; **three** skipped as
+duplicates: `test-driven-development`, `debugging-and-error-recovery`, `using-agent-skills`) and
+Strix's 9 security skills (Apache-2.0). `strix` CLI 1.7.0, `promptfoo` 0.126.0, `semgrep` 1.186.0
+installed. 21st MCP (`twentyfirst`) wired but `enabled:false` until a key exists; Graphiti deferred
+(reference server has no auth). Skills now 68 × 3 roots; `sync-agents.ps1 -Verify` 240 ok / 4 warn /
+0 fail, `e2e.ps1 -Verify` 59 PASS / 5 WARN / 0 FAIL. Official paths verified (Claude symlinks, Cursor
+global roots, Codex `$HOME/.agents/skills` + `skills.max_context_tokens`). Reviewed packs and
+rejections: `docs/AGENT-TOOLING.md`.
+
+**Agent toolchain unified (2026-11-21):** one manifest `config/agents/toolchain.json` (servers, skill
+roots, CLI probes, plugin-owned exceptions) + one renderer `scripts/sync-agents.ps1` + one shared
+helper `scripts/lib-agent-env.ps1`. Drift removed: `shadcn` added everywhere, `rea` declared
+`enabled:false` and removed from the CLI agents, duplicate real skill dirs replaced with junctions,
+stray project-scope `C:\Users\basem\.mcp.json` retired, DSH origin discovered instead of the stale
+hardcoded `64371`. Skills now propagate to every root a client reads (68 × 3) and both verifiers are
+manifest-driven: `sync-agents.ps1 -Verify`, `e2e.ps1 -Verify` (54 PASS / 0 FAIL). `act` 0.2.98 and
+`uv` 0.13.9 installed. Docs: `docs/AGENT-TOOLING.md`.
+
 **open-webui DONE (2026-11-16):** 22nd container, `chat` live at 200. The ghcr layers never fetch here
 (two large blobs loop on "Retrying"), so it is built locally as **`open-webui:local`** from the
 official v0.13.3 release tarball with the project's own Dockerfile:
@@ -49,7 +68,8 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    watch at `watch.lab.internal`.
 3. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
    (healthchecks.io/UptimeRobot) is the only way to notice a dead PC. Needs a free account (user).
-4. **Offsite backup** — restic to a rotated USB drive; blocked on the user providing the drive.
+4. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
+   domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
 5. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
 6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
@@ -77,7 +97,9 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
 - Tailscale console: ACLs + device approval + MFA (the edge is reachable by any tailnet device).
 - Postiz platform developer apps → channel connect.
 - DeepSeek/Gemini keys → `compose/work/.env`, then restart `litellm`.
-- USB drive for offsite restic.
+- Product delivery: hosting target, payments, auth provider, sending domain.
+- Paid/account MCP keys: Figma seat, Sentry, `TWENTYFIRST_API_KEY`, cloud video
+  (`KIE_API_KEY`/`WAVESPEED_API_KEY`/`HEDRA_API_KEY`).
 - ComfyUI migration decision (drop, keep with compensating controls, or invest).
 
 ## Verify before/after any change

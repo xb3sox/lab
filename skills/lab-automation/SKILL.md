@@ -17,15 +17,20 @@ Repo `C:\lab`, data `D:\lab-data`. Nothing here adds containers or ports; everyt
 | Desktop — any Windows GUI | `agent-desktop` (`tests/desktop/desktop.ps1`) | MCP `agent-desktop mcp` exists but CLI keeps it out of tool catalogs |
 | Android — agent-driven flows | MCP `maestro` or `maestro --device <serial> test <flow>` | don't drive the same device with two frameworks at once |
 | Android — scripted/system-level checks | `appium` + `uiautomator2` (`tests/android/appium-smoke.mjs`) | — |
-| Code intelligence | MCP `codegraph` (needs `codegraph init C:\lab`) | — |
+| Code intelligence | MCP `codegraph` (index in `C:\lab\.codegraph`; re-run `codegraph index` after large refactors) | — |
+
+Every MCP server, shared skill and CLI path comes from one manifest:
+`C:\lab\config\agents\toolchain.json`. Change it there and render it — never hand-edit an agent's
+config, and never add a second driver for a surface that already has one.
 
 ## Run
 
 ```powershell
-pwsh -File C:\lab\scripts\e2e.ps1 -Verify     # versions + MCP registration (Connected) + live DSH status
+pwsh -File C:\lab\scripts\e2e.ps1 -Verify     # toolchain + CLI probes + MCP registration (Connected) + live DSH status
 pwsh -File C:\lab\scripts\e2e.ps1 -All        # verify + web + desktop + Android + report
 pwsh -File C:\lab\scripts\e2e.ps1 -Android    # opt-in; needs a bootable device
-pwsh -File C:\lab\scripts\sync-agents.ps1 -Mcp -Skills
+pwsh -File C:\lab\scripts\sync-agents.ps1 -Mcp -Skills      # render the manifest into every agent
+pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify           # read-only drift report: servers + skills per agent
 ```
 
 Exit 1 on any FAIL. `summary.json` (in `D:\lab-data\reports\e2e\<timestamp>\`) starts as

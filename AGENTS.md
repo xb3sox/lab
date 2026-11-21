@@ -49,6 +49,13 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
   `docker compose --project-directory C:\lab\compose\<stack> config --quiet` exits 0.
 - Do not rebuild or re-architect. Add capability, keep one tool per job (no second workflow
   engine, vector DB, or automation runner).
+- Agent tooling has one source: `config/agents/toolchain.json`, rendered to every agent by
+  `scripts/sync-agents.ps1` and verified by `sync-agents.ps1 -Verify` + `e2e.ps1 -Verify`. Never
+  hand-edit an agent's MCP config, never add a second copy of a skill (they are junctions), and never
+  register a second driver for a surface that already has one. A server declared `enabled:false` is
+  written disabled to DSH and removed from the CLI agents — that is how leftovers get cleaned, not by
+  editing four files. Plugin-owned capability (`openmotion` MCP, `office*`/`dsh-doc` skills) is
+  reported by the verifier, never copied into the shared roots. Details: `docs/AGENT-TOOLING.md`.
 - The stack is running. Do not restart containers or scheduled tasks unless asked.
 - Scheduled tasks (`lab-backup`, `lab-dns`, `lab-kuma-watchdog`) run through
   `conhost.exe --headless`; never `-WindowStyle Hidden` (Windows Terminal still flashes) and never
@@ -93,6 +100,8 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
 pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (14 compose files, 13 Caddy sites)
 pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
+pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify   # agent toolchain: servers + skills, per agent
+pwsh -File C:\lab\scripts\e2e.ps1 -Verify           # CLI probes + MCP registration + live DSH status
 ```
 
 Then work through `docs/VERIFICATION.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
@@ -114,7 +123,12 @@ the old `lab-dns-run.ps1` wrapper is gone.
 
 - Platform developer apps (Meta, X, LinkedIn, TikTok, YouTube) -> Postiz channel connect.
 - DeepSeek + Gemini API keys.
-- Offsite USB drives for restic.
+- **Product delivery decisions**: hosting/deploy target, payments, auth provider, sending domain for
+  real email. None exists yet; nothing in this repo renders them, and adding a local stand-in would
+  be the duplicate-driver mistake in another form.
+- **Paid/account MCP keys**: Figma seat (dev-mode MCP), Sentry, 21st (`TWENTYFIRST_API_KEY`, server is
+  wired `enabled:false` until the key exists), Context7 (already connected through the claude.ai
+  account). Cloud video keys: `KIE_API_KEY`, `WAVESPEED_API_KEY`, `HEDRA_API_KEY`.
 - Admin-only steps from this shell: `hosts-admin.ps1`, `tailnet-firewall.ps1`, `rdp-lockdown.ps1`,
   `windows-rdp-harden.ps1`.
 - First-run UI setup and the open work list live in `PLAN.md` ("Open work, in priority order") — done
@@ -130,5 +144,6 @@ the old `lab-dns-run.ps1` wrapper is gone.
 | `docs/VERIFICATION.md` | how to prove each phase |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions |
 | `docs/AGENTS-AUTOMATION.md` | agent automation: web/desktop/Android tools, MCP sync, `scripts/e2e.ps1` |
+| `docs/AGENT-TOOLING.md` | the one manifest (`config/agents/toolchain.json`): servers, skills, CLIs, capability matrix |
 | `docs/MOTION-LANE.md` | motion/sound lane decisions: Openverse SFX + beat grid, rejected tools |
 | `docs/RUNBOOK.md` | rebuild from bare Windows |

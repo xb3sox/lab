@@ -28,6 +28,16 @@
         "MAESTRO_CLI_NO_ANALYTICS": "1"
       }
     },
+    "shadcn": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "shadcn@latest",
+        "mcp"
+      ],
+      "env": {}
+    },
     "stitch": {
       "type": "http",
       "url": "https://stitch.googleapis.com/mcp",

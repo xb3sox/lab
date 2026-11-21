@@ -40,9 +40,31 @@ jobs:
               assert len(docs) >= 2 and docs[0].get('appId'), f
               print('ok', f, len(docs), 'docs')
           PY
-      - name: MCP config is valid JSON with the managed servers
+      - name: Agent toolchain manifest is valid and secret-free
         run: |
-          node -e "const c=require('./config/agents/mcp-servers.json');const need=['chrome-devtools','maestro','codegraph','stitch'];for(const n of need){if(!c.servers[n])throw new Error('missing '+n)}if(JSON.stringify(c).includes('X-Goog-Api-Key'))throw new Error('secret in committed config');console.log('mcp config ok')"
+          node -e '
+          const c = require("./config/agents/toolchain.json");
+          // policy: the minimum servers the committed manifest must declare. Deliberately not derived
+          // from the file under test - a manifest that lost a server must fail here.
+          const must = ["chrome-devtools", "maestro", "codegraph", "stitch", "shadcn"];
+          for (const n of must) if (!c.servers[n]) throw new Error("missing " + n);
+          for (const [n, s] of Object.entries(c.servers)) {
+            if (!["stdio", "streamable-http"].includes(s.transport)) throw new Error(n + " bad transport");
+            if (s.transport === "stdio" && !s.command) throw new Error(n + " has no command");
+            for (const [k, v] of Object.entries(s.headers || {})) {
+              if (!/^\$\{env:[A-Z0-9_]+\}$/.test(String(v))) throw new Error(n + " literal header " + k);
+            }
+            if (/AQ\.Ab|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}/.test(JSON.stringify(s))) throw new Error(n + " credential-like value");
+          }
+          if (!c.skills || !Array.isArray(c.skills.targets) || c.skills.targets.length < 4) throw new Error("skills targets missing");
+          if (!Array.isArray(c.cli) || c.cli.length < 10) throw new Error("cli manifest missing");
+          if (!JSON.stringify(c).includes("headerSource")) throw new Error("authenticated server must declare headerSource, not a literal header");
+          const allowed = ["{{LAB}}", "{{LAB_TOOLS}}", "{{ANDROID_SDK}}", "{{USERPROFILE}}"];
+          for (const t of JSON.stringify(c).match(/\{\{[^}]*\}\}/g) || []) {
+            if (!allowed.includes(t)) throw new Error("unknown token " + t + " cannot be expanded by the renderer");
+          }
+          console.log("toolchain ok");
+          '
       - name: No credentials in tracked files
         run: |
           set -e

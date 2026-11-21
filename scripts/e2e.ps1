@@ -2,7 +2,8 @@
 .SYNOPSIS
   One runner for the lab's web, desktop and Android automation. Host-side only.
 .DESCRIPTION
-  -Verify   versions + MCP registration + live DSH status (no UI, no side effects)
+  -Verify   versions + MCP registration + live DSH status (no UI; writes no run dir or summary —
+            version probes may still touch tool caches)
   -Web      Playwright suite against the live Caddy vhosts (real CA verification, Allure results)
   -Desktop  agent-desktop UIA smoke; SKIPs instead of touching a Notepad the user has open
   -Android  opt-in: boot/reuse a device, Maestro flow, Appium/UiAutomator2 session
@@ -31,11 +32,17 @@ $Sdk      = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
 $E2ERoot  = 'D:\lab-data\reports\e2e'
 $Run      = Join-Path $E2ERoot (Get-Date -Format 'yyyyMMdd-HHmmss')
 $Avd      = 'Pixel_8_API35'   # Pixel 8 / API 35: both Maestro and UiAutomator2 work; API 36 breaks Appium, API 34 is unbootable here
-$DshUrl   = 'http://127.0.0.1:64371'
 $Summary  = Join-Path $Run 'summary.json'
+
+# One manifest, one origin resolution (scripts/lib-agent-env.ps1) — shared with sync-agents.ps1.
+. (Join-Path $Root 'scripts\lib-agent-env.ps1')
+$Toolchain = try { Get-AgentToolchain -Repo $Root } catch { Write-Warning "manifest: $($_.Exception.Message)"; $null }
+$DshUrl    = Get-DshBaseUrl
 
 if ($All) { $Verify = $true; $Web = $true; $Desktop = $true; $Android = $true; $Report = $true }
 if (-not ($Verify -or $Web -or $Desktop -or $Android)) { $Verify = $true }
+# -Verify alone must write no run dir, summary.json or retention prune (probes may touch tool caches).
+$VerifyOnly = $Verify -and -not ($Web -or $Desktop -or $Android -or $Report)
 
 # Ambient state first: what a fresh session actually sees (before we inject tool paths).
 $ambientMaestro = Get-Command maestro -ErrorAction SilentlyContinue
@@ -52,13 +59,19 @@ $env:PATH = @(
   (Join-Path $Sdk 'emulator'),
   $env:PATH
 ) -join ';'
+# The running shell can predate an install (winget writes the User PATH, not this process).
+# Probe what a fresh terminal would see, or a just-installed tool reports as missing forever.
+$userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
+if ($userPath) { $env:PATH = "$env:PATH;$userPath" }
 $RootCa = 'D:\lab-data\exports\root.crt'
 if (Test-Path $RootCa) { $env:NODE_EXTRA_CA_CERTS = $RootCa } else { Remove-Item Env:NODE_EXTRA_CA_CERTS -ErrorAction SilentlyContinue }
 
-New-Item -ItemType Directory -Force -Path $Run, "$Run\allure-results", "$Run\android", "$Run\desktop", "$Run\test-results" | Out-Null
-$env:ALLURE_RESULTS_DIR = "$Run\allure-results"
-$env:PLAYWRIGHT_OUTPUT_DIR = "$Run\test-results"
-$env:E2E_OUT = "$Run\android"
+if (-not $VerifyOnly) {
+  New-Item -ItemType Directory -Force -Path $Run, "$Run\allure-results", "$Run\android", "$Run\desktop", "$Run\test-results" | Out-Null
+  $env:ALLURE_RESULTS_DIR = "$Run\allure-results"
+  $env:PLAYWRIGHT_OUTPUT_DIR = "$Run\test-results"
+  $env:E2E_OUT = "$Run\android"
+}
 
 $results = [System.Collections.Generic.List[object]]::new()
 function Record($name, $status, $detail) {
@@ -75,17 +88,18 @@ function Save-Summary([string]$status) {
   } | ConvertTo-Json -Depth 6 | Set-Content $Summary -Encoding utf8
 }
 $script:startedAt = (Get-Date).ToString('o')
-Save-Summary 'running'
+if (-not $VerifyOnly) { Save-Summary 'running' }
 
 function Get-CmdVersion([string]$cmd, [string[]]$cmdArgs) {
   if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { return $null }
   try {
     $global:LASTEXITCODE = -1
     $out = @(& $cmd @cmdArgs 2>&1)
-    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1) { return "$cmd (probe exited $LASTEXITCODE)" }
+    # A probe that fails is not a version string: a broken required tool must not record PASS.
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1) { return $null }
     $line = @($out | Where-Object { $_ } | Select-Object -First 1)
-    if ($line.Count -gt 0) { ([string]$line[0]).Trim() } else { "$cmd (no version output)" }
-  } catch { "$cmd (probe failed)" }
+    if ($line.Count -gt 0) { ([string]$line[0]).Trim() } else { $null }
+  } catch { $null }
 }
 
 function Stop-Tree([int]$processId) {
@@ -109,24 +123,15 @@ try {
   if ($Verify) {
     Write-Host "`n== verify =="
     Invoke-Section 'verify' {
-      $checks = @(
-        @{ n = 'node';            c = 'node';            a = @('-v') },
-        @{ n = 'npm';             c = 'npm';             a = @('-v') },
-        @{ n = 'git';             c = 'git';             a = @('--version') },
-        @{ n = 'python';          c = 'python';          a = @('-V') },
-        @{ n = 'java';            c = 'java';            a = @('-version') },
-        @{ n = 'adb';             c = 'adb';             a = @('version') },
-        @{ n = 'emulator';        c = 'emulator';        a = @('-version') },
-        @{ n = 'maestro';         c = 'maestro';         a = @('--version') },
-        @{ n = 'appium';          c = 'appium';          a = @('--version') },
-        @{ n = 'allure';          c = 'allure';          a = @('--version') },
-        @{ n = 'chrome-devtools-mcp'; c = 'chrome-devtools-mcp'; a = @('--version') },
-        @{ n = 'agent-browser';   c = 'agent-browser';   a = @('--version') },
-        @{ n = 'agent-desktop';   c = 'agent-desktop';   a = @('--version') }
-      )
-      foreach ($k in $checks) {
-        $v = Get-CmdVersion $k.c $k.a
-        if ($v) { Record "tool:$($k.n)" 'PASS' $v } else { Record "tool:$($k.n)" 'FAIL' 'not on PATH' }
+      # CLI probes come from config/agents/toolchain.json — one list, no second copy here.
+      if ($Toolchain) {
+        foreach ($k in $Toolchain.cli) {
+          $v = Get-CmdVersion $k.command @($k.args)
+          $status = if ($v) { 'PASS' } elseif ($k.required) { 'FAIL' } else { 'WARN' }
+          Record "tool:$($k.name)" $status $(if ($v) { $v } else { if ($k.required) { 'required, not on PATH' } else { 'optional, not installed' } })
+        }
+      } else {
+        Record 'tool:manifest' 'FAIL' 'config/agents/toolchain.json missing or invalid'
       }
       # A fresh terminal inherits the User PATH; this run injects tool dirs itself.
       Record 'tool:ambient-path' $(if ($ambientJava -and $ambientMaestro) {'PASS'} else {'WARN'}) `
@@ -145,41 +150,120 @@ try {
       $pw = (& npx --yes playwright --version 2>&1 | Out-String).Trim()
       Record 'playwright' $(if ($pw -match '\d+\.\d+\.\d+') {'PASS'} else {'FAIL'}) $pw
 
-      # MCP: registration text must say Connected, not just list the name.
-      $craph = & claude mcp list 2>&1 | Out-String
-      foreach ($s in 'chrome-devtools', 'maestro', 'codegraph', 'stitch') {
-        $line = @($craph -split "`n" | Where-Object { $_ -match "(?m)^\s*$([regex]::Escape($s)):" } | Select-Object -First 1)
-        $ok = $line.Count -gt 0 -and ($line[0] -match 'Connected')
-        Record "mcp:claude:$s" $(if ($ok) {'PASS'} else {'FAIL'}) $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered' })
-      }
-      $cx = & codex mcp list 2>&1 | Out-String
-      foreach ($s in 'chrome-devtools', 'maestro', 'codegraph') {
-        Record "mcp:codex:$s" $(if ($cx -match "(?m)^$([regex]::Escape($s))\s") {'PASS'} else {'FAIL'}) 'registered'
-      }
-      $curPath = Join-Path $HOME '.cursor\mcp.json'
-      try {
-        $cur = Get-Content $curPath -Raw | ConvertFrom-Json
-        $names = @($cur.mcpServers.PSObject.Properties.Name)
-        Record 'mcp:cursor' $(if (($names -contains 'chrome-devtools') -and ($names -contains 'maestro') -and ($names -contains 'codegraph')) {'PASS'} else {'FAIL'}) ($names -join ',')
-      } catch { Record 'mcp:cursor' 'FAIL' "invalid $curPath" }
-      try {
-        $vs = Get-Content (Join-Path $Root '.vscode\mcp.json') -Raw | ConvertFrom-Json
-        $vsNames = @($vs.servers.PSObject.Properties.Name)
-        $want = @('chrome-devtools', 'codegraph', 'maestro', 'stitch')
-        $okVs = -not (@($want | Where-Object { $vsNames -notcontains $_ }))
-        Record 'mcp:vscode' $(if ($okVs) {'PASS'} else {'FAIL'}) ($vsNames -join ',')
-        $stitchKey = [Environment]::GetEnvironmentVariable('STITCH_API_KEY', 'User')
-        Record 'mcp:vscode-stitch-key' $(if ($stitchKey) {'PASS'} else {'WARN'}) 'STITCH_API_KEY must be set for the workspace stitch server'
-      } catch { Record 'mcp:vscode' 'FAIL' 'missing/invalid .vscode/mcp.json' }
+      # MCP + skills: driven by the manifest, so a server or a skill cannot be verified in one
+      # agent and forgotten in another.
+      if ($Toolchain) {
+        $enabled  = @($Toolchain.servers.PSObject.Properties | Where-Object { $_.Value.enabled } | ForEach-Object { $_.Name })
+        $disabled = @($Toolchain.servers.PSObject.Properties | Where-Object { -not $_.Value.enabled } | ForEach-Object { $_.Name })
+        $craph = & claude mcp list 2>&1 | Out-String
+        $cx    = & codex mcp list 2>&1 | Out-String
 
-      try {
-        $dsh = Invoke-RestMethod "$DshUrl/api/dsh-mcp-console/servers" -TimeoutSec 10
-        foreach ($s in $dsh.servers) {
-          if ($s.name -notin @('chrome-devtools', 'maestro', 'codegraph', 'stitch')) { continue }
-          Record "dsh:$($s.name)" $(if ($s.error) {'FAIL'} elseif ($s.status -in @('running', 'connected')) {'PASS'} else {'FAIL'}) "$($s.status) $($s.error)"
+        $curPath = Join-Path $HOME '.cursor\mcp.json'
+        $curNames = @()
+        if (Test-Path $curPath) {
+          try { $curNames = @((Get-Content $curPath -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties.Name) } catch { Record 'mcp:cursor-file' 'FAIL' "invalid $curPath" }
+        } else { Record 'mcp:cursor-file' 'FAIL' "missing $curPath" }
+
+        $vsNames = @()
+        $vsPath = Join-Path $Root '.vscode\mcp.json'
+        if (Test-Path $vsPath) {
+          try { $vsNames = @((Get-Content $vsPath -Raw | ConvertFrom-Json).servers.PSObject.Properties.Name) } catch { Record 'mcp:vscode-file' 'FAIL' "invalid $vsPath" }
+        } else { Record 'mcp:vscode-file' 'FAIL' "missing $vsPath" }
+
+        foreach ($s in $enabled) {
+          $line = @($craph -split "`n" | Where-Object { $_ -match "(?m)^\s*$([regex]::Escape($s)):" } | Select-Object -First 1)
+          $okClaude = $line.Count -gt 0 -and ($line[0] -match 'Connected')
+          Record "mcp:claude:$s" $(if ($okClaude) {'PASS'} else {'FAIL'}) $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered' })
+
+          if ($Toolchain.servers.$s.transport -eq 'stdio') {
+            Record "mcp:codex:$s" $(if ($cx -match "(?m)^$([regex]::Escape($s))\s") {'PASS'} else {'FAIL'}) 'registered'
+          } else {
+            Record "mcp:codex:$s" 'WARN' 'streamable-http: codex cannot set arbitrary headers, so it is not registered there'
+          }
+
+          Record "mcp:cursor:$s" $(if ($curNames -contains $s) {'PASS'} else {'FAIL'}) 'present'
+          Record "mcp:vscode:$s" $(if ($vsNames -contains $s) {'PASS'} else {'FAIL'}) 'present'
         }
-        Record 'dsh:store-errors' $(if (@($dsh.storeErrors).Count -eq 0) {'PASS'} else {'FAIL'}) (@($dsh.storeErrors) -join '; ')
-      } catch { Record 'dsh:api' 'WARN' "not reachable at $DshUrl (DSH closed?) — live MCP status unknown" }
+
+        foreach ($s in $disabled) {
+          $seen = @()
+          if ($craph -match "(?m)^\s*$([regex]::Escape($s)):") { $seen += 'claude' }
+          if ($cx -match "(?m)^$([regex]::Escape($s))\s") { $seen += 'codex' }
+          if ($curNames -contains $s) { $seen += 'cursor' }
+          if ($vsNames -contains $s) { $seen += 'vscode' }
+          Record "mcp:disabled:$s" $(if ($seen.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($seen.Count) { "still registered: $($seen -join ', ')" } else { 'absent everywhere' })
+        }
+
+        foreach ($u in $Toolchain.unmanaged) {
+          $present = switch ($u.agent) {
+            'claude' { $craph -match "(?m)^\s*$([regex]::Escape($u.server)):" }
+            'codex'  { $cx -match "(?m)^$([regex]::Escape($u.server))\s" }
+            'cursor' { $curNames -contains $u.server }
+            default  { $false }
+          }
+          if ($present) { Record "mcp:unmanaged:$($u.agent):$($u.server)" 'WARN' 'agent-local, not owned by the manifest' }
+        }
+
+        # skills: every canonical skill junctioned into every agent root
+        $plan = [ordered]@{}
+        foreach ($r in @($Toolchain.skills.labOwnedRoot, $Toolchain.skills.thirdPartyRoot)) {
+          if (-not (Test-Path $r)) { continue }
+          foreach ($d in Get-ChildItem $r -Directory -Force) {
+            $src = Resolve-SkillSource $d
+            if (-not $plan.Contains($d.Name)) { $plan[$d.Name] = $src }
+          }
+        }
+        $bad = @()
+        foreach ($n in $plan.Keys) {
+          foreach ($t in $Toolchain.skills.targets) {
+            $link = Join-Path $t $n
+            $it = Get-Item $link -Force -ErrorAction SilentlyContinue
+            $ok = $false
+            if ($it) {
+              if ($it.FullName -eq $plan[$n]) { $ok = $true }
+              elseif ($it.LinkType -in @('Junction', 'SymbolicLink')) { $ok = ((Resolve-SkillSource $it) -eq $plan[$n]) }
+            }
+            if (-not $ok) { $bad += "$n@$($t.Replace($env:USERPROFILE, '~'))" }
+          }
+        }
+        Record 'skills' $(if ($bad.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($bad.Count) { $bad[0..([Math]::Min(5, $bad.Count - 1))] -join ', ' } else { "$($plan.Count) skills x $($Toolchain.skills.targets.Count) roots" })
+
+        # pack-level references/ and agents/ that skills reach with ../../ paths
+        $badSupport = @()
+        foreach ($s in @($Toolchain.skills.support)) {
+          if (-not $s) { continue }
+          $want = [System.IO.Path]::GetFullPath([string]$s.source)
+          foreach ($t in @($s.targets)) {
+            $it = Get-Item $t -Force -ErrorAction SilentlyContinue
+            if (-not $it) { $badSupport += "missing $t"; continue }
+            if ($it.LinkType -notin @('Junction', 'SymbolicLink')) { $badSupport += "not a link $t"; continue }
+            if ((Resolve-SkillSource $it) -cne $want) { $badSupport += "wrong target $t" }
+          }
+        }
+        if (@($Toolchain.skills.support).Count -gt 0) {
+          Record 'skills-support' $(if ($badSupport.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($badSupport.Count) { $badSupport -join ', ' } else { "$(@($Toolchain.skills.support).Count) pack file links resolve" })
+        }
+
+        $stitchKey = [Environment]::GetEnvironmentVariable('STITCH_API_KEY', 'User')
+        Record 'mcp:stitch-key' $(if ($stitchKey) {'PASS'} else {'WARN'}) 'STITCH_API_KEY must be set in the User environment'
+      }
+
+      # live DSH status (its own reload owns reality; the file alone proves nothing)
+      if (-not $DshUrl) {
+        Record 'dsh:api' 'WARN' 'DSH API not reachable (closed?) — live MCP status unknown'
+      } else {
+        try {
+          $dsh = Invoke-RestMethod "$DshUrl/api/dsh-mcp-console/servers" -TimeoutSec 10
+          if ($Toolchain) {
+            foreach ($s in $enabled) {
+              $row = @($dsh.servers | Where-Object { $_.name -eq $s })
+              $okDsh = $row.Count -gt 0 -and -not $row[0].error -and $row[0].status -in @('running', 'connected')
+              Record "dsh:$s" $(if ($okDsh) {'PASS'} else {'FAIL'}) $(if ($row.Count) { "$($row[0].status) $($row[0].error)" } else { 'missing' })
+            }
+          }
+          Record 'dsh:store-errors' $(if (@($dsh.storeErrors).Count -eq 0) {'PASS'} else {'FAIL'}) (@($dsh.storeErrors) -join '; ')
+        } catch { Record 'dsh:api' 'WARN' "request failed at $DshUrl — live MCP status unknown" }
+      }
     }
   }
 
@@ -382,19 +466,22 @@ try {
 } catch {
   Record 'runner' 'FAIL' $_.Exception.Message
 } finally {
-  # retention: keep the newest runs, never touch diagnostics/manual
-  try {
-    $cut = (Get-Date).AddDays(-$KeepDays)
-    Get-ChildItem $E2ERoot -Directory -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match '^\d{8}-\d{6}$' -and $_.LastWriteTime -lt $cut } |
-      ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-  } catch { Write-Warning "retention: $($_.Exception.Message)" }
-
   $fails = @($results | Where-Object { $_.Result -eq 'FAIL' })
   $warns = @($results | Where-Object { $_.Result -eq 'WARN' })
   $skips = @($results | Where-Object { $_.Result -eq 'SKIP' })
-  Save-Summary $(if ($fails.Count -gt 0) { 'failed' } elseif ($skips.Count -gt 0) { 'passed-with-skips' } else { 'passed' })
-  Write-Host "`n== summary ($Run) =="
+
+  if (-not $VerifyOnly) {
+    # retention: keep the newest runs, never touch diagnostics/manual
+    try {
+      $cut = (Get-Date).AddDays(-$KeepDays)
+      Get-ChildItem $E2ERoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d{8}-\d{6}$' -and $_.LastWriteTime -lt $cut } |
+        ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    } catch { Write-Warning "retention: $($_.Exception.Message)" }
+    Save-Summary $(if ($fails.Count -gt 0) { 'failed' } elseif ($skips.Count -gt 0) { 'passed-with-skips' } else { 'passed' })
+  }
+
+  Write-Host "`n== summary $(if ($VerifyOnly) { '(verify only, nothing written)' } else { "($Run)" }) =="
   $results | Format-Table -AutoSize | Out-String | Write-Host
   Write-Host ("PASS {0}  WARN {1}  SKIP {2}  FAIL {3}" -f @($results | Where-Object Result -eq 'PASS').Count, $warns.Count, $skips.Count, $fails.Count)
   if ($fails.Count -gt 0) { exit 1 }

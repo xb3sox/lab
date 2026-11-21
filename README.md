@@ -71,6 +71,8 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 | `AGENTS.md` | read first: hard rules, verify commands, secrets, blockers |
 | `PLAN.md` | open work in priority order — the only next-steps list in the repo |
 | `README.md` (this file) | what exists, services + URLs, how to use it |
+| [docs/AGENT-TOOLING.md](docs/AGENT-TOOLING.md) | the one agent-tool manifest: MCP servers, shared skills, CLI probes, one tool per phase |
+| [docs/AGENTS-AUTOMATION.md](docs/AGENTS-AUTOMATION.md) | agent automation: web/desktop/Android suites, MCP sync, `scripts/e2e.ps1` |
 | `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data layout, monitoring, backups, gotchas |
 | `docs/VERIFICATION.md` | command-by-command proof that each phase still works |
 | `docs/SECURITY-SCAN.md` | image CVE ledger + decisions, read before any image change |
