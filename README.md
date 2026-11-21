@@ -140,19 +140,25 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 
 1. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
    `core_gpu`. Real migration, needs a plan; compensating controls are documented in `docs/OPERATIONS.md`.
-2. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
+2. **Offsite backup** — `D:\lab-data\backups` is local only, so one disk failure still loses everything
+   (trap: `docs/ARCHITECTURE.md` → Step 9 — Known traps, row 14). Needs a USB drive plus `restic` +
+   `age`; until then the RPO stays 24 h and nothing offsite may be claimed.
+3. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
    (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
    watch at `watch.lab.internal`.
-3. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
-   (healthchecks.io/UptimeRobot) is the only way to notice a dead PC. Needs a free account (user).
-4. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
+4. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
+   (healthchecks.io, free, or UptimeRobot) is the only way to notice a dead PC. Needs a free account (user).
+5. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
    domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
-5. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
+6. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
-6. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
+7. **Budgets + sandbox wrapper** (optional, one file each): LiteLLM virtual keys with `max_budget` give
+   the agents a cost ceiling without a new service; `scripts/sandbox-run.ps1` (`docker run --rm
+   --network none`, caps dropped, one project dir mounted) runs generated code off the host.
+8. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-7. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
+9. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
    Motion-lane sound). The open part: assembly needs Node inside the same content-factory image — decide
    it at the next rebuild. Keep both modules in that Dockerfile's `COPY` or the service crash-loops.
 
