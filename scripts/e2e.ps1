@@ -175,10 +175,12 @@ try {
           $okClaude = $line.Count -gt 0 -and ($line[0] -match 'Connected')
           Record "mcp:claude:$s" $(if ($okClaude) {'PASS'} else {'FAIL'}) $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered' })
 
-          if ($Toolchain.servers.$s.transport -eq 'stdio') {
+          $srvDef = $Toolchain.servers.$s
+          $expectCodex = ($srvDef.transport -eq 'stdio') -or ($null -ne $srvDef.codex)
+          if ($expectCodex) {
             Record "mcp:codex:$s" $(if ($cx -match "(?m)^$([regex]::Escape($s))\s") {'PASS'} else {'FAIL'}) 'registered'
           } else {
-            Record "mcp:codex:$s" 'WARN' 'streamable-http: codex cannot set arbitrary headers, so it is not registered there'
+            Record "mcp:codex:$s" 'WARN' 'streamable-http: no codex bridge declared, so it is not registered there'
           }
 
           Record "mcp:cursor:$s" $(if ($curNames -contains $s) {'PASS'} else {'FAIL'}) 'present'

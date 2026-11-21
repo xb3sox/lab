@@ -41,6 +41,9 @@ the manifest and running the renderer — never hand-editing an agent's config.
   | VS Code / Copilot | `~/.agents/skills` (Copilot personal skills; also `~/.copilot/skills`) | [docs](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
 
   So there are **three** link targets, not four: Codex already reads the canonical root.
+  The canonical root itself holds both real directories (pre-existing third-party skills) and
+  junctions (lab-owned + vendored packs); the two mirrors hold **only** junctions, each pointing at
+  a real directory — never at another link.
 - `cli` — required/optional binaries and their version probe. The verifier uses this list; a missing
   required tool is a FAIL, an optional one a WARN.
 - `unmanaged` — agent-local servers that exist outside this registry (Codex app plugins, a stale
@@ -81,6 +84,11 @@ the manifest and running the renderer — never hand-editing an agent's config.
    verifier reports rather than duplicates them. Copying either into `~/.agents/skills` would fork it.
 2. **CLI-only.** `playwright`, `agent-browser`, `agent-desktop` and `appium` have no MCP entry on
    purpose: a second driver on the same page, window or device is how automation gets flaky.
+3. **One bridge, for one client.** Codex cannot send a custom HTTP header, so `stitch` reaches it
+   through `scripts/stitch-bridge.cmd` (stdio → `mcp-remote` → the remote server, with
+   `X-Goog-Api-Key` injected from the User environment at spawn). It is declared as the server's
+   `codex` override in the manifest, so Claude/Cursor/VS Code still use native HTTP and no secret
+   enters `~/.codex/config.toml`. Nothing else gets a second transport.
 
 ## External skill packs (installed once, junctioned everywhere)
 
@@ -200,8 +208,6 @@ both verifiers fail loudly (that is how the missing `genmedia` / `kie-*` links w
 
 ## Expected WARNs (not drift)
 
-- `mcp:codex:stitch` — Codex cannot set arbitrary HTTP headers, so the authenticated server is not
-  registered there.
 - `mcp:unmanaged:codex:*` — Codex app plugins / a stale turbostarter entry, reported by design.
 - `tool:act`, `tool:uv`, `tool:strix`, `tool:semgrep`, `tool:promptfoo` — optional tools; they WARN
   only if uninstalled.

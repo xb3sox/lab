@@ -53,9 +53,13 @@ Managed servers, one per job: `chrome-devtools` (web), `maestro` (Android), `cod
 `enabled:false`: written disabled to DSH and **removed** from the CLI agents so it cannot drift back.
 Not in MCP on purpose — `playwright`, `agent-browser`, `agent-desktop`, `appium` — so no two drivers
 fight for a page, a window or a device. Codex has no flag for arbitrary HTTP headers
-(`--bearer-token-env-var` only), so the authenticated `stitch` server is deliberately skipped there
-instead of registering a 401. `openmotion` (DSH plugin) and the `office*`/`dsh-doc` skills are listed
-under `pluginOwned` and never copied.
+(`--bearer-token-env-var` only), so `stitch` reaches Codex through a stdio bridge instead:
+`scripts/stitch-bridge.cmd` runs `mcp-remote` and injects `X-Goog-Api-Key` from the User environment
+at spawn time (declared as the server's `codex` override in the manifest). No secret enters
+`~/.codex/config.toml`, and the other clients keep native HTTP. Codex entries without env are now
+skipped when unchanged (`codex mcp get` compare); only the env-carrying `maestro` is re-applied each
+run because Codex masks env values. `openmotion` (DSH plugin) and the `office*`/`dsh-doc` skills are
+listed under `pluginOwned` and never copied.
 
 Rules encoded in the sync script: preflight on `claude`/`codex` **and** on every managed command — a
 missing binary throws before anything is written (in `-Verify` it is a FAIL row instead); a server whose

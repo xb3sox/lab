@@ -187,6 +187,18 @@ foreach ($p in $Tc.servers.PSObject.Properties) {
     $e.env = $envH
   }
   if ($s.url) { $e.url = $s.url }
+  if ($s.codex) {
+    # Per-agent override: an stdio bridge for a client that cannot send custom HTTP headers.
+    $co = [ordered]@{}
+    if ($s.codex.command) { $co.command = [string]$s.codex.command }
+    if ($s.codex.args) { $co.args = @($s.codex.args | Where-Object { $_ -ne $null }) }
+    if ($s.codex.env) {
+      $ce = [ordered]@{}
+      $s.codex.env.PSObject.Properties | ForEach-Object { $ce[$_.Name] = [string]$_.Value }
+      $co.env = $ce
+    }
+    $e.codex = $co
+  }
   if ($s.headerEnv) {
     $henv = [ordered]@{}
     $s.headerEnv.PSObject.Properties | ForEach-Object { $henv[$_.Name] = [string]$_.Value }
@@ -256,6 +268,19 @@ function Get-CodexServers {
   foreach ($line in ($out -split "`n")) {
     if ($line -match '^([\w.-]+)\s') { $o[$Matches[1]] = $true }
   }
+  $o
+}
+
+# One server's rendered definition, so an unchanged entry is not removed and re-added every run.
+# Codex prints env values as "-", so entries that carry env are always re-applied (never guessed).
+function Get-CodexEntry([string]$name) {
+  $out = & codex mcp get $name 2>&1 | Out-String
+  if ($LASTEXITCODE -ne 0) { return $null }
+  $o = @{}
+  foreach ($line in ($out -split "`n")) {
+    if ($line -match '^\s*(transport|command|args|env):\s*(.*)$') { $o[$Matches[1]] = $Matches[2].Trim() }
+  }
+  if (-not $o.ContainsKey('command')) { return $null }
   $o
 }
 
@@ -374,9 +399,10 @@ if ($Verify) {
       if ($claude[$n] -match 'Connected') { Ok "claude:$n" } else { Fail-Sync "claude:$n not connected — $($claude[$n])" }
     } else { Fail-Sync "claude:$n not registered" }
 
-    if ($e.transport -eq 'streamable-http') {
-      if ($codex.ContainsKey($n)) { Warn "codex:$n unauthenticated http entry present — remove with 'codex mcp remove $n'" }
-    } elseif ($codex.ContainsKey($n)) { Ok "codex:$n" } else { Fail-Sync "codex:$n not registered" }
+    if ($codex.ContainsKey($n)) { Ok "codex:$n" }
+    elseif ($e.codex) { Fail-Sync "codex:$n bridge is declared but not registered — run sync without -Verify" }
+    elseif ($e.transport -eq 'streamable-http') { Warn "codex:$n not registered (streamable-http, no codex bridge declared)" }
+    else { Fail-Sync "codex:$n not registered" }
 
     if ($cursor -contains $n) { Ok "cursor:$n" } else { Fail-Sync "cursor:$n not registered" }
     if ($vsc -contains $n) { Ok "vscode:$n" } else { Fail-Sync "vscode:$n not registered" }
@@ -558,18 +584,31 @@ elseif ($Mcp) {
   $codexBacked = $false
   foreach ($n in $enabledNames) {
     $s = $servers[$n]
-    if ($s.transport -ne 'stdio') {
+    $bridge = $s.codex
+    if (-not $bridge -and $s.transport -ne 'stdio') {
       # `codex mcp add` has no arbitrary-header flag (only --bearer-token-env-var), so an
-      # authenticated HTTP server would 401 forever.
+      # authenticated HTTP server would 401 forever. A server with a `codex` override gets an
+      # stdio bridge instead (scripts/stitch-bridge.cmd).
       Write-Host "codex: $n SKIPPED (streamable-http needs arbitrary headers codex cannot set)"
       continue
     }
+    $cmd = if ($bridge -and $bridge.command) { [string]$bridge.command } else { [string]$s.command }
+    $argList = if ($bridge -and $bridge.args) { @($bridge.args) } else { @($s.args) }
+    $envMap = if ($bridge -and $bridge.env) { $bridge.env } else { $s.env }
     if ($DryRun) { Write-Host "DRY  codex add $n"; continue }
+    # Unchanged skip: only for entries without env (Codex masks env values, so those are re-applied).
+    if (-not $envMap -or $envMap.Count -eq 0) {
+      $cur = Get-CodexEntry $n
+      $wantArgs = if ($argList) { @($argList) -join ' ' } else { '-' }
+      if ($cur -and $cur.transport -eq 'stdio' -and [string]$cur.command -ceq $cmd -and [string]$cur.args -ceq $wantArgs) {
+        Write-Host "unchanged: codex $n"; continue
+      }
+    }
     if (-not $codexBacked) { Backup $codexToml | Out-Null; $codexBacked = $true }
     & codex mcp remove $n 2>&1 | Out-Null
     $a = @('mcp', 'add', $n)
-    if ($s.env) { foreach ($k in $s.env.Keys) { $a += @('--env', "$k=$($s.env[$k])") } }
-    $a += '--'; $a += $s.command; if ($s.args) { $a += @($s.args) }
+    if ($envMap) { foreach ($k in $envMap.Keys) { $a += @('--env', "$k=$($envMap[$k])") } }
+    $a += '--'; $a += $cmd; if ($argList) { $a += @($argList) }
     $LASTEXITCODE = -1
     $out = & codex @a 2>&1 | Out-String
     # No whole-file restore on failure, for the same reason as Claude above.

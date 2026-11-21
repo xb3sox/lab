@@ -43,6 +43,11 @@
       "url": "https://stitch.googleapis.com/mcp",
       "headerSource": "dsh:stitch.headers",
       "headerEnv": { "X-Goog-Api-Key": "${env:STITCH_API_KEY}" },
+      "codex": {
+        "command": "{{LAB}}\\scripts\\stitch-bridge.cmd",
+        "args": [],
+        "_why": "Codex cannot send custom HTTP headers. This stdio bridge (mcp-remote) injects X-Goog-Api-Key from the User environment at spawn time, so no secret enters ~/.codex/config.toml."
+      },
       "roles": ["design"],
       "enabled": true
     },

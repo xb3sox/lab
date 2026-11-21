@@ -39,8 +39,9 @@ from `~/.agents/skill-sources` — Addy Osmani's 26 lifecycle skills (MIT; **thr
 duplicates: `test-driven-development`, `debugging-and-error-recovery`, `using-agent-skills`) and
 Strix's 9 security skills (Apache-2.0). `strix` CLI 1.7.0, `promptfoo` 0.126.0, `semgrep` 1.186.0
 installed. 21st MCP (`twentyfirst`) wired but `enabled:false` until a key exists; Graphiti deferred
-(reference server has no auth). Skills now 71 × 3 roots; `sync-agents.ps1 -Verify` 249 ok / 4 warn /
-0 fail, `e2e.ps1 -Verify` 59 PASS / 5 WARN / 0 FAIL. Official paths verified (Claude symlinks, Cursor
+(reference server has no auth). Skills now 71 × 3 roots; `sync-agents.ps1 -Verify` 250 ok / 4 warn /
+0 fail, `e2e.ps1 -Verify` 60 PASS / 4 WARN / 0 FAIL (Codex now gets `stitch` through
+`scripts/stitch-bridge.cmd`). Official paths verified (Claude symlinks, Cursor
 global roots, Codex `$HOME/.agents/skills` + `skills.max_context_tokens`). Reviewed packs and
 rejections: `docs/AGENT-TOOLING.md`.
 
