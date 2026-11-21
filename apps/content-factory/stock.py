@@ -59,6 +59,7 @@ from typing import Any
 
 import provenance
 from db import WS, query, tx
+from media_http import env as _env, media_dir, status as _status, header as _header
 
 # --------------------------------------------------------------------------- constants
 #: Provider ids this adapter understands.
@@ -169,17 +170,6 @@ INSERT_ASSET_SQL = (
 
 
 # --------------------------------------------------------------------------- env / media
-def media_dir() -> pathlib.Path:
-    """MEDIA root: ``MEDIA_DIR`` (what main.py/compose set), then ``MEDIA``, then /media."""
-    raw = os.environ.get("MEDIA_DIR") or os.environ.get("MEDIA") or "/media"
-    return pathlib.Path(str(raw).strip() or "/media")
-
-
-def _env(name: str) -> str:
-    """Value of an env var, stripped; blank/missing is the empty string (never logged)."""
-    return (os.environ.get(name) or "").strip()
-
-
 def _require_key(provider: str) -> str:
     """Return the provider key or raise :class:`StockUnavailable` naming the env var."""
     value = _env(KEY_ENV[provider])
@@ -257,44 +247,6 @@ def _open(provider: str, url: str, headers: Mapping[str, str], *, timeout: float
         raise StockRequestError(f"{provider} {what} timed out after {timeout:g}s") from None
     except (OSError, ValueError) as error:
         raise StockRequestError(_failure_text(provider, what, error)) from None
-
-
-def _status(response: Any) -> int | None:
-    value = getattr(response, "status", None)
-    if value is None:
-        getcode = getattr(response, "getcode", None)
-        if callable(getcode):
-            try:
-                value = getcode()
-            except Exception:  # noqa: BLE001 - an unreadable status is "unknown"
-                value = None
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _header(response: Any, name: str) -> str | None:
-    """Read one response header from the shapes ``urlopen`` and test doubles expose."""
-    container = getattr(response, "headers", None)
-    if container is not None:
-        getter = getattr(container, "get", None)
-        if callable(getter):
-            try:
-                value = getter(name)
-            except Exception:  # noqa: BLE001 - a broken header object is "missing"
-                value = None
-            if value:
-                return str(value)
-    getter = getattr(response, "getheader", None)
-    if callable(getter):
-        try:
-            value = getter(name)
-        except Exception:  # noqa: BLE001
-            value = None
-        if value:
-            return str(value)
-    return None
 
 
 def _content_type(response: Any) -> str:

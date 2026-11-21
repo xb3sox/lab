@@ -87,6 +87,7 @@ from typing import Any
 
 import provenance
 from db import WS, query, tx
+from media_http import env as _env, media_dir, status as _status, unlink as _unlink, row_value as _row_value
 
 # --------------------------------------------------------------------------- providers
 #: Default provider id (``describe()``'s default; ``generate`` takes it explicitly).
@@ -368,17 +369,6 @@ class MotionAssetError(MotionError, ValueError):
 
 
 # --------------------------------------------------------------------------- env / media
-def _env(name: str) -> str:
-    """Value of an env var, stripped; blank/missing is the empty string (never logged)."""
-    return str(os.environ.get(name) or "").strip()
-
-
-def media_dir() -> pathlib.Path:
-    """MEDIA root: ``MEDIA_DIR`` (what main.py/compose set), then ``MEDIA``, then /media."""
-    raw = os.environ.get("MEDIA_DIR") or os.environ.get("MEDIA") or "/media"
-    return pathlib.Path(str(raw).strip() or "/media")
-
-
 def _config(provider: str) -> dict[str, Any]:
     """The config dict for a known provider id (ValueError otherwise)."""
     cfg = PROVIDERS.get(provider) if isinstance(provider, str) else None
@@ -680,14 +670,6 @@ def _resolve_media(name: str) -> pathlib.Path | None:
     return candidate
 
 
-def _unlink(path: pathlib.Path) -> None:
-    try:
-        if path.is_file():
-            path.unlink()
-    except OSError:
-        pass
-
-
 def _image_type(head: bytes) -> tuple[str, str] | None:
     """``(extension, mime)`` for PNG/JPEG/WebP magic bytes, else None."""
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -774,21 +756,6 @@ def _urlopen(request: urllib.request.Request, *, provider: str, timeout: float,
         raise MotionRequestError(_failure_text(provider, what, error)) from None
     _check_redirect(provider, getattr(request, "full_url", ""), what)(response)
     return response
-
-
-def _status(response: Any) -> int | None:
-    value = getattr(response, "status", None)
-    if value is None:
-        getcode = getattr(response, "getcode", None)
-        if callable(getcode):
-            try:
-                value = getcode()
-            except Exception:  # noqa: BLE001 - an unreadable status is "unknown"
-                value = None
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _require_success(provider: str, response: Any, what: str) -> None:
@@ -1393,18 +1360,6 @@ values (%s::uuid, %s, %s, %s, %s, 0, %s, %s)
 """
 
 
-def _row_value(row: Any, key: str, default: Any = None) -> Any:
-    """Read a column from the dict rows db.query returns (tolerating tuple rows)."""
-    if isinstance(row, Mapping):
-        value = row.get(key)
-    else:
-        try:
-            value = row[0]
-        except (TypeError, IndexError):
-            value = default
-    return default if value is None else value
-
-
 def _row_id(row: Any) -> int:
     """The id from an ``INSERT ... RETURNING id`` row (dict or tuple cursor)."""
     if row is None:
@@ -1742,4 +1697,3 @@ __all__ = [
     "generate",
     "describe",
 ]
-

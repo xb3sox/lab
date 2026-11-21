@@ -61,6 +61,7 @@ import urllib.request
 from collections.abc import Mapping
 from typing import Any
 from uuid import UUID, uuid4
+from media_http import status as _status
 
 # --------------------------------------------------------------------------- constants
 #: Env var holding the whisper.cpp base URL. Empty string disables the lane (typed error).
@@ -499,21 +500,6 @@ def clean_srt(raw_srt: Any) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- HTTP plumbing
-def _status(response: Any) -> int | None:
-    value = getattr(response, "status", None)
-    if value is None:
-        getcode = getattr(response, "getcode", None)
-        if callable(getcode):
-            try:
-                value = getcode()
-            except Exception:  # noqa: BLE001 - an unreadable status is "unknown"
-                value = None
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
 def _read_bounded(response: Any, limit: int, what: str) -> bytes:
     """Read a body, refusing anything over ``limit`` bytes (never trusts Content-Length)."""
     chunks: list[bytes] = []

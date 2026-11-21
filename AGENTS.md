@@ -102,6 +102,9 @@ needs a local rebuild, see `compose/heavy/comfyui-build/README.md`).**
 ```powershell
 pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (14 compose files, 13 Caddy sites)
 pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
+# content-factory unit suite (needs a venv; the image itself carries no pytest):
+#   uv venv $env:TEMP\cf-tests ; uv pip install -r apps\content-factory\requirements.txt pytest
+#   & "$env:TEMP\cf-tests\.venv\Scripts\python.exe" -m pytest apps\content-factory -q
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify   # agent toolchain: servers + skills, per agent
 pwsh -File C:\lab\scripts\e2e.ps1 -Verify           # CLI probes + MCP registration + live DSH status

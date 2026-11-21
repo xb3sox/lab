@@ -28,7 +28,7 @@ provenance and a cost **estimate** in `usage_entry`.
 
 | Item | Value |
 |---|---|
-| Adapters | `C:\lab\apps\content-factory\motion.py` (+ `test_motion.py`) |
+| Adapters | `C:\lab\apps\content-factory\motion.py` (+ `test_motion.py`); shared HTTP/path helpers live once in `media_http.py` and every lane imports them under its old private name |
 | Provider ids | `kling_kie` (kie.ai Kling 3.0), `seedance_wavespeed` (WaveSpeedAI Seedance 2.5), `fal_video` (fal queue), `replicate_video` (Replicate official model) |
 | Registry | `providers.kling_kie` / `seedance_wavespeed` / `fal_video` / `replicate_video` |
 | Auth | kie/WaveSpeed/Replicate: `Authorization: Bearer <key>`; fal: `Authorization: Key <key>`; **never printed, logged, or stored in a row** |

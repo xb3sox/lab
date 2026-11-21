@@ -44,26 +44,6 @@ import urllib.error
 import wave
 from unittest import mock
 
-
-def _stub_psycopg_if_missing() -> None:
-    """Register a psycopg stub only when the real driver is unavailable."""
-    try:
-        import psycopg  # noqa: F401
-        import psycopg.rows  # noqa: F401
-    except ModuleNotFoundError:
-        psycopg_stub = types.ModuleType("psycopg")
-        rows_stub = types.ModuleType("psycopg.rows")
-        rows_stub.dict_row = lambda cursor: dict  # exported name only, never used
-        psycopg_stub.rows = rows_stub
-        psycopg_stub.connect = lambda *args, **kwargs: (_ for _ in ()).throw(
-            RuntimeError("test_music: a real connection must never be opened")
-        )
-        sys.modules.setdefault("psycopg", psycopg_stub)
-        sys.modules.setdefault("psycopg.rows", rows_stub)
-
-
-_stub_psycopg_if_missing()
-
 APP_DIR = pathlib.Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))

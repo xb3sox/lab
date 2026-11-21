@@ -95,6 +95,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from db import WS, query, tx
+from media_http import env as _env
 
 # --------------------------------------------------------------------------- constants
 #: LiteLLM (OpenAI-compatible) base URL and key. The key is never logged or echoed.
@@ -220,11 +221,6 @@ RETURNING id, meta
 
 
 # --------------------------------------------------------------------------- env
-def _env(name: str) -> str:
-    """Value of an env var, stripped; blank/missing is the empty string (never logged)."""
-    return (os.environ.get(name) or "").strip()
-
-
 def llm_url() -> str:
     """Base URL of the LiteLLM lane (no trailing slash); fails closed on a bad value.
 

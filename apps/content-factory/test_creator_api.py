@@ -40,23 +40,6 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 
-def _stub_psycopg_if_missing() -> None:
-    """Register a psycopg stub only when the real driver is unavailable."""
-    try:
-        import psycopg  # noqa: F401
-        import psycopg.rows  # noqa: F401
-    except ModuleNotFoundError:
-        psycopg_stub = types.ModuleType("psycopg")
-        rows_stub = types.ModuleType("psycopg.rows")
-        rows_stub.dict_row = lambda cursor: dict  # exported name only, never used
-        psycopg_stub.rows = rows_stub
-        psycopg_stub.connect = lambda *args, **kwargs: (_ for _ in ()).throw(
-            RuntimeError("test_creator_api: a real connection must never be opened")
-        )
-        sys.modules.setdefault("psycopg", psycopg_stub)
-        sys.modules.setdefault("psycopg.rows", rows_stub)
-
-
 def _real_fastapi_available() -> bool:
     """True only when FastAPI *and* httpx (TestClient's dependency) are installed."""
     try:
@@ -142,7 +125,6 @@ def _stub_fastapi_if_missing() -> None:
     sys.modules["fastapi.responses"] = responses_stub
 
 
-_stub_psycopg_if_missing()
 _stub_fastapi_if_missing()
 
 APP_DIR = pathlib.Path(__file__).resolve().parent

@@ -79,6 +79,7 @@ from typing import Any, Callable
 
 import provenance
 from db import WS, query, tx
+from media_http import env as _env, media_dir, status as _status, unlink as _unlink, row_value as _row_value, header as _header
 
 # --------------------------------------------------------------------------- constants
 #: REST lane base URL (task-17 lane). Wins over COMFY_URL when both are set.
@@ -282,21 +283,10 @@ VALUES (%s::uuid, %s, %s, %s, 0, 0, %s, %s)
 
 
 # --------------------------------------------------------------------------- env / media
-def media_dir() -> pathlib.Path:
-    """MEDIA root: ``MEDIA_DIR`` (what main.py/compose set), then ``MEDIA``, then /media."""
-    raw = os.environ.get("MEDIA_DIR") or os.environ.get("MEDIA") or "/media"
-    return pathlib.Path(str(raw).strip() or "/media")
-
-
 def comfy_output_dir() -> pathlib.Path:
     """ComfyUI's read-only output mount (``COMFY_OUTPUT_DIR`` override, default /comfy-output)."""
     raw = os.environ.get(COMFY_OUTPUT_DIR_ENV) or DEFAULT_COMFY_OUTPUT_DIR
     return pathlib.Path(str(raw).strip() or DEFAULT_COMFY_OUTPUT_DIR)
-
-
-def _env(name: str) -> str:
-    """Value of an env var, stripped; blank/missing is the empty string (never logged)."""
-    return (os.environ.get(name) or "").strip()
 
 
 def backend() -> str | None:
@@ -404,44 +394,6 @@ def _urlopen(request: urllib.request.Request, *, timeout: float, what: str) -> A
         raise MusicRequestError(_failure_text(what, error)) from None
 
 
-def _status(response: Any) -> int | None:
-    value = getattr(response, "status", None)
-    if value is None:
-        getcode = getattr(response, "getcode", None)
-        if callable(getcode):
-            try:
-                value = getcode()
-            except Exception:  # noqa: BLE001 - an unreadable status is "unknown"
-                value = None
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _header(response: Any, name: str) -> str | None:
-    """Read one response header from the shapes ``urlopen`` and test doubles expose."""
-    container = getattr(response, "headers", None)
-    if container is not None:
-        getter = getattr(container, "get", None)
-        if callable(getter):
-            try:
-                value = getter(name)
-            except Exception:  # noqa: BLE001 - a broken header object is "missing"
-                value = None
-            if value:
-                return str(value)
-    getter = getattr(response, "getheader", None)
-    if callable(getter):
-        try:
-            value = getter(name)
-        except Exception:  # noqa: BLE001
-            value = None
-        if value:
-            return str(value)
-    return None
-
-
 def _content_type(response: Any) -> str:
     """Lower-case media type without parameters; empty string when absent."""
     raw = _header(response, "Content-Type") or ""
@@ -479,14 +431,6 @@ def _json_body(raw: bytes, what: str) -> Any:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise MusicRequestError(f"ace-step {what} returned a non-JSON response") from None
-
-
-def _unlink(path: pathlib.Path) -> None:
-    try:
-        if path.is_file():
-            path.unlink()
-    except OSError:
-        pass
 
 
 def _write_atomic(destination: pathlib.Path, data: bytes) -> None:
@@ -950,18 +894,6 @@ def _comfy_source_path(filename: str, subfolder: str) -> pathlib.Path:
 
 
 # --------------------------------------------------------------------------- persistence
-def _row_value(row: Any, key: str, default: Any = None) -> Any:
-    """Read a column from the dict rows db.query returns (tolerating tuple rows)."""
-    if isinstance(row, Mapping):
-        value = row.get(key)
-    else:
-        try:
-            value = row[0]
-        except (TypeError, IndexError):
-            value = default
-    return default if value is None else value
-
-
 def _row_id(row: Any) -> int:
     """The id from an ``INSERT ... RETURNING id`` row (dict or tuple cursor)."""
     if row is None:
@@ -1279,4 +1211,3 @@ __all__ = [
     "describe",
     "media_dir",
 ]
-

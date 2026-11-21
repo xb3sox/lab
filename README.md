@@ -130,13 +130,7 @@ Read it there, not here: this file only says what exists and how to use it.
 
 ## Rules
 
-Summarised; `AGENTS.md` is authoritative.
-
-- Only Caddy publishes ports: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443`. Everything else: `expose:` only.
-- One Postgres container, one database + role per tenant.
-- Databases use named volumes. Only models, media, objects, backups, exports, reports and per-app host dirs live on `D:\lab-data`.
-- Pin image tags (`tag@sha256`). Never `:latest` — Pascal kernels break silently on upgrade.
-  Locally built images have no registry digest to pin; `build:` makes them exempt in `lint.ps1`
-  (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`).
-- Core auto-starts. Work and heavy are started on demand.
+**`AGENTS.md` is the only rule list** — hard rules, verify commands, secrets handling and the
+user-owned blockers. The summary that used to live here was a second copy that drifted; it is gone
+on purpose. Read `AGENTS.md` before changing anything.
 
