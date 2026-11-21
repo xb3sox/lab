@@ -5,23 +5,22 @@ shared with daily human use. Docker Desktop/WSL2 (capped 20 GB / 10 vCPU), Tails
 Docker Compose only. Repo `C:\lab` (git, branch `main`), data `D:\lab-data` (never in git).
 Workflows are code.
 
-Baseline: **re-verify, never trust prose.** The dated counts (containers, vhosts, monitors, CVEs) live
-in `PLAN.md` → **State at handoff**; the per-image CVE detail lives in `docs/OPERATIONS.md` → Image CVE
+Baseline: **re-verify, never trust prose.** The dated counts (containers, vhosts, monitors, CVEs) live in
+`README.md` → **State at handoff**; the per-image CVE detail lives in `docs/OPERATIONS.md` → Image CVE
 ledger. Read them there, do not copy them into another file. Tables: `README.md` (services, URLs) and
 `docs/ARCHITECTURE.md` (wiring, data, monitoring).
 
 ## Read order
 
 1. `AGENTS.md` (this file) — rules you may not break
-2. `README.md` — what exists, services + URLs, how to use it
-3. `PLAN.md` — open work in priority order; the ONLY next-steps list, `README.md` points here
-4. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas (and the
+2. `README.md` — what exists, services + URLs, current state, open work in priority order, traps
+3. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas (and the
    rebuild order when you are restoring from bare Windows)
-5. `docs/OPERATIONS.md` — command-by-command proof for every phase, the setup matrix, and the image
+4. `docs/OPERATIONS.md` — command-by-command proof for every phase, the setup matrix, and the image
    CVE ledger (read before touching any image)
-6. `docs/CONTENT.md` — the CreatorOS Lite pipeline, publishing and the operator quickstart
-7. `docs/MEDIA.md` — motion, music, speech, lipsync and upscale lanes
-8. `docs/AGENT-TOOLING.md` — the agent tool manifest, shared skills and the automation suites
+5. `docs/CONTENT.md` — the CreatorOS Lite pipeline, publishing and the operator quickstart
+6. `docs/MEDIA.md` — motion, music, speech, lipsync and upscale lanes
+7. `docs/AGENT-TOOLING.md` — the agent tool manifest, shared skills and the automation suites
 
 ## Hard rules
 
@@ -137,6 +136,6 @@ the old `lab-dns-run.ps1` wrapper is gone.
   `windows-rdp-harden.ps1`.
 - Tailscale console: ACLs, device approval, MFA — the edge is reachable by any tailnet device.
 - ComfyUI migration decision: drop it, keep it with compensating controls, or invest.
-- First-run UI setup and the open work list live in `PLAN.md` ("Open work, in priority order") — done
-  by the human; `README.md` only points there.
+- First-run UI setup and the open work list live in `README.md` ("Open work, in priority order") — done
+  by the human.
 

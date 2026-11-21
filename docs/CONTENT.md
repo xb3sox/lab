@@ -743,4 +743,4 @@ enables it, and the command-by-command proof), `docs/MEDIA.md` (the voice, music
 
 ## Related
 
-[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)
+[README](../README.md) · [AGENTS](../AGENTS.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)

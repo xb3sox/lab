@@ -406,4 +406,4 @@ parse, `node --check`) and on push.
 
 ## Related
 
-[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md)
+[README](../README.md) · [AGENTS](../AGENTS.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md)

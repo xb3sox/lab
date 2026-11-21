@@ -1683,7 +1683,7 @@ entry. The **existing** content-factory image does gain `librosa` on the next re
 | Openverse audio (free SFX + music beds) | **shipped**, no dependency; routes appear after an image rebuild | `apps/content-factory/sfx.py` |
 | Beat grid + beat detection | **shipped**; `grid()` is dependency-free, `analyze()` needs `librosa` (same rebuild) | `apps/content-factory/beat.py` |
 | Manim (formula/chart scenes) | **not installed** — planned, on-demand CLI, never a service | below |
-| Remotion (assembly lane) | **not installed** — already in `PLAN.md`, its official skills pointer below | below |
+| Remotion (assembly lane) | **not installed** — already in `README.md` → Open work, its official skills pointer below | below |
 | 8 motion style/prompt repos | **not installed** — skill layer, links below | below |
 | three.quarks, react-postprocessing, Tweakpane, EffectCraft, WhisperX | **rejected** | below |
 
@@ -1787,7 +1787,7 @@ is a CLI with a LaTeX/cairo stack: a multi-GB image for an occasional job. Keep 
 `run --rm` invocation against a pinned image, never a service, and only when a brief actually needs
 a rendered equation. No compose block exists for it and none is planned until that happens.
 
-**Remotion** — the assembly lane `PLAN.md` already names. It needs Node in the content-factory
+**Remotion** — the assembly lane `README.md` → Open work already names. It needs Node in the content-factory
 image, so it is a build decision, not a config toggle. Pointer worth reading first:
 `github.com/remotion-dev/skills` (official video skills for coding agents) — it is a skill for
 whoever writes the Remotion template, not a runtime dependency.
@@ -1843,4 +1843,4 @@ curl.exe -s -H "x-api-key: <factory token>" https://factory.lab.internal/creator
 
 ## Related
 
-[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Agent tooling](AGENT-TOOLING.md)
+[README](../README.md) · [AGENTS](../AGENTS.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Agent tooling](AGENT-TOOLING.md)

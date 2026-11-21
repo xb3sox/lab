@@ -1278,4 +1278,4 @@ Recorded here because a rebuild needs it and git/backups do not contain it:
 
 ## Related
 
-[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)
+[README](../README.md) · [AGENTS](../AGENTS.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)

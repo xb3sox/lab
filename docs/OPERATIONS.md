@@ -548,4 +548,4 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 
 ## Related
 
-[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)
+[README](../README.md) · [AGENTS](../AGENTS.md) · [Architecture](ARCHITECTURE.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)
