@@ -39,7 +39,7 @@ from `~/.agents/skill-sources` — Addy Osmani's 26 lifecycle skills (MIT; **thr
 duplicates: `test-driven-development`, `debugging-and-error-recovery`, `using-agent-skills`) and
 Strix's 9 security skills (Apache-2.0). `strix` CLI 1.7.0, `promptfoo` 0.126.0, `semgrep` 1.186.0
 installed. 21st MCP (`twentyfirst`) wired but `enabled:false` until a key exists; Graphiti deferred
-(reference server has no auth). Skills now 68 × 3 roots; `sync-agents.ps1 -Verify` 240 ok / 4 warn /
+(reference server has no auth). Skills now 71 × 3 roots; `sync-agents.ps1 -Verify` 249 ok / 4 warn /
 0 fail, `e2e.ps1 -Verify` 59 PASS / 5 WARN / 0 FAIL. Official paths verified (Claude symlinks, Cursor
 global roots, Codex `$HOME/.agents/skills` + `skills.max_context_tokens`). Reviewed packs and
 rejections: `docs/AGENT-TOOLING.md`.
@@ -49,7 +49,7 @@ roots, CLI probes, plugin-owned exceptions) + one renderer `scripts/sync-agents.
 helper `scripts/lib-agent-env.ps1`. Drift removed: `shadcn` added everywhere, `rea` declared
 `enabled:false` and removed from the CLI agents, duplicate real skill dirs replaced with junctions,
 stray project-scope `C:\Users\basem\.mcp.json` retired, DSH origin discovered instead of the stale
-hardcoded `64371`. Skills now propagate to every root a client reads (68 × 3) and both verifiers are
+hardcoded `64371`. Skills now propagate to every root a client reads (71 × 3) and both verifiers are
 manifest-driven: `sync-agents.ps1 -Verify`, `e2e.ps1 -Verify` (54 PASS / 0 FAIL). `act` 0.2.98 and
 `uv` 0.13.9 installed. Docs: `docs/AGENT-TOOLING.md`.
 
@@ -144,3 +144,5 @@ C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\res
 - Reclaiming disk is the *other* direction: the vhdx never shrinks on its own (it was 90.7 GB for 47.8 GB
   of data). Use `scripts/compact-docker-disk.ps1` elevated — it stops Docker Desktop, compacts, restarts,
   and every container comes back on its own (`restart: unless-stopped`).
+
+

@@ -194,6 +194,10 @@ with no API it WARNs and tells you to use **Sync config & refresh status**. Both
 no file: no run directory, no `summary.json`, no retention pruning (version probes may still touch a
 tool's own cache).
 
+A tool that installs a skill pack by itself — `genmedia init`, `npx skills add`, a vendor CLI — writes
+only into `~/.agents/skills`. Run `sync-agents.ps1 -Skills` afterwards, or the other roots drift and
+both verifiers fail loudly (that is how the missing `genmedia` / `kie-*` links were caught here).
+
 ## Expected WARNs (not drift)
 
 - `mcp:codex:stitch` — Codex cannot set arbitrary HTTP headers, so the authenticated server is not
@@ -207,3 +211,4 @@ tool's own cache).
 - `docs/AGENTS-AUTOMATION.md` — the web/desktop/Android suites and the `e2e.ps1` runner.
 - `skills/lab-automation/SKILL.md` — which tool to use for which surface.
 - `AGENTS.md` — hard rules (one tool per job, no second copies, secrets stay out of the repo).
+

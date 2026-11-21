@@ -106,7 +106,7 @@ instead of aborting the run.
 
 `skills/lab-automation/SKILL.md` is the lab-owned skill; `~/.agents/skills` is the canonical root for
 third-party skills. `sync-agents.ps1 -Skills` junctions **every** skill from both roots into
-`~/.agents/skills`, `~/.claude/skills`, `~/.cursor/skills` — 68 skills × 3 roots, verified by
+`~/.agents/skills`, `~/.claude/skills`, `~/.cursor/skills` — 71 skills × 3 roots (grows with every external pack — run `sync-agents.ps1 -Skills` after installing one), verified by
 `e2e.ps1 -Verify` (`skills` + `skills-support` rows). Codex is not a target: per OpenAI's docs its
 user scope **is** `$HOME/.agents/skills`, so it already reads the canonical root (its
 `~/.codex/skills/.system` stays Codex's own; `skills.max_context_tokens = 10000` in
@@ -148,6 +148,7 @@ parse, `node --check`) and on push.
 - Do not add `"type": "module"` to `package.json`: `scripts/lab-dns.js` is CommonJS and the
   `lab-dns` scheduled task breaks at its next run (caught during QA).
 - The desktop suite SKIPs while any Notepad window is open (it refuses to touch user data).
+
 
 
 
