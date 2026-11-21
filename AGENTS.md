@@ -57,7 +57,7 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
   editing four files. Plugin-owned capability (`openmotion` MCP, `office*`/`dsh-doc` skills) is
   reported by the verifier, never copied into the shared roots. Details: `docs/AGENT-TOOLING.md`.
 - The stack is running. Do not restart containers or scheduled tasks unless asked.
-- Scheduled tasks (`lab-backup`, `lab-dns`, `lab-kuma-watchdog`) run through
+- Scheduled tasks (`lab-backup`, `lab-dns`, `lab-kuma-watchdog`, `lab-canary`) run through
   `conhost.exe --headless`; never `-WindowStyle Hidden` (Windows Terminal still flashes) and never
   S4U (needs admin).
 - Do not install Caddy's root CA on phones: the internal CA has no Name Constraints, so enrolling it
@@ -87,7 +87,8 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
   Never pass a key via `--header`/`add-json` on a shared or logged command line, and never put one in
   a repo path (`C:\lab\.vscode\mcp.json` must keep `${env:STITCH_API_KEY}`).
 - Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`,
-  `telegram-bot.txt` / `telegram-chat.txt`.
+  `telegram-bot.txt` / `telegram-chat.txt`, and `healthchecks-ping.txt` (the external canary's ping
+  URL — anyone holding it can suppress a host-death alert by faking pings).
 - DeepSeek + Gemini keys are NOT set. When added: `compose/work/.env`, then restart `litellm`.
 - ACLs: every secret file, `D:\lab-data\exports` and `backups\staging` is inheritance-disabled and
   granted only to `Administrators`, `SYSTEM`, the interactive user. Re-apply after creating one:

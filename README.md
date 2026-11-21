@@ -16,7 +16,8 @@ this host.
   `chat` 200 (open-webui, locally built).
 - 18 Uptime Kuma monitors, all UP including `open-webui`, `tts`, `factory-worker` (worker liveness,
   push) and `backup-freshness` (push). Host tasks: `lab-backup`, `lab-backup-monitor`,
-  `lab-worker-watchdog`, `lab-kuma-watchdog`, `lab-dns`.
+  `lab-worker-watchdog`, `lab-kuma-watchdog`, `lab-dns`, and `lab-canary` (15 min heartbeat to
+  healthchecks.io outside this host — the only way a dead PC gets noticed).
 - CVEs: **145 CRITICAL (107 fixable) / 4056 HIGH** over 23 images (refresh 2026-11-16 17:50). Rounds:
   umami 13→0 (v3.5.0), postiz/open-webui already newest upstream (0 change), pgvector has no newer
   PG17 build. Remaining fixable owners: ComfyUI 90 (local rebuild blocked by Docker VM memory, see
@@ -151,25 +152,32 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
    (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
    watch at `watch.lab.internal`.
-4. **Kuma host-death canary** — every monitor lives on the host it watches; an external push/heartbeat
-   (healthchecks.io, free, or UptimeRobot) is the only way to notice a dead PC. Needs a free account (user).
-5. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
+4. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
    domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
-6. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
+5. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
    critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
-7. **Budgets + sandbox wrapper** — the sandbox shipped: `scripts/sandbox-run.ps1` (`docker run --rm
+6. **Budgets + sandbox wrapper** — the sandbox shipped: `scripts/sandbox-run.ps1` (`docker run --rm
    --network none`, caps dropped, read-only root, one project dir mounted; verified on alpine and
    python) runs generated code off the host. Cost caps are parked on purpose: LiteLLM has no
    `DATABASE_URL`, so there is no spend store to cap, and `DEEPSEEK_API_KEY`/`GEMINI_API_KEY` are
    unset, so there are no paid calls to limit. When a cloud key lands: add a `litellm` DB +
    `DATABASE_URL`, restart litellm, then set `max_budget`.
-8. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
+7. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
    is still missing.
-9. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
+8. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
    Motion-lane sound). The open part: assembly needs Node inside the same content-factory image — decide
    it at the next rebuild. Keep both modules in that Dockerfile's `COPY` or the service crash-loops.
 
 ## Done recently (do not redo)
+
+**Blueprint reviewed, 4 gaps closed (2026-11-22):** a 40-tool agent-lab blueprint was checked against
+this lab — 30 of its tools already run here, 11 duplications rejected with reasons recorded in
+`docs/AGENT-TOOLING.md`, 4 gaps adopted. Shipped: `scripts/sandbox-run.ps1` (one mount, no network
+unless asked, caps dropped, read-only root; verified on `alpine` and `python:3.12-slim`),
+`scripts/backup-offsite.ps1` (restic 0.20, verified end to end against a temporary repository — only
+the USB drive is missing) and `scripts/canary-push.ps1` + task `lab-canary` (15 min heartbeat to
+healthchecks.io; check must be set to period 15 min / grace 1 h). Cost caps parked: no `DATABASE_URL`,
+no cloud keys, so there is nothing to cap yet.
 
 **Disk + repo housekeeping (2026-11-18):** three superseded images (litellm v1.74.9, uptime-kuma
 1.23.16, temporalio/server) and the unused `trivy-cache` volume removed, 6.4 GB; 3.7 GB images + 0.45 GB
