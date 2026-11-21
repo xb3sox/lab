@@ -137,18 +137,8 @@ the old `lab-dns-run.ps1` wrapper is gone.
   account). Cloud video keys: `KIE_API_KEY`, `WAVESPEED_API_KEY`, `HEDRA_API_KEY`.
 - Admin-only steps from this shell: `hosts-admin.ps1`, `tailnet-firewall.ps1`, `rdp-lockdown.ps1`,
   `windows-rdp-harden.ps1`.
+- Tailscale console: ACLs, device approval, MFA — the edge is reachable by any tailnet device.
+- ComfyUI migration decision: drop it, keep it with compensating controls, or invest.
 - First-run UI setup and the open work list live in `PLAN.md` ("Open work, in priority order") — done
   by the human; `README.md` only points there.
-
-## Docs map
-
-| Doc | Answers |
-|---|---|
-| `README.md` | what the lab is, services + URLs, how to use it |
-| `PLAN.md` | open work in priority order (the single next-steps list) |
-| `docs/ARCHITECTURE.md` | how it is wired: networks, routing, data, monitoring, backups, gotchas, WEBRELAY, and the bare-Windows rebuild runbook |
-| `docs/OPERATIONS.md` | how to prove each phase, the setup matrix (service → env var), image CVE ledger + decisions |
-| `docs/CONTENT.md` | CreatorOS Lite pipeline, approval, publish, render, report; content plan; operator quickstart |
-| `docs/MEDIA.md` | motion (kie/WaveSpeed/fal/Replicate), music, TTS, lipsync, upscale lanes + decisions |
-| `docs/AGENT-TOOLING.md` | the one manifest (`config/agents/toolchain.json`): servers, skills, CLIs, capability matrix, web/desktop/Android suites |
 

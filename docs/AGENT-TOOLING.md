@@ -2,12 +2,9 @@
 
 The single agent-tool manifest, how it is rendered into every agent, how skills propagate, what is deliberately owned elsewhere, and how the web/desktop/Android automation suites run.
 
-**Contents**
+**Contents** — Manifest · Automation suites 
 
-- [Agent tooling — one manifest, one renderer, one verify](#agent-tooling--one-manifest-one-renderer-one-verify)
-- [Agent automation — web, desktop, Android](#agent-automation--web-desktop-android)
-
-## Agent tooling — one manifest, one renderer, one verify
+## Manifest — one source, one renderer, one verify
 
 Everything an agent on this host uses to build a product or make content lives in **one manifest**:
 
@@ -248,15 +245,7 @@ both verifiers fail loudly (that is how the missing `genmedia` / `kie-*` links w
 - `tool:act`, `tool:uv`, `tool:strix`, `tool:semgrep`, `tool:promptfoo` — optional tools; they WARN
   only if uninstalled.
 
-### Related
-
-- `docs/AGENT-TOOLING.md` — the web/desktop/Android suites and the `e2e.ps1` runner.
-- `skills/lab-automation/SKILL.md` — which tool to use for which surface.
-- `AGENTS.md` — hard rules (one tool per job, no second copies, secrets stay out of the repo).
-
----
-
-## Agent automation — web, desktop, Android
+## Automation suites — web, desktop, Android
 
 Host-side automation for the AI agents on this machine. **No containers, no published ports, no
 compose changes.** Tools live in `%LOCALAPPDATA%\Programs\lab-tools`; reports in
@@ -411,4 +400,6 @@ parse, `node --check`) and on push.
   `lab-dns` scheduled task breaks at its next run (caught during QA).
 - The desktop suite SKIPs while any Notepad window is open (it refuses to touch user data).
 
+## Related
 
+[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md)

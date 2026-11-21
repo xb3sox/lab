@@ -66,15 +66,16 @@ Object storage: Garage v2 at `http://garage:3900`, region `garage`, bucket `apps
 
 ## Docs map
 
-Three root files and five topic docs. Each topic doc opens with a contents list and keeps every
-former page as a titled section, so old links resolve to the merged file.
+Three root files and five topic docs. Each doc: one purpose, a one-line contents list, `##` sections
+in sentence case, and a `## Related` footer. Old page names were merged in; links point at the doc,
+never at a deleted file.
 
 | Doc | Answers |
 |---|---|
 | `AGENTS.md` | read first: hard rules, verify commands, secrets, blockers |
 | `PLAN.md` | open work in priority order — the only next-steps list in the repo |
 | `README.md` (this file) | what exists, services + URLs, how to use it |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | how it is wired (networks, routing, data, monitoring, backups), the WEBRELAY lane, traps, and the bare-Windows rebuild runbook |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | how it is wired (networks, routing, data, monitoring, backups), the web-relay lane, traps, and the bare-Windows rebuild |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | command-by-command proof for each phase, the setup matrix (every service + the env var that enables it), and the image CVE ledger |
 | [`docs/CONTENT.md`](docs/CONTENT.md) | CreatorOS Lite pipeline/approval/publish/render/report, its design review, the content plan, and the operator quickstart from create to go-live |
 | [`docs/MEDIA.md`](docs/MEDIA.md) | cloud motion (kie/WaveSpeed/fal/Replicate), ACE-Step music, Kokoro TTS, Hedra lipsync, Real-ESRGAN upscale, and the motion/sound decisions |

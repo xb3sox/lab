@@ -2,16 +2,9 @@
 
 The media lanes and their decisions: cloud motion (kie/WaveSpeed/fal/Replicate), local ACE-Step music, Kokoro TTS, Hedra lipsync, RIFE/SeedVR2 upscale, plus the motion/sound shortlist rationale.
 
-**Contents**
+**Contents** — Motion lane (cloud) · Music lane · Speech lane · Lipsync lane · Upscale lane · Motion-lane sound 
 
-- [APP-MOTION — Cloud motion lane (kie Kling 3.0, WaveSpeed Seedance 2.5, fal, Replicate — PROVISIONAL)](#app-motion--cloud-motion-lane-kie-kling-30-wavespeed-seedance-25-fal-replicate--provisional)
-- [APP-MUSIC — ACE-Step v1 music on the existing ComfyUI lane](#app-music--ace-step-v1-music-on-the-existing-comfyui-lane)
-- [APP-TTS — Kokoro TTS service (`compose/apps/tts`)](#app-tts--kokoro-tts-service-composeappstts)
-- [APP-LIPSYNC — Hedra-class talking-head lane (PROVISIONAL, unverified)](#app-lipsync--hedra-class-talking-head-lane-provisional-unverified)
-- [APP-UPSCALE — Real-ESRGAN 4x on the existing ComfyUI lane](#app-upscale--real-esrgan-4x-on-the-existing-comfyui-lane)
-- [MOTION-LANE — sound and beat for the motion lane, and what was rejected](#motion-lane--sound-and-beat-for-the-motion-lane-and-what-was-rejected)
-
-## APP-MOTION — Cloud motion lane (kie Kling 3.0, WaveSpeed Seedance 2.5, fal, Replicate — PROVISIONAL)
+## Motion lane (cloud) — kie Kling 3.0, WaveSpeed Seedance 2.5, fal, Replicate (PROVISIONAL)
 
 Text-to-video and image-to-video for content-factory: one **prompt** (and, for image-to-video, one
 explicit public **image_url**) becomes one MP4 downloaded into `MEDIA`, recorded as an asset with
@@ -554,7 +547,7 @@ redirect is refused before the body is read.
 
 ---
 
-## APP-MUSIC — ACE-Step v1 music on the existing ComfyUI lane
+## Music lane — ACE-Step v1 on the existing ComfyUI lane
 
 Text-to-music for content-factory, running on the **existing** `comfyui` GPU container through
 ComfyUI's **native ACE-Step v1** nodes. No new container, no new image, no Python package install,
@@ -788,7 +781,7 @@ Nothing was added to compose, no image, no package, no restart. To remove the ca
 Remove-Item 'D:\lab-data\models\comfyui\checkpoints\ace_step_v1_3.5b.safetensors' -Force
 ## optional: generated audio (~2 MB) and the repo artifacts
 Remove-Item 'D:\lab-data\media\comfyui\music' -Recurse -Force
-Remove-Item 'C:\lab\compose\heavy\workflows\ace-step-music.json','C:\lab\docs\APP-MUSIC.md' -Force
+Remove-Item 'C:\lab\compose\heavy\workflows\ace-step-music.json','C:\lab\docs\MEDIA.md' -Force
 ```
 
 ### If it ever OOMs / fails (not reached here — documented fallback)
@@ -808,7 +801,7 @@ Peak observed VRAM was 5,660 / 6,144 MiB, so headroom is ~0.5 GB on this card. I
 
 ---
 
-## APP-TTS — Kokoro TTS service (`compose/apps/tts`)
+## Speech lane — Kokoro TTS (`compose/apps/tts`)
 
 Internal-only voice service for content-factory. Serves Kokoro-82M through
 [SpeakCrate](https://github.com/hwdsl2/speakcrate) (`hwdsl2/kokoro-server`), an OpenAI-compatible
@@ -939,13 +932,13 @@ docker compose --project-directory C:\lab\compose\apps stop tts
 the next start re-downloads ~313 MB). While `tts` is down, the content-factory render job fails as
 retryable and keeps the content in review — it never produces a silent video.
 
-Follow-up outside this module: add this image/digest to the `docs/SECURITY-SCAN.md` CVE ledger
+Follow-up outside this module: add this image/digest to the `docs/OPERATIONS.md` CVE ledger
 (`scripts/scan-images.ps1`) next time the ledger is regenerated; the tts stack is not in its 21-image
 table yet.
 
 ---
 
-## APP-LIPSYNC — Hedra-class talking-head lane (PROVISIONAL, unverified)
+## Lipsync lane — Hedra-class talking head (PROVISIONAL, unverified)
 
 Talking-head video for content-factory: one **image asset + one audio asset → one MP4**, sent to a
 Hedra-class API and copied back into `MEDIA`. This is the seventh recommended lane and the only one
@@ -1259,7 +1252,7 @@ holds the inputs, but the provider's terms govern commercial use.
 * The route can hold a worker thread for up to ~15 minutes; the proxy in front may time out first.
 * `width`/`height` are not extracted from the MP4 (no new dependency), so the asset row leaves them
   null.
-* `scripts/go-live-check.ps1` and `docs/SETUP-MATRIX.md` predate this lane: the go-live script's
+* `scripts/go-live-check.ps1` and `docs/OPERATIONS.md` predate this lane: the go-live script's
   lane table does **not** include `hedra_lipsync` yet, so it will not gate on this key until the lead
   adds it.
 
@@ -1293,7 +1286,7 @@ Get-ChildItem 'D:\lab-data\media\content-factory' -Filter 'lipsync_*' | Remove-I
 docker exec postgres psql -U postgres -d factory -c "delete from usage_entry where provider='hedra'"
 docker exec postgres psql -U postgres -d factory -c "delete from asset where file like 'lipsync_%'"
 ## module + tests + doc
-Remove-Item 'C:\lab\apps\content-factory\lipsync.py','C:\lab\apps\content-factory\test_lipsync.py','C:\lab\docs\APP-LIPSYNC.md' -Force
+Remove-Item 'C:\lab\apps\content-factory\lipsync.py','C:\lab\apps\content-factory\test_lipsync.py','C:\lab\docs\MEDIA.md' -Force
 ## remove the hedra_lipsync record from providers.py (+ "lipsync" in JOBS/PREFERENCE) and its tests
 ## remove HEDRA_API_KEY / HEDRA_API_URL from compose/apps/content-factory (compose + .env)
 docker compose --project-directory C:\lab\compose\apps up -d --build content-factory
@@ -1304,7 +1297,7 @@ this lane are exactly the ones with `asset.file like 'lipsync_%'` and `usage_ent
 
 ---
 
-## APP-UPSCALE — Real-ESRGAN 4x on the existing ComfyUI lane
+## Upscale lane — Real-ESRGAN 4x on the existing ComfyUI lane
 
 Image upscaling for content-factory, running on the **existing** `comfyui` GPU container through
 ComfyUI's native `LoadImage → UpscaleModelLoader → ImageUpscaleWithModel → SaveImage` nodes. No new
@@ -1662,7 +1655,7 @@ Remove-Item 'D:\lab-data\models\comfyui\upscale_models\RealESRGAN_x4plus.pth' -F
 Get-ChildItem 'D:\lab-data\media\content-factory' -Filter 'upscale_*' | Remove-Item -Force
 Remove-Item 'D:\lab-data\media\comfyui\upscale' -Recurse -Force -ErrorAction SilentlyContinue
 ## repo artifacts + the module from the image (rebuild content-factory without the Dockerfile COPY)
-Remove-Item 'C:\lab\compose\heavy\workflows\upscale-4x.json','C:\lab\apps\content-factory\upscale.py','C:\lab\apps\content-factory\test_upscale.py','C:\lab\docs\APP-UPSCALE.md' -Force
+Remove-Item 'C:\lab\compose\heavy\workflows\upscale-4x.json','C:\lab\apps\content-factory\upscale.py','C:\lab\apps\content-factory\test_upscale.py','C:\lab\docs\MEDIA.md' -Force
 ```
 
 Existing DB rows that point at deleted upscale files would be reported by `provenance.missing_provenance()`
@@ -1670,9 +1663,9 @@ Existing DB rows that point at deleted upscale files would be reported by `prove
 
 ---
 
-## MOTION-LANE — sound and beat for the motion lane, and what was rejected
+## Motion-lane sound — sfx and beat, and what was rejected
 
-The lab's weakest lane is "move": `docs/CONTENT-PLAN.md` still says *assembly — ffmpeg; Remotion
+The lab's weakest lane is "move": `docs/CONTENT.md` still says *assembly — ffmpeg; Remotion
 once templates exist*, and `apps/content-factory/motion.py` is provisional cloud wiring with no
 keys. This document records the motion/sound shortlist decision and the two adapters that
 shipped with it.
@@ -1759,7 +1752,7 @@ docker compose --project-directory C:\lab\compose\apps up -d --build content-fac
 ```
 
 Per `AGENTS.md`, a rebuild that adds packages means refreshing the image's row in
-`docs/SECURITY-SCAN.md` — the lane adds no new container and no new Caddy site, but it does change
+`docs/OPERATIONS.md` — the lane adds no new container and no new Caddy site, but it does change
 what is inside one image.
 
 #### 3. Dashboard surface — `GET /creator/sound`
@@ -1842,5 +1835,8 @@ curl.exe -s -X POST -H "x-api-key: <factory token>" -H "content-type: applicatio
 curl.exe -s -H "x-api-key: <factory token>" https://factory.lab.internal/creator/providers
 ```
 
-`docs/QUICKSTART.md` stays the operator walkthrough; this file is the motion/sound decision log.
+`docs/CONTENT.md` stays the operator walkthrough; this file is the motion/sound decision log.
 
+## Related
+
+[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Agent tooling](AGENT-TOOLING.md)

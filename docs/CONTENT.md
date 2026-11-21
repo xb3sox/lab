@@ -2,14 +2,9 @@
 
 The CreatorOS Lite content/product system: pipeline, approval, publish, render, music and report; its review notes, the content plan, and the operator quickstart from create to go-live.
 
-**Contents**
+**Contents** — Pipeline · Design review · Content plan · Operator quickstart 
 
-- [CreatorOS Lite — single now, tenant-shaped for later](#creatoros-lite--single-now-tenant-shaped-for-later)
-- [CreatorOS technical design — review](#creatoros-technical-design--review)
-- [CONTENT FACTORY — final plan](#content-factory--final-plan)
-- [CreatorOS Lite — operator quickstart](#creatoros-lite--operator-quickstart)
-
-## CreatorOS Lite — single now, tenant-shaped for later
+## Pipeline — CreatorOS Lite, single now and tenant-shaped later
 
 Decision (2026-11-16): build the single-user product in the lab first, with tenant columns from day
 one. Multi-tenant later is a **migration, not a rewrite**, if four invariants hold.
@@ -126,7 +121,7 @@ ACE-Step music (needs a GPU lane build), report panel on the dashboard.
   `lab-owned`) and a `usage_entry`; idempotent per request hash; shares the one GPU lock with images.
   Measured: 10 s audio = 32 s warm / 106 s cold at 5.4–5.7 GB VRAM; workflow committed as
   `compose/heavy/workflows/ace-step-music.json`.
-- **`docs/SETUP-MATRIX.md`** is the audit of every recommended service and the exact env var that
+- **`docs/OPERATIONS.md`** is the audit of every recommended service and the exact env var that
   turns it on.
 
 Evidence: 691 hermetic tests; live music run `200` (892,909 B FLAC, provenance + ledger, second call
@@ -199,9 +194,9 @@ reports `4 of 13 lanes ready` and now confirms every lane name is passed through
   poll 900 s → download, provenance + ledger, idempotent), provider `hedra_lipsync`, route
   `POST /creator/lipsync/{asset_id}`, compose pass-through `HEDRA_API_KEY`/`HEDRA_API_URL`.
   Fail-closed verified live (503 naming the env var; 400 on missing audio id). The API shape is
-  documented from public docs and has **never been called with a real key** — `docs/APP-LIPSYNC.md`
+  documented from public docs and has **never been called with a real key** — `docs/MEDIA.md`
   lists the nine assumptions and the first-call probe.
-- **Operator quickstart** (`docs/QUICKSTART.md`): 60-second flow, page tour, verified API cookbook,
+- **Operator quickstart** (`docs/CONTENT.md`): 60-second flow, page tour, verified API cookbook,
   file locations/backup coverage, three verification commands, 8-row troubleshooting, go-live
   checklist. It encodes an important ordering rule found while writing it: **attach assets before
   approving** (the approval snapshot hashes `asset_ids`), otherwise the schedule call returns 422.
@@ -220,7 +215,7 @@ lipsync route 503/400 paths live; scan report `D:\lab-data\reports\trivy\2026111
   (both providers reject base64 input and the lab is Tailscale-only, so a local still cannot be
   fetched — refused with a clear error before any DB read or network call). Documented request
   shapes, status vocabularies and prices now come from the official docs (links in
-  `docs/APP-MOTION.md`): Kling $0.0755/s at 720p std, Seedance $0.18/s at 480p / $0.36/s at 720p.
+  `docs/MEDIA.md`): Kling $0.0755/s at 720p std, Seedance $0.18/s at 480p / $0.36/s at 720p.
   The earlier `$0.07/s` hint was stale — corrected in the provider registry too.
 - **Media retention** `retention.py`: conservative reference scan (asset rows, content meta, job
   payloads, publication URLs, SRT stems), dry-run by default, per-run limit, never deletes
@@ -351,7 +346,7 @@ multi-user roles, generated-video-in-UI until the pipeline exists, fake metrics 
 
 ---
 
-## CreatorOS technical design — review
+## Design review
 
 Reviewed 2026-11-16. Source: the pasted "Technical Design" (all architecture provisional).
 Verdict: **unusually rigorous spec, and the wrong thing to build first for a solo lab.** Adopt it as
@@ -427,7 +422,7 @@ use in the lab unchanged.
 
 ---
 
-## CONTENT FACTORY — final plan
+## Content plan
 
 Status: plan of record, 2026-11-16. Supersedes the chat threads on tools, free tiers and relay.
 Runs inside the existing self-hosted lab (`C:\lab`); no new platform, no SaaS dashboard.
@@ -460,7 +455,7 @@ without human approval.
 Deliberately absent: second workflow engine (Activepieces), second vector DB, extra chat UI,
 Higgsfield subscription (buy one month to extract Marketing Studio templates, then cancel),
 self-hosted Fish S2 Pro weights (research licence), Flux Kontext (non-commercial), any browser
-relay except the optional Kling adapter in `docs/RELAY.md`.
+relay except the optional Kling adapter in `docs/ARCHITECTURE.md`.
 
 ### Pipeline
 
@@ -505,7 +500,7 @@ Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green bef
 - Free tiers are auditions; finals come from Apache/MIT local models or paid APIs.
 - One tool per job; no second workflow engine, vector DB or chat UI.
 - No scraping to farm quotas, no account rotation, no automating client accounts.
-- Only the Kling adapter is ever allowed in the relay (see `docs/RELAY.md`); AI Studio, Suno and
+- Only the Kling adapter is ever allowed in the relay (see `docs/ARCHITECTURE.md`); AI Studio, Suno and
   Ideogram stay manual or paid.
 
 ### Blocked on the owner
@@ -523,7 +518,7 @@ one weekly report delivered, and the render farm rerunning unattended from n8n.
 
 ---
 
-## CreatorOS Lite — operator quickstart
+## Operator quickstart
 
 One owner, one Windows host (`C:\lab` = repo, `D:\lab-data` = data), one workspace. This is the
 shortest path from nothing to a published short on the system that is actually running. Every URL,
@@ -738,7 +733,9 @@ model-cache volume (`tts_ttsdata`, re-downloads on start).
    `confirmed` with `external_url` after provider readback; if it lands in `unknown`, inspect the
    row's `last_error` before doing anything else — never re-upload blindly.
 
-More detail: `docs/CREATOROS-LITE.md` (what was shipped), `docs/SETUP-MATRIX.md` (every lane and its
-env var), `docs/VERIFICATION.md` (command-by-command proof), `docs/APP-TTS.md`,
-`docs/APP-MUSIC.md`, `docs/APP-UPSCALE.md` (the voice, music and upscale lanes).
+More detail: this file (what was shipped), `docs/OPERATIONS.md` (every lane, the env var that
+enables it, and the command-by-command proof), `docs/MEDIA.md` (the voice, music and upscale lanes).
 
+## Related
+
+[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Operations](OPERATIONS.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)

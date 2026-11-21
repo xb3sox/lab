@@ -2,13 +2,9 @@
 
 How the lab is wired (networks, routing, data layout, monitoring, backups), the traps that bite, and the order to rebuild it from bare Windows.
 
-**Contents**
+**Contents** — Platform · Web relay · Rebuild from bare Windows 
 
-- [Architecture — general-purpose self-hosted platform](#architecture--general-purpose-self-hosted-platform)
-- [WEBRELAY — replaying free consumer AI app APIs](#webrelay--replaying-free-consumer-ai-app-apis)
-- [RUNBOOK — rebuild this lab from bare Windows](#runbook--rebuild-this-lab-from-bare-windows)
-
-## Architecture — general-purpose self-hosted platform
+## Platform — general-purpose, self-hosted
 
 Windows 11 Pro · i7-8700K · 32 GB · GTX 1060 6 GB · 1 TB SATA SSD
 Shared with daily desktop use. Docker is a guest, capped at 20 GB / 10 vCPU.
@@ -408,7 +404,7 @@ Langfuse (+6 GB, ClickHouse on SATA).
 
 ---
 
-## WEBRELAY — replaying free consumer AI app APIs
+## Web relay — replaying free consumer AI app APIs
 
 Status: design only, not built. Three-expert review, 2026-11-16.
 
@@ -489,7 +485,7 @@ image, Kuma monitor + backup entry + provenance migration in the same PR.
 
 ---
 
-## RUNBOOK — rebuild this lab from bare Windows
+## Rebuild from bare Windows
 
 Peer docs: `docs/ARCHITECTURE.md` (design: networks, data, monitoring, backups, gotchas),
 `docs/OPERATIONS.md` (proof commands), `docs/OPERATIONS.md` (image CVEs before you pull or build
@@ -1280,4 +1276,6 @@ Recorded here because a rebuild needs it and git/backups do not contain it:
 5. **Scheduled-task XML exports** — `/lab-*.xml` is gitignored, so the task definitions were
    reconstructed from the live host (Step 7.3) rather than restored from a file.
 
+## Related
 
+[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Operations](OPERATIONS.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)

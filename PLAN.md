@@ -1,10 +1,8 @@
 # PLAN — start here in a new session
 
 Self-hosted lab on Windows 11 (`C:\lab`, branch `main`, data `D:\lab-data`). This file is the
-continuation plan; `AGENTS.md` holds the rules, `README.md` the service list, and `docs/` holds five
-topic docs: `ARCHITECTURE.md` (wiring + rebuild), `OPERATIONS.md` (proof + setup matrix + CVE ledger),
-`CONTENT.md` (CreatorOS pipeline + quickstart), `MEDIA.md` (media lanes) and `AGENT-TOOLING.md`
-(agent manifest + automation suites).
+continuation plan: state, done, open work, traps. Rules live in `AGENTS.md`; the doc index lives in
+`README.md`.
 
 ## State at handoff (verified 2026-11-16, re-verify before trusting)
 
@@ -25,6 +23,12 @@ topic docs: `ARCHITECTURE.md` (wiring + rebuild), `OPERATIONS.md` (proof + setup
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.
 
 ## Done recently (do not redo)
+
+**Docs normalized (2026-11-22):** one standard for the five topic docs — H1 + one-line purpose +
+inline contents + sentence-case `##` sections + `## Related` footer, no self-named wrapper headings,
+no per-doc TOCs. Every `docs/*.md` reference now resolves (13 dead links from the earlier merges were
+repointed) and the docs list lives only in `README.md` — `AGENTS.md` keeps "Read order", `PLAN.md`
+keeps state/open work and points at `AGENTS.md` for rules, blockers and verify commands.
 
 **fal + Replicate motion lanes (2026-11-21, night):** `motion.py` grew two text-to-video lanes —
 `fal_video` (`Authorization: Key`, queue API, model from `FAL_MODEL`) and `replicate_video` (official
@@ -72,7 +76,7 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
 ## Open work, in priority order
 
 1. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
-   `core_gpu`. Real migration, needs a plan; compensating controls are documented in SECURITY-SCAN.
+   `core_gpu`. Real migration, needs a plan; compensating controls are documented in `docs/OPERATIONS.md`.
 2. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
    (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
@@ -92,7 +96,7 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
    project; from `compose\apps\content-factory` it is a different project and the name clashes.
    Both modules must stay in that Dockerfile's `COPY` (without it the service crash-loops). The
    dashboard surface shipped with it (`GET /creator/sound`: Openverse search/import + beat grid);
-   the image's `SECURITY-SCAN` row was refreshed at the rebuild. Next: the assembly lane is
+   the image's CVE row in `docs/OPERATIONS.md` was refreshed at the rebuild. Next: the assembly lane is
    Remotion, which needs Node in the same image — decide that with the next rebuild.
 8. **Repo housekeeping — done, keep it that way**: `git config core.hooksPath` points at `.githooks`
    (pre-push gate active) and the stale `feat/service-expansion` branch is deleted. Disk hygiene is
@@ -105,22 +109,13 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
 
 ## Blocked on the user
 
-- Tailscale console: ACLs + device approval + MFA (the edge is reachable by any tailnet device).
-- Postiz platform developer apps → channel connect.
-- DeepSeek/Gemini keys → `compose/work/.env`, then restart `litellm`.
-- Product delivery: hosting target, payments, auth provider, sending domain.
-- Paid/account MCP keys: Figma seat, Sentry, `TWENTYFIRST_API_KEY`, cloud video
-  (`KIE_API_KEY`/`WAVESPEED_API_KEY`/`HEDRA_API_KEY`).
-- ComfyUI migration decision (drop, keep with compensating controls, or invest).
+The single list is `AGENTS.md` → **Blockers**; nothing is duplicated here on purpose.
 
 ## Verify before/after any change
 
-```powershell
-C:\lab\scripts\lint.ps1          # invariants: caddy-only, caps, digest pins, networks, secrets
-C:\lab\scripts\selftest.ps1      # gate: lint, compose, containers, n8n drift, vhosts, auth, RAG, backup
-docker compose --project-directory C:\lab\compose\<stack> config --quiet
-C:\lab\scripts\backup.ps1        # after schema changes, then C:\lab\scripts\restore-drill.ps1
-```
+The command set is `AGENTS.md` → **Verify**. Two additions specific to this plan: after a schema
+change run `scripts/backup.ps1` then `scripts/restore-drill.ps1`; a stack edit also needs
+`docker compose --project-directory C:\lab\compose\<stack> config --quiet`.
 
 ## Traps that still bite
 

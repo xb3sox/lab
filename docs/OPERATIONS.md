@@ -2,11 +2,7 @@
 
 Command-by-command verification of every phase, the setup matrix of every recommended service and the env var that turns it on, and the image CVE ledger with its decisions.
 
-**Contents**
-
-- [Verification ledger — how to prove each phase still works](#verification-ledger--how-to-prove-each-phase-still-works)
-- [SETUP MATRIX — every recommended service, and exactly what is missing](#setup-matrix--every-recommended-service-and-exactly-what-is-missing)
-- [Image vulnerability scan — 2026-11-16 (Trivy 0.58.1)](#image-vulnerability-scan--2026-11-16-trivy-0581)
+**Contents** — Verification ledger · Setup matrix · Image CVE ledger 
 
 ## Verification ledger — how to prove each phase still works
 
@@ -19,7 +15,7 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 |---|---|---|
 | Compiled invariants | `pwsh -File C:\lab\scripts\lint.ps1` | `lint: clean`; checks only-caddy-publishes, cap_drop ALL + no-new-privileges + `cap_add` allowlist, pinned images by `@sha256` (local `build:` exempt), network membership (`core_data` internal; browserless only `core_render`; comfyui only `core_gpu`; only content-factory bridges data↔render), no docker.sock/privileged, Caddy sites vs hosts list, no tracked secrets. `stack.ps1 up` refuses to start a stack when this fails. |
 | Change gate | `pwsh -File C:\lab\scripts\selftest.ps1` | every step PASS, exit 0; `-SkipLive` for the offline half |
-| Image CVEs | `pwsh -File C:\lab\scripts\scan-images.ps1` | per-image CRITICAL/HIGH table, JSON under `D:\lab-data\reports\trivy\`; findings + triage in `docs/SECURITY-SCAN.md` |
+| Image CVEs | `pwsh -File C:\lab\scripts\scan-images.ps1` | per-image CRITICAL/HIGH table, JSON under `D:\lab-data\reports\trivy\`; findings + triage in `docs/OPERATIONS.md` |
 
 ### Stack and routing
 | Phase | Command | Expected |
@@ -68,10 +64,10 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
 | CreatorOS system selftest (one command) | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0 (measured ~20–30 s): containers (content-factory + tts healthy, comfyui up), `lint: clean`, `selftest: all steps PASS`, 26 E2E checks and `CREATOROS SELFTEST PASSED`, provider registry (kokoro/ace_step/comfyui/caption configured; stock and paid lanes only INFO), exactly 11 CreatorOS tables, newest backup inside its own < 26 h / > 1 KB gate (point-in-time age varies), report job queued (next run 2026-11-23 01:02 UTC). `-SkipLabGate` skips lint + change gate; `-Verbose` echoes commands; the first failed check stops the run with exit 1 (verified: copy pointed at a bad database -> FAIL at check 6/8, exit 1) |
 | Burned-in subtitles | `POST /creator/render/{id}` with a short script, then `GET /creator/render/{id}` | `rendered: true`, `subtitles: {file, segments, chars, language}`; `MEDIA/renders/<cid>.srt` exists and matches the spoken text (local Whisper at `/v1/audio/transcriptions`); MP4 rc 0 with `concat=…,subtitles='<abs srt>':force_style=…[outv]`; a frame at a cue shows text pixels in the subtitle band (live: 2.96% band pixels vs 0% without); ASR/filter failure falls back to an unsubtitled MP4 and records `meta.render_meta.subtitles.error`, never a failed job |
-| Lipsync lane (provisional) | `POST /creator/lipsync/{asset_id}` form `audio_asset_id=<id>` | without `HEDRA_API_KEY`: `503` `{"detail":"lipsync lane not configured: HEDRA_API_KEY"}`; missing audio id → `400`; `/creator/providers.lipsync` reports `provisional: true`, `configured: false`; the live API shape is **unverified** — first call must follow `docs/APP-LIPSYNC.md` |
-| Cloud motion (provisional) | `POST /creator/motion` form `provider=kling_kie&prompt=…` | without keys: `503` naming the env var; `/creator/providers.motion` shows both lanes `provisional: true`, `configured: false`, `supports.image_base64: false`; text-to-video is the only path that needs no public URL — a local `image_asset_id` without `image_url` is refused with a clear error once keys exist; first live call follows `docs/APP-MOTION.md` |
+| Lipsync lane (provisional) | `POST /creator/lipsync/{asset_id}` form `audio_asset_id=<id>` | without `HEDRA_API_KEY`: `503` `{"detail":"lipsync lane not configured: HEDRA_API_KEY"}`; missing audio id → `400`; `/creator/providers.lipsync` reports `provisional: true`, `configured: false`; the live API shape is **unverified** — first call must follow `docs/MEDIA.md` |
+| Cloud motion (provisional) | `POST /creator/motion` form `provider=kling_kie&prompt=…` | without keys: `503` naming the env var; `/creator/providers.motion` shows both lanes `provisional: true`, `configured: false`, `supports.image_base64: false`; text-to-video is the only path that needs no public URL — a local `image_asset_id` without `image_url` is refused with a clear error once keys exist; first live call follows `docs/MEDIA.md` |
 | Media retention | `GET /creator/retention`; `POST /creator/retention/cleanup` (dry-run default) | JSON plan with `scanned/referenced/orphan_older_than/orphans`; cleanup defaults to `dry_run: true, deleted: 0`; `days=-5` → `400`; a weekly `cleanup` job is queued (~7 days out) and runs with `MEDIA_RETENTION_DRY_RUN=1`; referenced files are never deleted (live check: orphan removed, referenced asset + row intact) |
-| Owner go-live checklist | `pwsh -File C:\lab\scripts\go-live-check.ps1` (`-Require buffer,pexels` turns it into a hard gate; `-Verbose` echoes commands) | 14-lane table (10 owner-keyed incl. the 3 provisional lanes `kling_kie`, `seedance_wavespeed`, `hedra_lipsync`; 4 lab-owned) with lane / state / env needed / exact next action, read from the env of the running content-factory container (names only: `NAME=set` or `NAME=missing`, plus the `PUBLISH_DRY_RUN` value, never a secret); dry-run warning while `PUBLISH_DRY_RUN` is not `0` (setting `BUFFER_TOKEN` alone still stops every publication at `processing` — needs `PUBLISH_DRY_RUN=0` + `up -d --build`); registry cross-check via `GET /creator/providers` from inside the container (12 providers; `lipsync provisional=true`; `motion provisional` kling_kie/seedance_wavespeed=true) flags env-vs-`configured` mismatches (means a restart is needed) and `.env` keys that have not reached the process, 0 today; PROVISIONAL lanes are wired end-to-end but never called with a live key — `kling_kie` `$0.0755/s at 720p std`, `seedance_wavespeed` `$0.18/s at 480p / $0.36/s at 720p` (list-price estimates; image-to-video needs a caller-supplied public `image_url`, base64 rejected; `docs/APP-MOTION.md`), `hedra_lipsync` `~$0.05-0.15/s of output` (`docs/APP-LIPSYNC.md`); and every owner env name now passes through compose; summary `4 of 14 lanes ready (0 of 10 owner-supplied, 4 of 4 lab-owned)`; advisory exit 0 with only owner lanes missing, `-Require kokoro` → exit 0, `-Require buffer` → exit 1, `-Require kling_kie` → `FAILED (not ready: kling_kie=PROVISIONAL)` exit 1, `-Require hedra_lipsync` → exit 1, unknown lane → exit 2; ends with the exact inject → `docker compose --project-directory C:\lab\compose\apps up -d --build content-factory` → `system-selftest.ps1` command sequence |
+| Owner go-live checklist | `pwsh -File C:\lab\scripts\go-live-check.ps1` (`-Require buffer,pexels` turns it into a hard gate; `-Verbose` echoes commands) | 14-lane table (10 owner-keyed incl. the 3 provisional lanes `kling_kie`, `seedance_wavespeed`, `hedra_lipsync`; 4 lab-owned) with lane / state / env needed / exact next action, read from the env of the running content-factory container (names only: `NAME=set` or `NAME=missing`, plus the `PUBLISH_DRY_RUN` value, never a secret); dry-run warning while `PUBLISH_DRY_RUN` is not `0` (setting `BUFFER_TOKEN` alone still stops every publication at `processing` — needs `PUBLISH_DRY_RUN=0` + `up -d --build`); registry cross-check via `GET /creator/providers` from inside the container (12 providers; `lipsync provisional=true`; `motion provisional` kling_kie/seedance_wavespeed=true) flags env-vs-`configured` mismatches (means a restart is needed) and `.env` keys that have not reached the process, 0 today; PROVISIONAL lanes are wired end-to-end but never called with a live key — `kling_kie` `$0.0755/s at 720p std`, `seedance_wavespeed` `$0.18/s at 480p / $0.36/s at 720p` (list-price estimates; image-to-video needs a caller-supplied public `image_url`, base64 rejected; `docs/MEDIA.md`), `hedra_lipsync` `~$0.05-0.15/s of output` (`docs/MEDIA.md`); and every owner env name now passes through compose; summary `4 of 14 lanes ready (0 of 10 owner-supplied, 4 of 4 lab-owned)`; advisory exit 0 with only owner lanes missing, `-Require kokoro` → exit 0, `-Require buffer` → exit 1, `-Require kling_kie` → `FAILED (not ready: kling_kie=PROVISIONAL)` exit 1, `-Require hedra_lipsync` → exit 1, unknown lane → exit 2; ends with the exact inject → `docker compose --project-directory C:\lab\compose\apps up -d --build content-factory` → `system-selftest.ps1` command sequence |
 
 ### Monitoring and alerts
 | Phase | Command | Expected |
@@ -186,7 +182,7 @@ Host-side only: Vite dev server, no container, no published port, mock data.
 
 ---
 
-## SETUP MATRIX — every recommended service, and exactly what is missing
+## Setup matrix — every service and the env var that enables it
 
 Audit artifact for the CreatorOS Lite build. "Deployed" means a container or module exists and was
 verified in this lab; "Keyed" means the code path exists and fails closed until an env var exists;
@@ -206,7 +202,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | open-webui, Postiz, Twenty, Umami, changedetection, SearXNG | Deployed | 13 live vhosts, Kuma UP |
 | Phoenix (LLM traces) | Deployed | OTel from LiteLLM |
 | **ACE-Step music** | **Deployed (round 3) — through ComfyUI** | native ACE-Step v1 nodes, 7.17 GiB all-in-one checkpoint in `models/comfyui/checkpoints`, workflow as code `compose/heavy/workflows/ace-step-music.json`; 10 s audio in 32 s warm / 106 s cold, 5.4–5.7 GB VRAM; live `POST /creator/music` → FLAC + provenance + usage, idempotent |
-| **Worker + backup push alerting** | **Deployed (round 10)** | Kuma push monitors `factory-worker` (id 22) + `backup-freshness` (id 23), both linked to the existing `telegram` channel; fed by scheduled tasks `lab-worker-watchdog` (every 5 min) + `lab-backup-monitor` (every 15 min); `scripts/alerting-setup.ps1` rebuilds/enables the whole path in one command; beats + task runs proven in `docs/VERIFICATION.md` ("Push alerting") |
+| **Worker + backup push alerting** | **Deployed (round 10)** | Kuma push monitors `factory-worker` (id 22) + `backup-freshness` (id 23), both linked to the existing `telegram` channel; fed by scheduled tasks `lab-worker-watchdog` (every 5 min) + `lab-backup-monitor` (every 15 min); `scripts/alerting-setup.ps1` rebuilds/enables the whole path in one command; beats + task runs proven in `docs/OPERATIONS.md` ("Push alerting") |
 | RIFE / SeedVR2 upscale | Not deployed | optional; needs more VRAM than 6 GB (rent or skip) |
 
 ### Free-GPU lane (needs an account, no money)
@@ -299,7 +295,7 @@ on the next `/creator/providers` call after the env var exists and content-facto
 
 ---
 
-## Image vulnerability scan — 2026-11-16 (Trivy 0.58.1)
+## Image CVE ledger — scan 2026-11-16 (Trivy 0.58.1)
 
 Method: `scripts/scan-images.ps1` (pinned `aquasec/trivy:0.58.1`, cached vuln DB in the `trivy-cache` volume).
 Earlier rounds pulled Docker Hub/mcr images remotely and scanned `ghcr.io/*` or locally built tags from a
@@ -332,7 +328,7 @@ ffmpeg 7.1.5, libass9, fonts-dejavu-core from Debian 13; the single CRITICAL is 
 uptime-kuma 9, postiz 3, open-webui 4, postgres 1. Raw JSON: `D:\lab-data\reports\trivy\20261116-0853\`; the
 `summary-current.json` roll-up now holds all 23 rows. Neither new CRITICAL is fixable, and the
 ffmpeg/libass HIGHs are the price of rendering on the box — a deliberate trade documented in
-`docs/APP-TTS.md` / round-2 notes, not an accidental drift.
+`docs/MEDIA.md` / round-2 notes, not an accidental drift.
 
 **Refresh 2026-11-21 01:14 — `content-factory:0.1.0` re-scanned alone after the motion-lane rebuild
 (`sha256:417e551d…`, 1.12 GB): 1 CRITICAL (0 fixable) / 344 HIGH.** Method note: the 2026-11-18 disk
@@ -550,3 +546,6 @@ Rule: never `:latest` (lint enforces pinning). Bump to a concrete tag or digest,
 | 2026-11-16 | umami | `postgresql-v2.16@sha256:3ac884f5…` -> `3.5.0@sha256:b64f4040…` | 13 crit (13 fixable) / 110 HIGH -> **0 crit (0 fixable) / 4 HIGH** (measured, Trivy 0.58.1, JSON 512,678 B -> 41,720 B); Prisma migrations 7 -> 27 clean, 1 user preserved after a pre-upgrade `pg_dump`, `/api/heartbeat` 200 `{"ok":true}`, `stats.lab.internal` 200 + `/login` 200, 0 restarts, no error logs, healthcheck added; `selftest.ps1` vhost expectation 307 -> 200 (v3 renders login at `/`); lint clean, selftest 8/8, system-selftest 8/8 |
 | 2026-11-16 | postgres/pgvector | no change — measured, no newer PG 17 build exists | deployed `b513c485…` = newest `0.8.7-pg17-bookworm`; `pg17-trixie` measured 2 crit (1 fixable) / 149 HIGH and still carries the same fixable `CVE-2025-68121` (gosu / Go 1.24.6) → not fixable safely without an upstream rebuild; PG 17.12 + `vector` 0.8.7 verified in all 6 databases |
 
+## Related
+
+[README](../README.md) · [AGENTS](../AGENTS.md) · [PLAN](../PLAN.md) · [Architecture](ARCHITECTURE.md) · [Content](CONTENT.md) · [Media](MEDIA.md) · [Agent tooling](AGENT-TOOLING.md)
