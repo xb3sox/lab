@@ -60,6 +60,15 @@
       "enabled": false,
       "_why": "21st (ex-Magic MCP): 12k React/Tailwind components, search free, 2 code installs/day. Off until a key exists: add an x-api-key header to this server in the DSH MCP console, set enabled true, sync. Disabled = removed from the CLI agents, so it can never register unauthenticated."
     },
+    "openosint": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": ["--from", "openosint==2.38.2", "openosint-mcp"],
+      "env": {},
+      "roles": ["recon"],
+      "enabled": true,
+      "_why": "Passive recon only: 2.38.2 lists 20 tools (DNS, RDAP, WHOIS, crt.sh, dorks, paste, GitHub, entity graph) and never the noisy ones that need local binaries. Usernames = maigret, social media = gallery-dl/yt-dlp, subdomains = subfinder/dnsx, so no engine is duplicated. Version pinned: bump it here, then sync, to upgrade."
+    },
     "rea": {
       "transport": "stdio",
       "command": "npx",
@@ -145,7 +154,13 @@
     { "name": "uv",                  "command": "uv",                  "args": ["--version"],  "required": false },
     { "name": "promptfoo",           "command": "promptfoo",           "args": ["--version"],  "required": false },
     { "name": "semgrep",             "command": "semgrep",             "args": ["--version"],  "required": false },
-    { "name": "strix",               "command": "strix",               "args": ["--version"],  "required": false }
+    { "name": "strix",               "command": "strix",               "args": ["--version"],  "required": false },
+    { "name": "maigret",             "command": "maigret",             "args": ["--version"],  "required": false },
+    { "name": "gallery-dl",          "command": "gallery-dl",          "args": ["--version"],  "required": false },
+    { "name": "yt-dlp",              "command": "yt-dlp",              "args": ["--version"],  "required": false },
+    { "name": "instaloader",         "command": "instaloader",         "args": ["--version"],  "required": false },
+    { "name": "subfinder",           "command": "subfinder",           "args": ["-version"],   "required": false },
+    { "name": "dnsx",                "command": "dnsx",                "args": ["-h"],         "required": false }
   ],
   "unmanaged": [
     { "agent": "codex", "server": "turbostarter", "_why": "HTTP server from another project; reported by -Verify, never deleted by the renderer." },
@@ -168,6 +183,7 @@
     "desktop":   { "primary": "agent-desktop (CLI)",     "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Desktop" },
     "android":   { "primary": "maestro (MCP/CLI)",       "system": "appium + uiautomator2", "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Android" },
     "code":      { "primary": "codegraph (MCP)",         "fallback": "glob/grep/read" },
+    "recon":     { "primary": "openosint (MCP, passive)", "usernames": "maigret", "social": "gallery-dl + yt-dlp", "domains": "subfinder + dnsx", "instagram": "instaloader", "skill": "lab-osint", "rule": "passive first; nothing touches a target until the target is in scope and authorized" },
     "design":    { "primary": "stitch (MCP)",            "components": "shadcn (MCP + skill)", "review": "impeccable / web-design-guidelines skills" },
     "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg", "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)" },
     "docs":      { "primary": "office skills",           "other": "office-docx / office-pptx / office-xlsx" },

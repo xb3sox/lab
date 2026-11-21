@@ -78,6 +78,10 @@ the manifest and running the renderer — never hand-editing an agent's config.
 | UI components | `shadcn` | MCP + skill | hand-rolled primitives |
 | AI/prompt/agent eval | `promptfoo` | CLI | eyeballing an agent once |
 | Code security | `semgrep` (+ `scripts/scan-images.ps1` for images) | CLI | trusting a green test run |
+| Recon — domain/DNS/WHOIS/CT | `openosint` | MCP (passive) | SpiderFoot, social-analyzer |
+| Recon — usernames | `maigret` | CLI | sherlock, blackbird |
+| Recon — social media | `gallery-dl` / `yt-dlp` | CLI | a per-site scraper |
+| Recon — subdomains | `subfinder` → `dnsx` | CLI | sublist3r |
 | Video | `hyperframes` / `openmotion` | skill + plugin MCP | — |
 | Media assets | content-factory API (ComfyUI, TTS, whisper, sfx, beat, music, motion, lipsync) | HTTP | new local services |
 | Render | `ffmpeg` | CLI | — |
@@ -85,6 +89,13 @@ the manifest and running the renderer — never hand-editing an agent's config.
 | Publish | Postiz | service | — |
 | Metrics | Umami | service | — |
 | Operate | `stack.ps1` / `selftest.ps1` / `e2e.ps1` | CLI | ad-hoc docker commands |
+
+**Recon lane.** Keyless and passive by default: `openosint` (MCP) answers domain, DNS, RDAP, CT-log,
+dork and paste questions and deliberately hides its noisy tools; `maigret` (usernames),
+`gallery-dl` + `yt-dlp` (social media metadata), `subfinder` → `dnsx` (subdomains) and
+`instaloader` (Instagram) are host CLIs in `%USERPROFILE%\.local\bin`. Artifacts go to
+`D:\lab-data\recon\<target>\<timestamp>\`. Nothing touches a target until it is in scope —
+commands, scope gate and gotchas live in the `lab-osint` skill.
 
 ### Two deliberate exceptions
 
@@ -138,6 +149,9 @@ Only ever point it at systems you own; it actively exploits what it finds.
 | [Graphiti MCP](https://github.com/getzep/graphiti) (`graphiy`) — temporal knowledge-graph memory | **defer.** Its own README calls the server a reference implementation: no auth, no authorization, no prompt-injection protection, and exposing it is a data-loss risk. It also needs a FalkorDB/Neo4j container, a port and an embedder — a new service, not an agent tool. Adopt only together with an authenticated front and a compose entry per `AGENTS.md`. |
 | 21st MCP (ex-Magic, 12k React components) | **wired, off.** Entry `twentyfirst` exists but `enabled:false`: search is free but code retrieval is 2/day and the endpoint needs an `x-api-key`. Add the key to that server in the DSH MCP console, flip `enabled` to true, sync. |
 | Playwright MCP | **reject.** `chrome-devtools` already owns the browser; a second driver is the flakiness this lab bans. Playwright stays a CLI/runner. |
+| [ARTEX](https://github.com/BaaRai/ARTEX) (agentic pentest, 15k★, AGPL) | **reject.** Same slot as Strix, which is already installed: it needs PostgreSQL, its own MITM proxy and scanner toolchain, and the upstream repo was pulled for abuse. The dual-graph idea is the only thing worth copying, not the install. |
+| SpiderFoot, [social-analyzer](https://github.com/qeeqbox/social-analyzer) | **reject.** Platforms, not tools: their own UI/API means a second source with its own port, slow scans, and (social-analyzer) AGPL. |
+| sherlock, user-scanner, holehe, blackbird, snscrape, twint | **reject.** `maigret` is a superset of sherlock; user-scanner duplicates maigret + OpenOSINT; blackbird ships no license; holehe is stale since 2024; snscrape and twint are dead. |
 | GitHub MCP, Sentry MCP, Supabase/Vercel/Stripe MCP, claude-mem, Context7, Vercel Agent Skills | account- or key-gated; see the gap table. `gh` already covers repo/PR work. |
 
 ### Top Claude Code / Codex plugins, mapped

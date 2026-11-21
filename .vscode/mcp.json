@@ -28,6 +28,16 @@
         "MAESTRO_CLI_NO_ANALYTICS": "1"
       }
     },
+    "openosint": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "openosint==2.38.2",
+        "openosint-mcp"
+      ],
+      "env": {}
+    },
     "shadcn": {
       "type": "stdio",
       "command": "npx",
