@@ -31,7 +31,9 @@ this host.
   `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), postiz 3, open-webui 4,
   postgres 1.
 - n8n 2.47.7 (2.48.7 available), three active workflows (`error-handler`, `verify-live`, `rag-daily`),
-  publish-based sync. `n8n audit` 2026-11-22: only findings are "1 update available" and default
+  publish-based sync. **Owner claimed 2026-11-22** (`isInstanceOwnerSetUp=true`, 1 enabled user with a
+  password; MFA off — enable it in Settings → Personal). The vhost stays Caddy `basic_auth` gated as
+  defence in depth. `n8n audit` 2026-11-22: only findings are "1 update available" plus default
   security settings; `executeCommand`/`localFileTrigger` are excluded.
 - Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.
