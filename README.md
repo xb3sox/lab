@@ -156,13 +156,12 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 1. **ComfyUI migration** — isolated 2026-11-22 (container stopped, on demand only, `basic_auth` in
    front, no host port). The image is still the abandoned ai-dock base with its CVE load; the decision
    (keep with compensating controls / rebuild on a current base / drop) is user-owned.
-2. **Offsite backup — blocked on a Google API detail, not on this lab.** The generation is complete
-   and drill-verified, rclone is authorized against Google Drive, and the restic repository is
-   initialised at `gdrive:lab-restic` — but **rclone's shared Google client_id is rate-limited**
-   (`403 RATE_LIMIT_EXCEEDED`, ~1 object per 2 min) and is being retired during 2026. Fix: create a
-   private OAuth client_id (Google Cloud console → Drive API → OAuth client "Desktop app"), set it with
-   `rclone config` for the `gdrive` remote, then `scripts/backup-offsite.ps1 -Repo rclone:gdrive:lab-restic -Check`.
-   Task `lab-offsite` (daily 03:30) is registered and **disabled** until that works.
+2. **Offsite backup — LIVE 2026-11-22.** Encrypted restic repository at `G:\My Drive\lab-restic`
+   (Google Drive mount; Drive sync is the offsite leg), shipped nightly by task `lab-offsite`
+   (03:30, `restic check --read-data-subset=5%` after each run). First snapshot 515.7 MiB in 12 s; a
+   restore **from Drive** then passed the full drill (postgres + SQLite + secrets + bundle) in 3 s.
+   A second independent copy (USB) is still worth having. The `rclone:` backend is configured but on
+   hold: rclone's shared Google client_id is rate-limited and retires in 2026.
 3. **Paid-lane budgets** — keys are disabled in plaintext until a budget gate exists (LiteLLM has no
    `DATABASE_URL`, so there is no spend store). Restoring a lane means decrypting the secrets archive,
    re-adding one key, and enforcing a cap first.

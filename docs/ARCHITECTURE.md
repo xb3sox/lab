@@ -260,7 +260,7 @@ sleeping host still runs it late. Last verified run: 2026-11-15 20:45 (dump 376,
 | Layer | Target | Frequency | Status |
 |---|---|---|---|
 | `pg_dumpall` + consistent SQLite + volume/host tars + encrypted secrets + git bundle | `D:\lab-data\backups\staging` | nightly 03:00 | **working** |
-| restic repo (encrypted) | `rclone:gdrive:lab-restic` (repo initialised, rclone authorized) | nightly | **blocked**: rclone shared client_id rate-limited + retiring 2026; needs a private OAuth client_id |
+| restic repo (encrypted) | `G:\My Drive\lab-restic` (Google Drive mount; Drive sync = offsite) | nightly 03:30 + `restic check` | **working 2026-11-22**: first snapshot 515.7 MiB in 12 s, restore-from-Drive + full drill passed |
 | rotated copy | second external copy | weekly | not built |
 | restore test | throwaway pgvector container + SQLite + secrets + bundle | after every schema change | **PASSED 2026-11-22 04:21** on generation `20261122-0419`: 6 DBs, vector 0.8.7, 50 chunks / 1 source / 3 workflows, three SQLite copies `integrity_check=ok`, secrets archive decrypts with the n8n key present, `git bundle verify` ok — transcript `D:\lab-data\reports\restore\drill-20261122-042125.txt` (31 s) |
 
