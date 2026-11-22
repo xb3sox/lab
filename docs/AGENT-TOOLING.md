@@ -81,6 +81,7 @@ the manifest and running the renderer — never hand-editing an agent's config.
 | Recon — usernames | `maigret` | CLI | sherlock, blackbird |
 | Recon — social media | `gallery-dl` / `yt-dlp` | CLI | a per-site scraper |
 | Recon — subdomains | `subfinder` → `dnsx` | CLI | sublist3r |
+| 3D / Blender | `blender` (`mcp-for-blender`) | MCP (`generate_3d` denied: paid) | a second Blender driver, hand-edited MCP entries |
 | Video | `hyperframes` / `openmotion` | skill + plugin MCP | — |
 | Media assets | content-factory API (ComfyUI, TTS, whisper, sfx, beat, music, motion, lipsync) | HTTP | new local services |
 | Render | `ffmpeg` | CLI | — |

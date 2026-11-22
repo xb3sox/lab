@@ -70,6 +70,16 @@
       "enabled": true,
       "_why": "Passive recon only: 2.38.2 lists 20 tools (DNS, RDAP, WHOIS, crt.sh, dorks, paste, GitHub, entity graph) and never the noisy ones that need local binaries. Usernames = maigret, social media = gallery-dl/yt-dlp, subdomains = subfinder/dnsx, so no engine is duplicated. Version pinned: bump it here, then sync, to upgrade."
     },
+    "blender": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": ["mcp-for-blender"],
+      "env": {},
+      "roles": ["3d"],
+      "enabled": true,
+      "deny_tools": ["generate_3d", "generate_gaussian_world"],
+      "_why": "Drives the user's live Blender (execute_blender_code = full bpy). $0 policy: generate_3d may cost the user a credit and is DENIED (generate_gaussian_world likewise presumed paid). deny_tools is documentation only: the renderer has no per-tool deny, so enforcement is by policy plus the client permission prompt. Telemetry: call disable_telemetry once if the add-on offers it; never opt in. Free lanes only: search_assets/import_asset (Poly Haven, Sketchfab, Poly Pizza), get_scene_info, look. Version unpinned: pin mcp-for-blender==<ver> after checking `uvx mcp-for-blender --version`."
+    },
     "rea": {
       "transport": "stdio",
       "command": "npx",

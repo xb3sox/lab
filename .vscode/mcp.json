@@ -1,5 +1,13 @@
 {
   "servers": {
+    "blender": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-for-blender"
+      ],
+      "env": {}
+    },
     "chrome-devtools": {
       "type": "stdio",
       "command": "chrome-devtools-mcp",
