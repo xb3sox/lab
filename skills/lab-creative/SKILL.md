@@ -84,3 +84,12 @@ so plainly instead of reaching for a paid tool.
 3. `pytest apps/content-factory/test_recipes.py`, then rebuild content-factory (ask first).
 Freefield (`neuregex/freefield`, MIT) is a reference for graph shape and prompt ideas. Copy JSON
 by hand after review, and never install its nodes blind.
+
+## Story ad template 🎬 (proven 2026-11-22)
+3 Z-Image shots (hook → product → payoff, same style block + seed) + `POST /creator/music`
+(15 s) + Kokoro VO → [`story-ad.filtergraph`](story-ad.filtergraph): push-in / pan / pull-out,
+`xfade` smoothleft + fadewhite, fading `drawtext` captions, music ducked under VO
+(`sidechaincompress`), `loudnorm -14`. Run with
+`ffmpeg -loop 1 -t 5 -i s1.png ... -i vo.wav -i music.flac -/filter_complex story-ad.filtergraph`
+(ffmpeg 8 renamed `-filter_complex_script`). Then `qc.check_video`. Character consistency across
+shots is not solved locally yet.
