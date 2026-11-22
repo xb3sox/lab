@@ -73,12 +73,12 @@
     "blender": {
       "transport": "stdio",
       "command": "uvx",
-      "args": ["mcp-for-blender"],
+      "args": ["mcp-for-blender==2.3.1"],
       "env": {},
       "roles": ["3d"],
       "enabled": true,
       "deny_tools": ["generate_3d", "generate_gaussian_world"],
-      "_why": "Drives the user's live Blender (execute_blender_code = full bpy). $0 policy: generate_3d may cost the user a credit and is DENIED (generate_gaussian_world likewise presumed paid). deny_tools is documentation only: the renderer has no per-tool deny, so enforcement is by policy plus the client permission prompt. Telemetry: call disable_telemetry once if the add-on offers it; never opt in. Free lanes only: search_assets/import_asset (Poly Haven, Sketchfab, Poly Pizza), get_scene_info, look. Version unpinned: pin mcp-for-blender==<ver> after checking `uvx mcp-for-blender --version`."
+      "_why": "Drives the user's live Blender (execute_blender_code = full bpy). $0 policy: generate_3d may cost the user a credit and is DENIED (generate_gaussian_world likewise presumed paid). deny_tools is documentation only: the renderer has no per-tool deny, so enforcement is by policy plus the client permission prompt. Telemetry: call disable_telemetry once if the add-on offers it; never opt in. Free lanes only: search_assets/import_asset (Poly Haven, Sketchfab, Poly Pizza), get_scene_info, look. Version pinned 2.3.1 (PyPI, MIT, ahujasid/blender-mcp, uploaded 2026-11-18): bump it here, then sync. Paid tools are enforced as permissions.deny in ~/.claude/settings.json."
     },
     "rea": {
       "transport": "stdio",
