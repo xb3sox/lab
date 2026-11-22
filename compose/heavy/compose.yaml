@@ -26,6 +26,12 @@ services:
     <<: *hard
     image: ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e
     container_name: comfyui
+    # On demand and bounded: this is the only other GPU consumer, and it must not be able to
+    # starve the desktop (host 32 GB, WSL VM 20 GB). Raise deliberately, never remove.
+    mem_limit: 14g
+    memswap_limit: 14g
+    cpus: 8
+    pids_limit: 1024
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs.
     # The version check reads comfyui_version.py: `git describe` fails on a shallow clone and that made

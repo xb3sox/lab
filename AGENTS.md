@@ -12,15 +12,25 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
 
 ## Read order
 
+Always (≈30 KB together):
+
 1. `AGENTS.md` (this file) — rules you may not break
-2. `README.md` — what exists, services + URLs, current state, open work in priority order, traps
-3. `docs/ARCHITECTURE.md` — networks, routing, data layout, monitoring, backups, gotchas (and the
-   rebuild order when you are restoring from bare Windows)
-4. `docs/OPERATIONS.md` — command-by-command proof for every phase, the setup matrix, and the image
-   CVE ledger (read before touching any image)
-5. `docs/CONTENT.md` — the CreatorOS Lite pipeline, publishing and the operator quickstart
-6. `docs/MEDIA.md` — motion, music, speech, lipsync and upscale lanes
-7. `docs/AGENT-TOOLING.md` — the agent tool manifest, shared skills and the automation suites
+2. `README.md` → **State at handoff** and **Open work** (not the done-history)
+3. `docs/INDEX.md` — one row per job, so you open a section instead of a file
+
+Then load only what the task needs (these are reference manuals, 52–112 KB each; grep, do not
+read whole):
+
+| Task | Doc | Section |
+|---|---|---|
+| rebuild/restore, networks, data layout, traps | `docs/ARCHITECTURE.md` | the matching Step / Known traps |
+| prove a phase, bump an image, CVE ledger | `docs/OPERATIONS.md` | Verification ledger / Setup matrix / Image CVE ledger |
+| CreatorOS pipeline, publishing, API bodies | `docs/CONTENT.md` | the endpoint/step section |
+| motion, music, TTS, lipsync, upscale | `docs/MEDIA.md` | that lane only |
+| MCP servers, skills, CLI probes, e2e | `docs/AGENT-TOOLING.md` | capability matrix / that surface |
+
+Default context budget: AGENTS + README state + INDEX ≈ 30 KB (≈7.5k tokens). Do not open the
+whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 
 ## Hard rules
 
@@ -76,6 +86,25 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
   removes stale `*.lab.internal` entries (e.g. the removed Vane's `ask`) and adds the bare
   `lab.internal`; the live file now holds all 13 exact entries (`127.0.0.1 lab.internal`, no `ask`).
   Do not add any other name by hand.
+
+## Spend, approvals and emergency stop
+
+- **Nothing spends or publishes without an explicit human "yes" in the conversation.** Publishing is
+  `PUBLISH_DRY_RUN=1`; every paid/external provider key is out of the plaintext `.env` (encrypted
+  archive only) so the lanes fail closed.
+- **Budget enforcement does not exist yet** (LiteLLM has no `DATABASE_URL`, so no spend store). Before
+  any paid lane is re-enabled: decrypt the archive, add ONE key, add a `litellm` DB + `DATABASE_URL`,
+  restart litellm, set `max_budget`. Order matters; the key goes last.
+- **Approval gates that already exist:** content-factory `/assets/{id}/review` +
+  `/drafts/{id}/review` (human approves before publication), n8n `errorWorkflow` on every workflow,
+  `scripts/sandbox-run.ps1` for generated code.
+- **Emergency stop:** `stack.ps1 -Action stop -Mode apps` then `-Mode work`. That parks every tenant and
+  worker while `core` (Caddy, Postgres, Redis, Kuma, Vaultwarden, Garage) keeps running, so TLS,
+  monitoring and the vault stay up and the stop is instantly reversible with `-Action start`. `down`
+  removes containers and is NOT the emergency stop.
+- **Known queue defect (2026-11-22):** content-factory `jobs` has no age policy — two jobs have been
+  `queued` since 2026-11-16 and the worker skips them (`running=0`). Fail or expire jobs older than
+  24 h in the worker before adding more automation.
 
 ## Secrets — never print, commit, or move
 

@@ -26,6 +26,12 @@ services:
     <<: *hard
     image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     container_name: ollama
+    # Bounded so a model load cannot take the desktop with it (host has 32 GB, WSL VM 20 GB).
+    # Generous enough for a 4B model + KV cache; raise deliberately, never remove.
+    mem_limit: 10g
+    memswap_limit: 10g
+    cpus: 6
+    pids_limit: 512
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
       OLLAMA_KEEP_ALIVE: 5m

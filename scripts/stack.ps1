@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('up','down','restart','status','logs','pull','audit','list')]
+  [ValidateSet('up','down','stop','start','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
   [string]$Mode = 'all'   # all | core | work | heavy | apps | <tenant-name>
 )
@@ -113,6 +113,12 @@ foreach ($dir in $dirs) {
       docker compose --project-directory $dir up -d --remove-orphans @scope
     }
     'down'    { docker compose --project-directory $dir down @scope }
+    # stop/start: park a tier without removing containers (restart policy `unless-stopped` keeps a
+    # manual stop across daemon restarts, so a parked service stays parked). This is the on-demand
+    # primitive; `down` is for tearing down. Emergency stop = `stack.ps1 stop apps` then `stop work`
+    # (core stays up so Caddy, Postgres and the monitors keep running).
+    'stop'    { docker compose --project-directory $dir stop @scope }
+    'start'   { docker compose --project-directory $dir start @scope }
     'restart' { docker compose --project-directory $dir restart @scope }
     'pull'    { docker compose --project-directory $dir pull @scope }
     'logs'    { docker compose --project-directory $dir logs --tail 60 @scope }
