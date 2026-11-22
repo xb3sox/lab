@@ -53,7 +53,7 @@ the nearest multiple of 64 (832x1216, 896x1152, 1024x1024), then upscale or crop
   stills: 3 key frames with the same seed and shifted framing.
 - **Photography:** subject, setting, light source, camera body/lens, then texture. Keep negative
   prompts short; Lightning SDXL ignores long ones.
-- **Ads:** one product, one message, empty space for copy (*"negative space top third"*). Add the
+- **Ads:** use `photo-zimage` + 4x upscale for anything published (`photo-sdxl` is drafts only). Screens and signs: ask for "abstract gradient, no text"; SDXL garbles text. One product, one message, empty space for copy (*"negative space top third"*). Add the
   text later in FFmpeg or the design tool, never in the image prompt. Product shots: *"studio
   sweep, softbox key 45°, reflection floor"*.
 - **Animation:** consistent character means a fixed seed plus an identical character block in
