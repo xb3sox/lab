@@ -785,6 +785,44 @@ def _subtitles_requested(body: Mapping[str, Any], meta: Mapping[str, Any]) -> bo
     return SUBTITLES_DEFAULT
 
 
+#: Render styles. "slideshow" is the historical argv (hard cuts, letterboxed). "story" fills the
+#: frame and gives each still a camera move (push-in / pan / pull-out, cycling), crossfades
+#: between stills, a vignette, music ducked under the voice and loudness normalised for social.
+STYLES = ("slideshow", "story")
+STYLE_DEFAULT = "slideshow"
+STORY_XFADE = 0.5
+STORY_LUFS = -14
+
+
+def _parse_style(value: Any) -> str:
+    text = str(value or "").strip().lower() or STYLE_DEFAULT
+    if text not in STYLES:
+        raise ValueError(f"style must be one of {', '.join(STYLES)}")
+    return text
+
+
+def _style_requested(body: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
+    """Effective style: payload, then ``content_version.meta``, then the default; unknown -> default."""
+    for source in (body, meta):
+        if isinstance(source, Mapping) and source.get("style"):
+            try:
+                return _parse_style(source.get("style"))
+            except ValueError:
+                return STYLE_DEFAULT
+    return STYLE_DEFAULT
+
+
+def _story_move(index: int, frames: int) -> str:
+    """zoompan expression for slide ``index``: push-in, pan right, pull-out (cycling)."""
+    centre = "y='ih/2-(ih/zoom/2)'"
+    kind = index % 3
+    if kind == 0:
+        return f"zoompan=z='min(1+0.15*on/{frames},1.15)':x='iw/2-(iw/zoom/2)':{centre}"
+    if kind == 1:
+        return f"zoompan=z=1.12:x='(iw-iw/zoom)*on/{frames}':{centre}"
+    return f"zoompan=z='max(1.18-0.18*on/{frames},1.0)':x='iw/2-(iw/zoom/2)':{centre}"
+
+
 def _stored_subtitles(meta: Mapping[str, Any]) -> dict[str, Any]:
     """The subtitles record of a previous render as a state: burned / none / error / unknown."""
     render_meta = _meta(meta.get("render_meta"))
@@ -917,8 +955,9 @@ def build_ffmpeg_argv(
     *,
     music_volume: float = MUSIC_VOLUME,
     subtitles_filter: str | None = None,
+    style: str = STYLE_DEFAULT,
 ) -> list[str]:
-    """Build the slideshow argv: N stills + voiceover (+ optional bed) -> 1080x1920 MP4.
+    """Build the render argv (``style="story"`` -> :func:`_build_story_argv`); else the slideshow argv: N stills + voiceover (+ optional bed) -> 1080x1920 MP4.
 
     Every image is looped for ``max(MIN_SLIDE_SECONDS, seconds / n)`` seconds, scaled to fit
     inside 1080x1920, padded (letterboxed, black) to exactly 1080x1920, normalised to yuv420p
@@ -951,6 +990,9 @@ def build_ffmpeg_argv(
         slide_paths = [path for path in slide_paths if not _same_media_path(path, bed)]
         if not slide_paths:
             raise ValueError("build_ffmpeg_argv: the music bed cannot also be the only image")
+    if _parse_style(style) == "story":
+        return _build_story_argv(slide_paths, audio_path, output_path, seconds, music_path,
+                                 music_volume=music_volume, subtitles_filter=subtitles_filter)
     count = len(slide_paths)
     per_slide = max(MIN_SLIDE_SECONDS, float(seconds) / count)
     voice_index = count  # audio inputs follow the video inputs
@@ -992,6 +1034,81 @@ def build_ffmpeg_argv(
         "-filter_complex", ";".join(chains),
         "-map", "[outv]",
         "-map", "[a]" if music_path is not None else f"{voice_index}:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-profile:v", "high",
+        "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+        "-movflags", "+faststart",
+        "-shortest",
+        str(output_path),
+    ]
+    return argv
+
+
+def _build_story_argv(
+    slide_paths: list[pathlib.Path],
+    audio_path: pathlib.Path,
+    output_path: pathlib.Path,
+    seconds: float,
+    music_path: pathlib.Path | None,
+    *,
+    music_volume: float,
+    subtitles_filter: str | None,
+) -> list[str]:
+    """Story style: filled frame, a camera move per still, crossfades, ducked bed, loudnorm.
+
+    Same input order and labels as the slideshow (images, voice, optional bed). Slides overlap
+    by :data:`STORY_XFADE`, so each one is lengthened to keep the cut as long as the voice.
+    """
+    count = len(slide_paths)
+    xf = STORY_XFADE if count > 1 else 0.0
+    per_slide = max(MIN_SLIDE_SECONDS, (float(seconds) + xf * (count - 1)) / count)
+    frames = max(1, int(round(per_slide * FPS)))
+    voice_index, music_index = count, count + 1
+
+    argv: list[str] = [_ffmpeg_bin(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+    for image in slide_paths:
+        argv += ["-loop", "1", "-framerate", str(FPS), "-t", f"{per_slide:.3f}", "-i", str(image)]
+    argv += ["-i", str(audio_path)]
+    if music_path is not None:
+        argv += ["-i", str(music_path)]
+
+    chains: list[str] = []
+    for index in range(count):
+        chains.append(
+            f"[{index}:v]"
+            f"scale={WIDTH * 2}:{HEIGHT * 2}:force_original_aspect_ratio=increase,"
+            f"crop={WIDTH * 2}:{HEIGHT * 2},"
+            f"{_story_move(index, frames)}:d=1:s={WIDTH}x{HEIGHT}:fps={FPS},"
+            # trailing fps: in ffmpeg 7.x setpts marks the rate unknown (1/0) and xfade refuses it
+            f"setsar=1,format=yuv420p,trim=duration={per_slide:.3f},setpts=PTS-STARTPTS,fps={FPS}"
+            f"[v{index}]"
+        )
+    last = "v0"
+    for index in range(1, count):
+        offset = index * (per_slide - xf)
+        out = f"x{index}"
+        transition = "fadewhite" if index == count - 1 and count > 2 else "smoothleft"
+        chains.append(f"[{last}][v{index}]xfade=transition={transition}:duration={xf:g}"
+                      f":offset={offset:.3f},fps={FPS}[{out}]")
+        last = out
+    tail = "vignette=PI/5,fade=t=in:d=0.3"
+    if subtitles_filter:
+        tail += "," + subtitles_filter
+    chains.append(f"[{last}]{tail}[outv]")
+
+    loud = f"loudnorm=I={STORY_LUFS}:TP=-1.5"
+    if music_path is not None:
+        volume = f"{max(float(music_volume), 0.35):g}"   # ducking pulls it down under the voice
+        chains.append(f"[{voice_index}:a]asplit[vs][vm]")
+        chains.append(f"[{music_index}:a]volume={volume}[m]")
+        chains.append("[m][vs]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=300[d]")
+        chains.append(f"[vm][d]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{loud}[a]")
+    else:
+        chains.append(f"[{voice_index}:a]{loud}[a]")
+
+    argv += [
+        "-filter_complex", ";".join(chains),
+        "-map", "[outv]", "-map", "[a]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-profile:v", "high",
         "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -1300,6 +1417,7 @@ def render(payload: dict) -> dict:
     # flag (no network, no ASR yet).
     music_choice = _music_options(body, meta)
     subtitles_requested = _subtitles_requested(body, meta)
+    style = _style_requested(body, meta)
     previous = _render_rel(meta)
     if not force and previous:
         existing = _resolve_media(previous)
@@ -1416,6 +1534,7 @@ def render(payload: dict) -> dict:
             seconds,
             music_path=music_arg,
             subtitles_filter=subtitles_fragment,
+            style=style,
         )
         try:
             _run(argv, what="ffmpeg render", timeout=VIDEO_TIMEOUT)
@@ -1433,7 +1552,7 @@ def render(payload: dict) -> dict:
             subtitles_meta = {"error": f"subtitles filter failed: {message}"[:ERROR_CHARS]}
             _unlink_srt(renders, content_version_id)
             fallback_argv = build_ffmpeg_argv(
-                slide_paths, audio_path, video_path, seconds, music_path=music_arg,
+                slide_paths, audio_path, video_path, seconds, music_path=music_arg, style=style,
             )
             _run(
                 fallback_argv,
@@ -1493,6 +1612,7 @@ def render(payload: dict) -> dict:
             "model": RENDER_MODEL,
             "music": music_meta,
             "subtitles": subtitles_meta,
+            "style": style,
             "rendered_at": _now_iso(),
         },
     }
@@ -1590,8 +1710,10 @@ def enqueue_render(
     music_brief: str | None = None,
     music_seconds: int | str | None = MUSIC_DEFAULT_SECONDS,
     subtitles: bool | None = None,
+    style: str | None = None,
 ) -> str:
-    """Queue one render job and return its job id.
+    """Queue one render job and return its job id. ``style`` ("slideshow" | "story") is carried
+    only when given, so the default payload is unchanged.
 
     ``force=True`` re-renders a content version whose MP4 already exists (and is the only way
     to add/replace a music bed, or to change the subtitles setting, on an existing render --
@@ -1628,6 +1750,8 @@ def enqueue_render(
         payload["music_seconds"] = _parse_music_seconds(music_seconds)
     if subtitles is not None:
         payload["subtitles"] = _truthy(subtitles)
+    if style is not None:
+        payload["style"] = _parse_style(style)
     job_id = jobs.enqueue(RENDER_JOB_KIND, payload)
     log.info(
         "render: queued job %s for content_version %s (force=%s, music=%s, subtitles=%s)",

@@ -355,6 +355,7 @@ async def creator_render_queue(content_version_id: str, request: Request):
                 music_brief=payload.get("music_brief"),
                 music_seconds=payload.get("music_seconds") or 30,
                 subtitles=_boolish(payload.get("subtitles")),
+                style=payload.get("style") or None,
             )
         }
     except ValueError as exc:  # malformed id/brief/seconds -> 400, never 500
