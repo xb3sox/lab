@@ -40,6 +40,10 @@ services:
       OLLAMA_CONTEXT_LENGTH: "4096"
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: "q8_0"
+      # SWAY browser extension calls Ollama directly from its service worker.
+      OLLAMA_ORIGINS: "chrome-extension://*"
+    # Localhost only — not exposed to the LAN/tailnet.
+    ports: ["127.0.0.1:11434:11434"]
     volumes:
       - D:/lab-data/models/ollama:/root/.ollama
     # core_data is internal (no internet); ollama needs outbound for model pulls.
