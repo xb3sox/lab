@@ -30,7 +30,7 @@ this host.
   PG17 build. Remaining fixable owners: ComfyUI 90 (local rebuild blocked by Docker VM memory, see
   `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), postiz 3, open-webui 4,
   postgres 1.
-- n8n 2.47.7 (2.48.7 available), three active workflows (`error-handler`, `verify-live`, `rag-daily`),
+- n8n 2.48.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`),
   publish-based sync. **Owner claimed 2026-11-22** (`isInstanceOwnerSetUp=true`, 1 enabled user with a
   password; MFA off — enable it in Settings → Personal). The vhost stays Caddy `basic_auth` gated as
   defence in depth. `n8n audit` 2026-11-22: only findings are "1 update available" plus default
@@ -160,8 +160,8 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
    (Google Drive mount; Drive sync is the offsite leg), shipped nightly by task `lab-offsite`
    (03:30, `restic check --read-data-subset=5%` after each run). First snapshot 515.7 MiB in 12 s; a
    restore **from Drive** then passed the full drill (postgres + SQLite + secrets + bundle) in 3 s.
-   A second independent copy (USB) is still worth having. The `rclone:` backend is configured but on
-   hold: rclone's shared Google client_id is rate-limited and retires in 2026.
+   The `rclone:` backend is configured but on hold: rclone's shared Google client_id is rate-limited
+   and retires in 2026.
 3. **Paid-lane budgets** — keys are disabled in plaintext until a budget gate exists (LiteLLM has no
    `DATABASE_URL`, so there is no spend store). Restoring a lane means decrypting the secrets archive,
    re-adding one key, and enforcing a cap first.
@@ -171,8 +171,10 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
    watch at `watch.lab.internal`.
 4. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
    domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
-5. **Remaining hardening** (small, each with a check): kuma 1.23 → 2.x decision, pgvector Go-stdlib
-   critical (no fix), Postiz 6 crit (3 fixable), uptime-kuma 9 fixable, open-webui 381 HIGH / 13 crit.
+5. **Remaining hardening** (each re-measured 2026-11-22): pgvector Go-stdlib critical (no fix),
+   Postiz 12 fixable — but already at upstream `:latest`, so no fix exists; uptime-kuma 6 fixable on
+   2.5.12; open-webui 4 fixable (needs a local rebuild); ComfyUI 100 fixable (migration decision is
+   yours).
 6. **Budgets + sandbox wrapper** — the sandbox shipped: `scripts/sandbox-run.ps1` (`docker run --rm
    --network none`, caps dropped, read-only root, one project dir mounted; verified on alpine and
    python) runs generated code off the host. Cost caps are parked on purpose: LiteLLM has no

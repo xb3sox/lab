@@ -92,7 +92,7 @@ services:
 
   uptime-kuma:
     <<: *hard
-    image: louislam/uptime-kuma:1.23.17-alpine@sha256:9842072171d2fd7f7c7436227232a7639775d5a3847c0153e732368234348fc0
+    image: louislam/uptime-kuma:2-slim@sha256:f2a9bc853deb2a6f37df229649f96d62efc3cb24e38b08eee79234f76613d063
     container_name: uptime-kuma
     volumes:
       - kumadata:/app/data

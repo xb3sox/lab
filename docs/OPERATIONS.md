@@ -340,6 +340,19 @@ ComfyUI is stopped and `basic_auth`-gated pending migration, so its 100 fixable 
 reachable through any listener right now. `changedetection`'s 4 are unfixable in 0.70.3 and its admin
 UI is now behind Caddy `basic_auth`.
 
+### Bumps 2026-11-22 (measured, same Trivy/pinned DB)
+
+| image | from | to | CRITICAL before -> after (fixable) |
+|---|---|---|---|
+| uptime-kuma | `1.23.17-alpine` (EOL line) | `2-slim@sha256:f2a9bc85…` = 2.5.12 | 9 (9) -> 11 (6) |
+| n8n | `2.47.7` | `2.48.7@sha256:fabce3e9…` | 0 (0) -> 0 (0) |
+
+Kuma 1.23 was EOL (no future fixes) and its heartbeat DB migrated cleanly (18/18 monitors, "Aggregate
+Table Migration Completed"); the 2-slim base carries two more CRITICALs but two fewer *fixable* ones and
+will keep receiving fixes. Pre-migration DB snapshot: `D:\lab-data\backups\pre-kuma2\kuma-pre2.db`.
+`postiz` was already at upstream `:latest` (`sha256:2ddef321…` unchanged) — its 12 fixable CRITICALs
+have no published fix. `pgvector` has no newer PG17 build. ComfyUI stays stopped/isolated.
+
 ### Historical rounds (superseded by the table above; kept for the bump history)
 
 New rows since the 21-image set:
