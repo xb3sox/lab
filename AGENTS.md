@@ -36,6 +36,9 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 
 - Only Caddy publishes ports: `127.0.0.1:80`, `127.0.0.1:443`, `100.83.176.115:443` (Tailscale).
   Everything else is `expose:`-only. Adding a published port is a bug, not a feature.
+  **One exception:** `ollama` on `127.0.0.1:11434` (loopback only, never tailnet/LAN) for the SWAY
+  browser extension (`OLLAMA_ORIGINS`, commit `c72771c`). `scripts/lint.ps1` allows exactly that
+  bind; any other ollama port still fails. Pin `OLLAMA_ORIGINS` to SWAY's extension id once it is fixed.
 - Every service: `cap_drop: [ALL]`, `no-new-privileges`, and only the `cap_add` it proves it needs.
   Never mount `docker.sock`, never `privileged`.
 - New service: copy `compose/apps/_template`, `expose:` only, digest-pinned image, data under

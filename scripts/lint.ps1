@@ -73,6 +73,11 @@ foreach ($f in $composeFiles) {
             if ($v -and ([string]$v.source) -match 'docker\.sock') { Fail "$($f.Name):$name mounts the Docker socket" }
         }
         $published = @($svc.ports) | Where-Object { $_ }
+        # One documented exception (AGENTS.md -> Hard rules): ollama on loopback 11434 only, for the
+        # SWAY browser extension. Any other host_ip or port on ollama still fails.
+        if ($name -eq 'ollama') {
+            $published = @($published | Where-Object { -not ([string]$_.host_ip -eq '127.0.0.1' -and [string]$_.published -eq '11434' -and [string]$_.target -eq '11434') })
+        }
         if ($published.Count -gt 0 -and $name -ne 'caddy') {
             Fail "$($f.Name):$name publishes ports ($($published -join ',')) - only caddy may"
         }
