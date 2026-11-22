@@ -10,7 +10,9 @@
   This is the offsite half that does not exist yet: docs/ARCHITECTURE.md -> Step 9, trap 14. It
   never replaces scripts/backup.ps1 - it copies that script's output off the machine.
 .PARAMETER Repo
-  Repository directory on the USB drive, for example E:\restic-lab.
+  Repository target. Either a directory on a mounted drive (for example E:\restic-lab) or an rclone
+  backend (rclone:<remote>:<path>, for example rclone:gdrive:lab-restic). rclone is preferred for
+  cloud targets: restic needs rename/fsync semantics that a DriveFS/FUSE mount does not reliably give.
 .PARAMETER Source
   Directory to back up. Default D:\lab-data\backups\staging.
 .PARAMETER PasswordFile
@@ -72,15 +74,19 @@ if (-not (Test-Path -LiteralPath $PasswordFile -PathType Leaf)) {
     throw "password file not found: $PasswordFile`nCreate it once with the recipe in this script's .NOTES (it is a secret)."
 }
 
-# The drive letter must exist before restic touches anything.
-$drive = Split-Path -Path $Repo -Qualifier
-if (-not $drive -or -not (Test-Path -LiteralPath "$drive\")) {
-    throw "drive for repository '$Repo' is not connected. Plug the offsite drive in and re-run."
+# The target must exist before restic touches anything. An rclone backend is addressed as
+# rclone:<remote>:<path> and is validated by rclone itself, so the drive-letter check is skipped.
+if ($Repo -match '^rclone:') {
+    $env:RESTIC_REPOSITORY = $Repo
+} else {
+    $drive = Split-Path -Path $Repo -Qualifier
+    if (-not $drive -or -not (Test-Path -LiteralPath "$drive\")) {
+        throw "drive for repository '$Repo' is not connected. Plug the offsite drive in and re-run."
+    }
+    # No secret on the command line: restic reads both values from the environment.
+    $env:RESTIC_REPOSITORY = (Resolve-Path -LiteralPath (Split-Path -Path $Repo -Parent) -ErrorAction SilentlyContinue)?.ProviderPath
+    $env:RESTIC_REPOSITORY = if ($env:RESTIC_REPOSITORY) { Join-Path $env:RESTIC_REPOSITORY (Split-Path -Path $Repo -Leaf) } else { $Repo }
 }
-
-# No secret on the command line: restic reads both values from the environment.
-$env:RESTIC_REPOSITORY = (Resolve-Path -LiteralPath (Split-Path -Path $Repo -Parent) -ErrorAction SilentlyContinue)?.ProviderPath
-$env:RESTIC_REPOSITORY = if ($env:RESTIC_REPOSITORY) { Join-Path $env:RESTIC_REPOSITORY (Split-Path -Path $Repo -Leaf) } else { $Repo }
 $env:RESTIC_PASSWORD_FILE = (Resolve-Path -LiteralPath $PasswordFile).ProviderPath
 
 & $restic cat config *> $null
