@@ -1871,6 +1871,15 @@ K/V while ComfyUI computes fp32 (manual cast) -> dtype error; the recipe adds `M
 Custom nodes are pinned by commit in the heavy entrypoint (`node()` helper; GGUF `6ea2651`).
 Model hashes match the Hugging Face LFS oids (`models.sha256`).
 
+**Free cloud lanes (2026-11-22, `cloudgen.py`).** `photo-flux-cf` = Cloudflare Workers AI
+FLUX.1-schnell (free plan 10,000 Neurons/day, "further operations will fail with an error"; ~4.8
+Neurons/512px tile + 9.6/step). `motion-ltxv13b-hf` = HF ZeroGPU Space `Lightricks/ltx-video-distilled`
+`/image_to_video` over the plain Gradio HTTP API (free account 5 GPU-min/day); its licence
+(`ltxv-owl-0.9.8`) is not on the allowlist yet, so it is refused until reviewed. Both are unconfigured
+by default (`CF_ACCOUNT_ID`, `CF_API_TOKEN`, `HF_TOKEN` empty in compose) and report it in
+`/creator/providers.cloud`. Rejected: `mir-ashiq/VibesAI-api` (reverse-engineered Meta Vibes, session
+cookies, likely ToS breach); Gemini Veo/Imagen (paid only).
+
 **Decisions (2026-11-22).** The official Comfy MCP is not registered: it would be a second ComfyUI
 driver, bypass `_GPU_LOCK`/provenance/review, and bring `install_node`/`partner_generate`.
 Freefield (MIT) is a reference only (its apps need 12–44 GB). Next, behind a benchmark: LTX-Video 2B

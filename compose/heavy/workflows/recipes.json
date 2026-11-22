@@ -32,7 +32,8 @@
       "ref_weight": 0.5
     },
     "needs_ref": true,
-    "media": "image"
+    "media": "image",
+    "provider": "comfy"
   },
   {
     "id": "motion-ltxv",
@@ -66,7 +67,62 @@
       "negative": "worst quality, blurry, jittery, distorted, watermark, text"
     },
     "needs_ref": true,
-    "media": "video"
+    "media": "video",
+    "provider": "comfy"
+  },
+  {
+    "id": "motion-ltxv13b-hf",
+    "version": 1,
+    "domain": "cinematic",
+    "tags": [
+      "motion",
+      "video",
+      "i2v",
+      "cloud-free-tier",
+      "quality"
+    ],
+    "summary": "LTX-Video 0.9.8 13B distilled on a HF ZeroGPU Space (5 GPU-min/day free).",
+    "workflow": null,
+    "models": {
+      "model": "Lightricks/ltx-video-distilled"
+    },
+    "vram_mb": 0,
+    "est_sec": 120,
+    "licence": "ltxv-owl-0.9.8",
+    "cost": 0,
+    "defaults": {
+      "duration": 2.0
+    },
+    "needs_ref": true,
+    "media": "video",
+    "provider": "hf-zerogpu"
+  },
+  {
+    "id": "photo-flux-cf",
+    "version": 1,
+    "domain": "photo",
+    "tags": [
+      "photo",
+      "product",
+      "ad-still",
+      "quality",
+      "cloud-free-tier"
+    ],
+    "summary": "FLUX.1-schnell on Cloudflare Workers AI free tier (10k Neurons/day, errors when spent).",
+    "workflow": null,
+    "models": {
+      "model": "@cf/black-forest-labs/flux-1-schnell"
+    },
+    "vram_mb": 0,
+    "est_sec": 10,
+    "licence": "apache-2.0",
+    "cost": 0,
+    "defaults": {
+      "steps": 4
+    },
+    "needs_ref": false,
+    "media": "image",
+    "provider": "cloudflare"
   },
   {
     "id": "photo-sdxl",
@@ -98,7 +154,8 @@
       "negative": "blurry, low quality, watermark, text"
     },
     "needs_ref": false,
-    "media": "image"
+    "media": "image",
+    "provider": "comfy"
   },
   {
     "id": "photo-zimage",
@@ -127,6 +184,7 @@
       "steps": 8
     },
     "needs_ref": false,
-    "media": "image"
+    "media": "image",
+    "provider": "comfy"
   }
 ]

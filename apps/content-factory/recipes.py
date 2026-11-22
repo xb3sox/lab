@@ -209,6 +209,29 @@ RECIPES: dict[str, dict[str, Any]] = {
     },
 }
 
+# Free-tier cloud lanes (cloudgen.py): no ComfyUI graph, no local GPU; fail closed without a token.
+RECIPES["photo-flux-cf"] = {
+    "version": 1, "domain": "photo", "provider": "cloudflare",
+    "tags": ["photo", "product", "ad-still", "quality", "cloud-free-tier"],
+    "summary": "FLUX.1-schnell on Cloudflare Workers AI free tier (10k Neurons/day, errors when spent).",
+    "workflow": None, "graph": None, "out_node": None,
+    "model": {"model": ("CF_FLUX_MODEL", "@cf/black-forest-labs/flux-1-schnell")},
+    "vram_mb": 0, "est_sec": 10, "timeout_s": 300, "licence": "apache-2.0", "cost": 0,
+    "defaults": {"steps": 4},
+}
+RECIPES["motion-ltxv13b-hf"] = {
+    "version": 1, "domain": "cinematic", "provider": "hf-zerogpu", "needs_ref": True,
+    "media": "video",
+    "tags": ["motion", "video", "i2v", "cloud-free-tier", "quality"],
+    "summary": "LTX-Video 0.9.8 13B distilled on a HF ZeroGPU Space (5 GPU-min/day free).",
+    "workflow": None, "graph": None, "out_node": None,
+    "model": {"model": ("HF_LTXV_SPACE", "Lightricks/ltx-video-distilled")},
+    "vram_mb": 0, "est_sec": 120, "timeout_s": 600,
+    # LTXV 0.9.8 Open Weights License: not reviewed yet -> refused until it is added to the allowlist.
+    "licence": "ltxv-owl-0.9.8", "cost": 0,
+    "defaults": {"duration": 2.0},
+}
+
 #: Legacy ``engine`` names on POST /generate-image -> recipe id.
 ENGINE_TO_RECIPE: dict[str, str] = {"sdxl": "photo-sdxl", "zimage": "photo-zimage"}
 
@@ -233,6 +256,13 @@ def require_runnable(recipe_id: str) -> dict[str, Any]:
         raise RecipeError(f"recipe {recipe_id!r} licence {r['licence']!r} is not on the allowlist")
     if r["vram_mb"] > VRAM_BUDGET_MB:
         raise RecipeError(f"recipe {recipe_id!r} needs {r['vram_mb']} MB VRAM > {VRAM_BUDGET_MB}")
+    provider = r.get("provider", "comfy")
+    if provider != "comfy":
+        import cloudgen
+        try:
+            cloudgen.require(provider)
+        except cloudgen.CloudUnavailable as e:
+            raise RecipeError(str(e)) from None
     return r
 
 
@@ -312,6 +342,7 @@ def catalog() -> list[dict[str, Any]]:
     out = []
     for rid in sorted(RECIPES):
         r = RECIPES[rid]
+        provider = r.get("provider", "comfy")
         out.append({
             "id": rid, "version": r["version"], "domain": r["domain"], "tags": r["tags"],
             "summary": r["summary"], "workflow": r["workflow"],
@@ -319,5 +350,6 @@ def catalog() -> list[dict[str, Any]]:
             "vram_mb": r["vram_mb"], "est_sec": r["est_sec"], "licence": r["licence"],
             "cost": r["cost"], "defaults": r["defaults"],
             "needs_ref": bool(r.get("needs_ref")), "media": r.get("media", "image"),
+            "provider": provider,
         })
     return out

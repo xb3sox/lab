@@ -13,10 +13,11 @@ import qc
 import recipes
 
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / "compose" / "heavy" / "workflows"
+COMFY = sorted(r for r, v in recipes.RECIPES.items() if v.get("provider", "comfy") == "comfy")
 
 
 # ----------------------------------------------------------------- committed copies
-@pytest.mark.parametrize("rid", sorted(recipes.RECIPES))
+@pytest.mark.parametrize("rid", COMFY)
 def test_committed_workflow_matches_the_template(rid):
     committed = json.loads((WORKFLOWS / recipes.RECIPES[rid]["workflow"]).read_text())
     assert committed == recipes.template(rid)
@@ -37,8 +38,8 @@ def test_model_hashes_match_the_committed_manifest():
 
 
 # --------------------------------------------------------------------------- gate
-def test_every_shipped_recipe_is_runnable():
-    for rid in recipes.RECIPES:
+def test_every_shipped_comfy_recipe_is_runnable():
+    for rid in COMFY:
         recipes.require_runnable(rid)
 
 
@@ -60,7 +61,7 @@ def test_unknown_recipe_is_refused():
 
 # ------------------------------------------------------------------ build + hash
 def test_build_fills_every_placeholder():
-    for rid in recipes.RECIPES:
+    for rid in COMFY:
         wf, out = recipes.build(rid, prompt="a red car", seed=42, prefix="cf_1_x", ref="cf_ref_1.png")
         assert out in wf
         assert "{" not in json.dumps(wf).replace('{"', "").replace("{}", "")
@@ -231,3 +232,24 @@ def test_hash_ignores_the_webm_prefix_too():
     a, _ = recipes.build("motion-ltxv", prompt="x", seed=1, prefix="a", ref="r.png")
     b, _ = recipes.build("motion-ltxv", prompt="x", seed=1, prefix="b", ref="r.png")
     assert recipes.workflow_sha256(a) == recipes.workflow_sha256(b)
+
+
+# ------------------------------------------------------------------ cloud lanes
+@pytest.mark.parametrize("rid,env", [("photo-flux-cf", "CF_API_TOKEN"), ("motion-ltxv13b-hf", "allowlist")])
+def test_cloud_recipes_fail_closed_without_a_token(monkeypatch, rid, env):
+    for n in ("CF_ACCOUNT_ID", "CF_API_TOKEN", "HF_TOKEN"):
+        monkeypatch.delenv(n, raising=False)
+    with pytest.raises(recipes.RecipeError, match=env):
+        recipes.require_runnable(rid)
+
+
+def test_unreviewed_ltxv_licence_is_refused_even_with_a_token(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "decoy")
+    with pytest.raises(recipes.RecipeError, match="allowlist"):
+        recipes.require_runnable("motion-ltxv13b-hf")
+
+
+def test_flux_cf_runnable_once_configured(monkeypatch):
+    monkeypatch.setenv("CF_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CF_API_TOKEN", "decoy")
+    assert recipes.require_runnable("photo-flux-cf")["provider"] == "cloudflare"

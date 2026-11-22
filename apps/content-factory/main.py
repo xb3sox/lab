@@ -32,6 +32,7 @@ import retention as creator_retention  # noqa: F401 - import only; register() is
 import motion as creator_motion
 import recipes as creator_recipes
 import qc as creator_qc
+import cloudgen as creator_cloud
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
@@ -74,6 +75,7 @@ def creator_providers_status():
         "stock": creator_stock.describe(),
         "sfx": creator_sfx.describe(),
         "beat": creator_beat.describe(),
+        "cloud": creator_cloud.describe(),
         "music": creator_music.describe(),
         "caption": creator_caption.describe(),
         "upscale": creator_upscale.describe(),
@@ -892,6 +894,9 @@ def generate_image(i: ImgIn):
         raise HTTPException(400, str(e))
     seed = i.seed or int(time.time() * 1000) % 2**31
     prefix = f"cf_{bid}_{uuid.uuid4().hex[:8]}"
+    provider = recipe.get("provider", "comfy")
+    if provider != "comfy":
+        return _generate_cloud(i, bid, recipe_id, recipe, seed, prefix)
     ref = _upload_ref(i.ref_asset_id) if recipe.get("needs_ref") else None
     if recipe.get("needs_ref") and not ref:
         raise HTTPException(400, f"recipe {recipe_id} needs ref_asset_id")
@@ -956,6 +961,11 @@ def generate_image(i: ImgIn):
     dst = MEDIA / f"{prefix}{src.suffix.lower() or '.png'}"
     import shutil
     shutil.copyfile(src, dst)
+    return _finish_asset(i, bid, recipe_id, recipe, seed, wf, dst, width, height, steps, t0)
+
+
+def _finish_asset(i, bid, recipe_id, recipe, seed, wf, dst, width, height, steps, t0):
+    """QC + asset row + provenance + run record, shared by the ComfyUI and cloud lanes."""
     # Objective QC (size, black/flat/frozen); a failure flags the asset, it never blocks review.
     if recipe.get("media") == "video":
         qc = creator_qc.safe(creator_qc.check_video, str(dst))
@@ -976,6 +986,43 @@ def generate_image(i: ImgIn):
         c.commit()
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run, "seed": seed,
             "qc": qc, "seconds": round(time.time() - t0, 1)}
+
+
+def _ref_bytes(asset_id: int | None) -> tuple[bytes, str]:
+    if not asset_id:
+        raise HTTPException(400, "this recipe needs ref_asset_id")
+    with db() as c, c.cursor() as cur:
+        cur.execute("select file from asset where id=%s", (asset_id,))
+        row = cur.fetchone()
+    p = (MEDIA / str(row[0])).resolve() if row else None
+    if not p or not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+        raise HTTPException(404, f"ref asset {asset_id} not found")
+    return p.read_bytes(), f"cf_ref_{asset_id}{p.suffix.lower()}"
+
+
+def _generate_cloud(i, bid, recipe_id, recipe, seed, prefix):
+    """Free-tier cloud lanes (cloudgen.py). Fail closed; no GPU lock (nothing local runs)."""
+    provider = recipe["provider"]
+    eff = {**recipe["defaults"], **({"steps": i.steps} if "steps" in i.model_fields_set else {})}
+    # The "workflow" of a cloud run is its canonical request, hashed like a ComfyUI graph.
+    wf = {"provider": provider, "model": creator_recipes.primary_model(recipe_id), "prompt": i.prompt,
+          "seed": seed, "ref_asset_id": i.ref_asset_id, **eff}
+    t0 = time.time()
+    try:
+        if provider == "cloudflare":
+            data, ext = creator_cloud.cloudflare_image(i.prompt, seed=seed, steps=int(eff.get("steps", 4)))
+        else:
+            image, name = _ref_bytes(i.ref_asset_id)
+            data, ext = creator_cloud.hf_image_to_video(image, name, i.prompt, seed=seed,
+                                                        duration=float(eff.get("duration", 2.0)))
+    except creator_cloud.CloudUnavailable as e:
+        raise HTTPException(503, str(e))
+    except creator_cloud.CloudError as e:
+        raise HTTPException(502, str(e))
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    dst = MEDIA / f"{prefix}{ext}"
+    dst.write_bytes(data)
+    return _finish_asset(i, bid, recipe_id, recipe, seed, wf, dst, None, None, eff.get("steps"), t0)
 
 
 def _upload_ref(asset_id: int | None) -> str | None:

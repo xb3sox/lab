@@ -52,6 +52,11 @@ services:
       # Local Kokoro TTS (compose/apps/tts) — used by the render job for voiceover.
       TTS_URL: ${TTS_URL:-http://tts:8880}
       TTS_API_KEY: ${TTS_API_KEY:-}
+      # Free-tier cloud lanes (cloudgen.py); empty = not configured (fail closed). Keys live in the
+      # encrypted archive until the budget gate exists (AGENTS.md).
+      CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      HF_TOKEN: ${HF_TOKEN:-}
       TTS_VOICE: ${TTS_VOICE:-af_heart}
       # Local Whisper ASR (container whisper-asr) — burned-in subtitles for rendered shorts.
       WHISPER_URL: ${WHISPER_URL:-http://whisper-asr:9000}

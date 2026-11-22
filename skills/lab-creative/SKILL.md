@@ -10,7 +10,8 @@ GPU lock, provenance, QC and the review queue. Do not call ComfyUI directly, and
 ComfyUI MCP: that would be a second driver.
 
 ## Hard rules 🚫
-- **Zero cost.** Use only recipes with `runnable: true` from `GET /recipes`. Never call paid tools for
+- **Zero cost.** Use only recipes with `runnable: true` from `GET /recipes`. Never use unofficial/reverse-engineered
+  wrappers (e.g. VibesAI-api: Meta session cookies, likely ToS breach). Never call paid tools for
   generation: Higgsfield, Comfy Cloud, kie/fal/Replicate/WaveSpeed, Blender `generate_3d`, or any
   `partner_*` node. If the user wants a paid lane, stop and ask; budgets come first (`AGENTS.md`).
 - **Licence.** The recipe `licence` must be on the allowlist (openrail++, apache-2.0,
@@ -39,6 +40,8 @@ recipe, params and seed give the same `workflow_sha256`.
 | editorial or cinematic still, finer detail | `photo-zimage` | slow (about 5 min), better fidelity |
 | same person/look across shots | `character-sdxl` + `ref_asset_id` (`ref_weight` 0.5 default; higher copies the scene) | about 2.5 min |
 | animate a still (2 s, 512x640, WebM) | `motion-ltxv` + `ref_asset_id` | about 9 min; describe the camera move |
+| higher-quality still, no local GPU | `photo-flux-cf` (Cloudflare free tier, FLUX-schnell) | needs `CF_ACCOUNT_ID`+`CF_API_TOKEN`; errors (never bills) after 10k Neurons/day |
+| higher-quality motion | `motion-ltxv13b-hf` (HF ZeroGPU, 5 GPU-min/day) | refused until the LTXV 0.9.8 licence is reviewed; needs `HF_TOKEN` |
 | 4x upscale of an approved still | `POST /creator/upscale/{asset_id}` (Real-ESRGAN) | about 2.3 GB VRAM |
 | music bed | `POST /creator/music` (ACE-Step) | evicts image models; batch music separately |
 | voice | Kokoro TTS (CPU) | no GPU |
