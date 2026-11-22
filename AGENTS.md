@@ -177,9 +177,11 @@ the old `lab-dns-run.ps1` wrapper is gone.
   external repository is unrecoverable.
 - `scripts/kuma-watchdog.ps1` watches the edge (every vhost through Caddy) and the backup state;
   `scripts/backup-monitor.ps1` pushes freshness to Kuma every 15 min.
-- Offsite restic is NOT yet live: `scripts/backup-offsite.ps1 -Repo <target> -Init -Check` is ready but
-  no external repository exists (cloud authorization pending). One disk = total loss until then.
-  Never claim backups are offsite.
+- Offsite restic is NOT yet live. The repository is initialised at `rclone:gdrive:lab-restic` and rclone
+  is authorized, but rclone's **shared** Google client_id is rate-limited (403 RATE_LIMIT_EXCEEDED) and
+  is being retired during 2026; a private OAuth client_id must be configured for the `gdrive` remote
+  before `scripts/backup-offsite.ps1 -Repo rclone:gdrive:lab-restic -Check` can ship a snapshot. Task
+  `lab-offsite` exists but is **disabled** until then. One disk = total loss; never claim offsite works.
 
 ## Blockers — user-owned, do not attempt
 

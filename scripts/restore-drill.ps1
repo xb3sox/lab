@@ -11,11 +11,12 @@
 #   C:\lab\scripts\restore-drill.ps1 -Stamp 20261122-0419
 param(
   [string]$Stamp = '',
+  [string]$Staging = 'D:\lab-data\backups\staging',
   [string]$Image = 'pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd',
   [string]$Container = 'pg-drill'
 )
 $ErrorActionPreference = 'Stop'
-$staging = 'D:\lab-data\backups\staging'
+$staging = $Staging
 
 if (-not $Stamp) {
   $Stamp = (Get-ChildItem $staging -Filter 'pg-*.sql.gz' | Sort-Object LastWriteTime |
