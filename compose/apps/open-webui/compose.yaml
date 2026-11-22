@@ -6,7 +6,7 @@ networks:
 
 services:
   open-webui:
-    # Locally built from the official v0.13.3 release tarball (compose/apps/open-webui/Dockerfile):
+    # Locally built from the official v0.13.4 release tarball (compose/apps/open-webui/Dockerfile):
     # the published ghcr.io/open-webui/open-webui layers cannot be fetched from this host (two large
     # blobs loop on "Retrying" forever, small ones succeed), so the project's own Dockerfile is built
     # against Docker Hub bases instead. No registry digest to pin: same documented exception as
@@ -18,7 +18,7 @@ services:
       dockerfile: Dockerfile
       args:
         OPEN_WEBUI_VERSION: "0.13.3"
-        BUILD_HASH: "v0.13.3-local"
+        BUILD_HASH: "v0.13.4-local"
         BUILD_CHANNEL: "local"
     container_name: open-webui
     restart: unless-stopped

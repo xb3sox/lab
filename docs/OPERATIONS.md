@@ -346,12 +346,16 @@ UI is now behind Caddy `basic_auth`.
 |---|---|---|---|
 | uptime-kuma | `1.23.17-alpine` (EOL line) | `2-slim@sha256:f2a9bc85…` = 2.5.12 | 9 (9) -> 11 (6) |
 | n8n | `2.47.7` | `2.48.7@sha256:fabce3e9…` | 0 (0) -> 0 (0) |
+| open-webui | `local` v0.13.3 | `local` v0.13.4 (rebuilt from the upstream tag) | 13 (4) -> **13 (4)** — no change |
 
 Kuma 1.23 was EOL (no future fixes) and its heartbeat DB migrated cleanly (18/18 monitors, "Aggregate
 Table Migration Completed"); the 2-slim base carries two more CRITICALs but two fewer *fixable* ones and
 will keep receiving fixes. Pre-migration DB snapshot: `D:\lab-data\backups\pre-kuma2\kuma-pre2.db`.
 `postiz` was already at upstream `:latest` (`sha256:2ddef321…` unchanged) — its 12 fixable CRITICALs
 have no published fix. `pgvector` has no newer PG17 build. ComfyUI stays stopped/isolated.
+open-webui was rebuilt from v0.13.4 (BUILD_HASH `v0.13.4-local`, image `05924e37…`, healthy, chat 200) but
+its 4 fixable CRITICALs survive the release bump — they live in the pinned base images/dependency tree,
+not in the app code. Rolling back is `docker tag open-webui:local-0.13.3 open-webui:local` + recreate.
 
 ### Historical rounds (superseded by the table above; kept for the bump history)
 

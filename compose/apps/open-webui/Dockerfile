@@ -55,7 +55,7 @@ RUN apk add --no-cache git curl
 # LOCAL BUILD ADAPTATION 1/2: upstream expects the repository as the build context (`COPY . .`).
 # This context is the compose directory only, so the official release tarball is fetched here.
 # GitHub is fast from this host; ghcr.io blob fetches are not (see the header).
-ARG OPEN_WEBUI_VERSION=0.13.3
+ARG OPEN_WEBUI_VERSION=0.13.4
 RUN curl -fsSL -o /tmp/open-webui.tar.gz \
       "https://github.com/open-webui/open-webui/archive/refs/tags/v${OPEN_WEBUI_VERSION}.tar.gz" \
  && tar -xzf /tmp/open-webui.tar.gz -C /app --strip-components=1 \
