@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "_why": "Services parked by policy (on demand). scripts/selftest.ps1 and scripts/kuma-watchdog.ps1 read this file so a deliberately stopped service is not reported as an outage, and so the intended state is written down in one place instead of being inferred. Start one with: C:\\lab\\scripts\\stack.ps1 -Action start -Mode <name>. Remove the entry when a service returns to always-on.",
+  "_updated": "2026-11-22",
+  "parked": [
+    "postiz",
+    "temporal",
+    "twenty",
+    "twenty-worker",
+    "browserless",
+    "comfyui"
+  ],
+  "vhosts": {
+    "postiz.lab.internal": 502,
+    "twenty.lab.internal": 502
+  }
+}

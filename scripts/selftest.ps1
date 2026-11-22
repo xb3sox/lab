@@ -79,10 +79,26 @@ Step 'compose render (4 projects)' {
 }
 
 # ---- c. container count and health ---------------------------------------------------------
-Step 'containers >=22 / none unhealthy' {
-    $n = @(docker ps -q).Count
+# Parked services are declared in config/lab-tier.json (on-demand policy). A parked service is not
+# an outage; it lowers the expected floor and flips its vhost expectation to 502 below.
+$parked = @()
+$tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'
+if (Test-Path $tierPath) {
+    try {
+        $tier = Get-Content $tierPath -Raw | ConvertFrom-Json
+        $parked = @($tier.parked)
+    } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
+}
+$minContainers = 23 - $parked.Count   # 23 lab services declared across the 4 projects
+Step 'containers / none unhealthy' {
+    $labRunning = @(docker ps --format '{{.Label "com.docker.compose.project"}}' |
+        Where-Object { $_ -in @('core', 'work', 'heavy', 'apps') })
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
-    if ($n -lt 22) { return "expected at least 22 containers, found $n" }
+    if ($labRunning.Count -lt $minContainers) { return "expected at least $minContainers lab containers ($($parked.Count) parked), found $($labRunning.Count)" }
+    $running = @(docker ps --format '{{.Names}}')
+    foreach ($p in $parked) {
+        if ($running -contains $p) { return "parked service '$p' is running - start it deliberately or drop it from config/lab-tier.json" }
+    }
     if ($unhealthy.Count) { return "unhealthy: $($unhealthy -join ',')" }
     return $null
 }
@@ -127,6 +143,12 @@ $vhosts = [ordered]@{
     'stats.lab.internal'   = 200
     'watch.lab.internal'   = 401   # Caddy basic_auth (changedetection has no app-level auth)
     'chat.lab.internal'    = 200
+}
+# Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json), not their app code.
+if ($tier -and $tier.vhosts) {
+    foreach ($p in $tier.vhosts.PSObject.Properties) {
+        if ($vhosts.Contains($p.Name)) { $vhosts[$p.Name] = [int]$p.Value }
+    }
 }
 if ($SkipLive) {
     Skip 'live vhosts (13)'
