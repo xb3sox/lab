@@ -117,7 +117,7 @@ $vhosts = [ordered]@{
     'lab.internal'     = 200
     'kuma.lab.internal'    = 302
     'vault.lab.internal'   = 200
-    'n8n.lab.internal'     = 200
+    'n8n.lab.internal'     = 401   # Caddy basic_auth; /webhook/* is exempt by contract
     'factory.lab.internal' = 401
     'postiz.lab.internal'  = 307
     'llm.lab.internal'     = 401
@@ -125,7 +125,7 @@ $vhosts = [ordered]@{
     'twenty.lab.internal'  = 200
     'search.lab.internal'  = 200
     'stats.lab.internal'   = 200
-    'watch.lab.internal'   = 200
+    'watch.lab.internal'   = 401   # Caddy basic_auth (changedetection has no app-level auth)
     'chat.lab.internal'    = 200
 }
 if ($SkipLive) {

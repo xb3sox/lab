@@ -104,11 +104,13 @@ Capability URLs live in `D:\lab-data\exports\kuma-push.json` (ACL-locked, never 
 | RAG schema | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | vector(1024) + HNSW index |
 | Nightly dump | newest `D:\lab-data\backups\staging\pg-*.sql.gz` | contains `CREATE EXTENSION IF NOT EXISTS vector` |
 | Backup freshness + task | `Get-ChildItem D:\lab-data\backups\staging\pg-*.sql.gz \| Sort LastWriteTime -Desc \| Select -First 1` and `Get-ScheduledTaskInfo lab-backup` | dump `< 26 h` old and `> 1 KB`; task `LastTaskResult = 0x0`, `StartWhenAvailable=True`, `WakeToRun=True`, battery conditions `False` |
-| Backup coverage | `Get-ChildItem D:\lab-data\backups\staging -Filter 'dir-*-<stamp>.tar.gz'` | `dir-` tars for `temporal`, `postiz`, `data`, `meta`, `content-factory`, `comfyui`, `changedetection`, `whisper`, `phoenix`, `perplexica`, `open-webui`, `twenty` next to the `vol-` tars (measured on the 2026-11-15 20:45 run, which already has `dir-twenty-*` and `dir-whisper-*`; the model is covered since `dir-whisper-20261116-0012.tar.gz` — 446.8 MB, verified to contain `whisper/ggml-small.bin`; earlier dumps were empty) |
+| Backup coverage | `Get-ChildItem D:\lab-data\backups\staging -Filter '*-<stamp>*'` | one generation per stamp: `pg-`, `counts-`, `sqlite-`, `vol-*`, `dir-*`, `secrets-`, `repo-*.bundle`. `dir-` tars cover temporal, postiz, data, meta, content-factory, comfyui, changedetection, phoenix, perplexica, open-webui, twenty, searxng. Models (`whisper`, ollama, comfyui weights) are excluded on purpose: re-downloadable, and they define recovery time, not integrity |
+| Secrets artifact | `Get-ChildItem D:\lab-data\backups\staging\secrets-*.tar.gz.aes` | encrypted with `D:\lab-data\exports\restic-pass.txt`; decrypt with `pwsh -File scripts\lab-secrets.ps1 -Mode Decrypt -In <file> -Dest <dir>`; contains 22 allowlisted files and **must not** contain `restic-pass.txt` |
+| Consistent SQLite | `tar -tzf sqlite-<stamp>.tar.gz` | `kuma.db`, `vaultwarden-db.sqlite3`, `open-webui.db`, each a `VACUUM INTO` copy whose `integrity_check` printed `ok` during the backup |
 | Tenant DBs (new) | `docker exec postgres psql -U postgres -tAc "select datname from pg_database where datname in ('twenty','umami')"` | `twenty`, `umami` (created by `scripts/new-tenant.ps1`) |
 | searxng secret | `Test-Path D:\lab-data\searxng\settings.yml` and `docker inspect searxng --format '{{json .Mounts}}'` | live file exists (generated host-side, `server.secret_key` = `SEARXNG_SECRET`, gitignored, ACL-locked) and is mounted writable over `/etc/searxng/settings.yml`; `config/searxng/settings.yml` is the template with `ultrasecretkey` |
 | Secret ACLs | `Get-Acl C:\lab\compose\work\.env`, `Get-Acl D:\lab-data\backups\staging` | only `Administrators`, `SYSTEM`, `<user>`; no `Authenticated Users`/`Users`; `InheritanceFlags` off |
-| Restore drill | `pwsh -File C:\lab\scripts\restore-drill.ps1` | `RESTORE DRILL PASSED`, counts equal live |
+| Restore drill | `pwsh -File C:\lab\scripts\restore-drill.ps1` | `RESTORE DRILL PASSED`: postgres restored into a throwaway container and compared to `counts-<stamp>.json` (dump-time counters, not live), all SQLite copies `integrity_check=ok`, secrets archive decrypts and carries `N8N_ENCRYPTION_KEY`, git bundle verifies. **Verified 2026-11-22 04:21** on generation `20261122-0419` — transcript `D:\lab-data\reports\restore\drill-20261122-042125.txt` (31 s) |
 
 ### RAG pipeline
 | Phase | Command | Expected |
@@ -131,7 +133,7 @@ Capability URLs live in `D:\lab-data\exports\kuma-push.json` (ACL-locked, never 
 |---|---|---|
 | CLI | `C:\lab\scripts\verify-live.ps1 -Url https://example.com -Expect "Example Domain"` | `PASS`, exit 0 |
 | CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
-| Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` |
+| Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` from the workflow itself (`{"ok":false,"reason":"unauthorized"}`, **no** `WWW-Authenticate` header). Since 2026-11-22 the n8n vhost is Caddy `basic_auth` gated but `/webhook/*` is exempt by matcher — keep it that way or the contract breaks |
 | Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and both workers' `settings->>'errorWorkflow'` equal the error-handler row's id |
 | Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 13 live vhosts through Caddy (8 original + twenty, search, stats, watch, chat; state `kuma-watchdog.edge.state`) |
 
@@ -295,7 +297,7 @@ on the next `/creator/providers` call after the env var exists and content-facto
 
 ---
 
-## Image CVE ledger — scan 2026-11-16 (Trivy 0.58.1)
+## Image CVE ledger — scan 2026-11-22 (Trivy 0.58.1)
 
 Method: `scripts/scan-images.ps1` (pinned `aquasec/trivy:0.58.1`, cached vuln DB in the `trivy-cache` volume).
 Earlier rounds pulled Docker Hub/mcr images remotely and scanned `ghcr.io/*` or locally built tags from a
@@ -316,10 +318,31 @@ below is the 20-image total plus that one row (a full re-run of `scan-images.ps1
 Scanned by image id through the Docker socket (`trivy image --image-src docker --skip-db-update`), which is
 seconds per image instead of minutes: no registry pulls, no `docker save`, DB cached in `trivy-cache`.
 
-**Refresh 2026-11-16 08:53 — full re-scan of all 23 containers (`scripts\scan-images.ps1`):**
-**158 CRITICAL (120 fixable) / 4162 HIGH over 23 images.** Round-10 then bumped umami (13 -> 0
-criticals), so the current roll-up is **145 CRITICAL (107 fixable) / 4056 HIGH** — see the Round-10
-section below. New rows since the 21-image set:
+**Authoritative refresh 2026-11-22 04:49 — full re-scan of all 23 lab images by image id
+(`scripts\scan-images.ps1`, cached DB): 165 CRITICAL (126 fixable) / 4426 HIGH.**
+Raw JSON: `D:\lab-data\reports\trivy\20261122-0419\`. A non-zero exit from `scan-images.ps1` is the
+documented signal ("a CRITICAL has a fix available"), not a script failure.
+
+| image | CRITICAL | fixable | HIGH |
+|---|---|---|---|
+| comfyui (stopped, isolated) | 117 | 100 | 2108 |
+| postiz | 15 | 12 | 399 |
+| open-webui | 13 | 4 | 459 |
+| uptime-kuma 1.23 (EOL) | 9 | 9 | 122 |
+| postgres (pgvector pg17) | 4 | 1 | 139 |
+| changedetection | 4 | 0 | 126 |
+| whisper-asr / tts / content-factory | 1 each | 0 | 104 / 353 / 344 |
+| phoenix / twenty (+worker) / n8n / umami / litellm / ollama / caddy | 0 | 0 | 89 / 76 / 18 / 5 / 3 / 3 / 2 |
+| browserless, garage, redis, searxng, temporal, vaultwarden | 0 | 0 | 0 |
+
+Fixable owners in order: **comfyui 100, postiz 12, uptime-kuma 9, open-webui 4, postgres 1**.
+ComfyUI is stopped and `basic_auth`-gated pending migration, so its 100 fixable criticals are not
+reachable through any listener right now. `changedetection`'s 4 are unfixable in 0.70.3 and its admin
+UI is now behind Caddy `basic_auth`.
+
+### Historical rounds (superseded by the table above; kept for the bump history)
+
+New rows since the 21-image set:
 `content-factory:0.1.0` **1 / 0 / 281** (was 0 / 0 / 47 — the jump is the render dependency chain:
 ffmpeg 7.1.5, libass9, fonts-dejavu-core from Debian 13; the single CRITICAL is no-fix libxml2) and
 `tts` (Kokoro, `hwdsl2/kokoro-server@sha256:f4d8160c…`) **1 / 0 / 291** (same no-fix

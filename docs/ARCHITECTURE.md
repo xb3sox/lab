@@ -259,18 +259,24 @@ sleeping host still runs it late. Last verified run: 2026-11-15 20:45 (dump 376,
 
 | Layer | Target | Frequency | Status |
 |---|---|---|---|
-| `pg_dumpall` + volume/host tars | `D:\lab-data\backups\staging` | nightly 03:00 | **working** |
-| restic repo (encrypted) | external USB 2 TB | nightly | not built |
-| rotated copy | second USB, off-site | weekly | not built |
-| restore test | fresh pgvector container + last dump | quarterly | **PASSED 2026-11-15** on the 20:45 dump: 6 DBs, vector 0.8.7, 50 chunks / 1 source / 3 workflows, all equal live. Re-run after every schema change |
+| `pg_dumpall` + consistent SQLite + volume/host tars + encrypted secrets + git bundle | `D:\lab-data\backups\staging` | nightly 03:00 | **working** |
+| restic repo (encrypted) | external target (chosen: Google Drive; authorization pending) | nightly | not built |
+| rotated copy | second external copy | weekly | not built |
+| restore test | throwaway pgvector container + SQLite + secrets + bundle | after every schema change | **PASSED 2026-11-22 04:21** on generation `20261122-0419`: 6 DBs, vector 0.8.7, 50 chunks / 1 source / 3 workflows, three SQLite copies `integrity_check=ok`, secrets archive decrypts with the n8n key present, `git bundle verify` ok — transcript `D:\lab-data\reports\restore\drill-20261122-042125.txt` (31 s) |
 
 Restore drill: `scripts/restore-drill.ps1` loads the newest dump into a throwaway `pgvector` container,
 filters the two superuser lines (`DROP ROLE IF EXISTS postgres;` / `CREATE ROLE postgres;`, both
 impossible in a fresh cluster), restores with `ON_ERROR_STOP`, and compares DB list +
-`rag_chunks`/`rag_sources`/`workflow_entity` counts with live.
+`rag_chunks`/`rag_sources`/`workflow_entity` counts against `counts-<stamp>.json` captured at dump
+time (not against live counters, which legitimately move between 03:00 and the drill). It also opens
+every SQLite copy, decrypts the secrets archive, and verifies the git bundle.
 
 Same physical disk as the data, so this survives corruption and mistakes, **not** disk
-failure or theft. RPO 24 h · RTO 2–4 h. Offsite restic/USB is user-owned and not done.
+failure or theft. RPO 24 h for logical data · RTO 2–4 h (unmeasured end-to-end) · **RPO is total loss
+for the host** until the external restic repository exists. That repository and its offline password
+are the missing half: `backup-offsite.ps1 -Repo <target> -Init -Check` is ready and waiting on the
+cloud authorization; the password lives at `D:\lab-data\exports\restic-pass.txt` and must also be
+stored offline.
 
 ### Scheduled tasks
 
@@ -507,9 +513,9 @@ You need these before you start; two of them are **not** in git.
 
 | Input | What it is | Where it comes from |
 |---|---|---|
-| **Repo** | `C:\lab` at branch `main` | `git clone <private-url> C:\lab` **or** a copy of the old `C:\lab`. This repo has **no git remote configured** (`git -C C:\lab remote -v` is empty), so there is no URL to clone unless one was added since. Change the path to `C:\lab`: every script hardcodes it. |
-| **Backups** | `D:\lab-data\backups\staging`: `pg-<stamp>.sql.gz` + `vol-*.tar.gz` + `dir-*.tar.gz` | nightly task `lab-backup` (03:00); `backup-monitor` (15 min) flips the Kuma `backup-freshness` monitor DOWN when the newest dump is >26 h and **restarts the task itself** if it is not running. Copy the whole folder. |
-| **Secrets list** | the 8 `.env` files plus `auth.caddyfile`, `garage.toml` and the generated searxng settings (**Step 2.2**) + `D:\lab-data\exports\*` (account credentials, `root.crt`, Telegram token/chat) + the Telegram bot token/chat id | offline copy. Not in git, **not in the backups**. |
+| **Repo** | `C:\lab` at branch `feat/lab-ui` (52 commits ahead of `main`; verified 2026-11-22) | `git clone https://github.com/xb3sox/lab.git C:\lab` — the remote **is** configured (`origin`, private repo) — then check out the working branch, or restore from `repo-<stamp>.bundle` in the backup generation (`git clone repo-<stamp>.bundle C:\lab`). Change the path to `C:\lab`: every script hardcodes it. |
+| **Backups** | `D:\lab-data\backups\staging`: `pg-<stamp>.sql.gz`, `counts-<stamp>.json`, `sqlite-<stamp>.tar.gz`, `vol-*.tar.gz`, `dir-*.tar.gz`, `secrets-<stamp>.tar.gz.aes`, `repo-<stamp>.bundle` | nightly task `lab-backup` (03:00); `backup-monitor` (15 min) flips the Kuma `backup-freshness` monitor DOWN when the newest dump is >26 h and restarts the task if it is not running. Copy the whole folder — it is a self-sufficient generation. |
+| **Secrets list** | the 8 `.env` files plus `auth.caddyfile`, `garage.toml` and the generated searxng settings (**Step 2.2**) + `D:\lab-data\exports\*` (account credentials, `root.crt`, Telegram token/chat) + `restic-pass.txt` | not in git. Since 2026-11-22 they are **inside the encrypted `secrets-<stamp>.tar.gz.aes`** in every backup generation (allowlist, built by `scripts/lab-secrets.ps1`, encrypted with the restic password). `restic-pass.txt` is deliberately excluded — it is the key, and it must exist offline. |
 
 Also have: model weights (**Step 4.1**), and the Tailscale account that owns the old tailnet.
 
@@ -1253,7 +1259,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | 11 | **Restored dump carries role passwords** | container `POSTGRES_PASSWORD` only matters at `initdb`; the dump's hashes win | keep the restored `.env` secrets identical, or `ALTER ROLE` afterwards |
 | 12 | **Tenant dirs are fragments** | files under `apps/` are pulled into the `apps` project by `include`; running `docker compose --project-directory ...\apps\<tenant> up` starts a **second** project and collides on `container_name` | use `stack.ps1 up <tenant>` or `--project-directory ...\apps up -d <service>`; never add `name:` to a fragment (volume rename) |
 | 13 | **Docker VHD is not backed up** | volumes live in `docker_data.vhdx` on `C:`; only the `vol-*` tars are restorable | the tars + `pg_dumpall` are the restore path, and they are on the same disk |
-| 14 | **Offsite does not exist** | one disk failure loses everything; RPO 24 h | do not claim otherwise; offsite USB/restic is user-owned and not built |
+| 14 | **Offsite does not exist** | one disk failure loses everything | do not claim otherwise; the generation itself is complete and drill-verified (2026-11-22), but the external restic repository is waiting on cloud authorization |
 | 15 | **`core_data` has no internet** | containers only on `data` cannot pull models/updates | that is the design: pull through `core_edge` (ollama/litellm are on `edge`) |
 
 ---

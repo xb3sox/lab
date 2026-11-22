@@ -45,6 +45,12 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
 - content-factory auth is `x-api-key` (or the `cf_token` cookie set out of band), never `?token=`:
   the query form was removed because it leaked the token into logs and browser history. `/health` and
   `/health/comfy` are the only unauthenticated routes.
+- Gate vhosts without app-level auth at Caddy: `n8n` (except `/webhook/*`, which carries its own
+  `x-verify-key`) and `watch` are behind the `(lab-auth)` snippet in `config/caddy/auth.caddyfile`.
+  Gate new tenants the same way instead of trusting the app's default login. n8n must keep a claimed
+  owner: `isInstanceOwnerSetUp` must be `true` (`n8n audit` + `/rest/settings` prove it).
+- Paid/external provider keys stay out of the plaintext `.env` while there is no budget gate; the
+  encrypted archive is the store. Keep ComfyUI on demand.
 - Validate before any restart: `scripts/lint.ps1` clean and
   `docker compose --project-directory C:\lab\compose\<stack> config --quiet` exits 0.
 - Do not rebuild or re-architect. Add capability, keep one tool per job (no second workflow
@@ -89,7 +95,15 @@ ledger. Read them there, do not copy them into another file. Tables: `README.md`
 - Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`,
   `telegram-bot.txt` / `telegram-chat.txt`, and `healthchecks-ping.txt` (the external canary's ping
   URL — anyone holding it can suppress a host-death alert by faking pings).
-- DeepSeek + Gemini keys are NOT set. When added: `compose/work/.env`, then restart `litellm`.
+- `D:\lab-data\exports\restic-pass.txt` — restic repository password. **The one secret that must also
+  live offline.** It is deliberately NOT inside the encrypted secrets archive. All of the above are
+  packaged (encrypted) by `scripts/lab-secrets.ps1` into `secrets-<stamp>.tar.gz.aes` in the nightly
+  staging, using this file as the passphrase.
+- Cloud and paid provider keys are DISABLED as of 2026-11-22 (spending lock): the values were removed
+  from the plaintext `.env` files and exist only in the encrypted secrets archive. `PUBLISH_DRY_RUN=1`.
+  Re-enabling any lane is a deliberate act: decrypt the archive, restore one key, and enforce a budget
+  first. `N8N_BLOCK_ENV_ACCESS_IN_NODE` stays `false` because both workflows read `$env.*` through
+  expressions; migrating them to n8n credentials is the documented follow-up.
 - ACLs: every secret file, `D:\lab-data\exports` and `backups\staging` is inheritance-disabled and
   granted only to `Administrators`, `SYSTEM`, the interactive user. Re-apply after creating one:
   `icacls <path> /inheritance:r /grant:r "BUILTIN\Administrators:(F)" "NT AUTHORITY\SYSTEM:(F)" "$env:USERNAME:(F)"`.
@@ -106,6 +120,8 @@ pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, ex
 pwsh -File C:\lab\scripts\stack.ps1 status    # health + RAM per container
 pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify   # agent toolchain: servers + skills, per agent
 pwsh -File C:\lab\scripts\e2e.ps1 -Verify           # CLI probes + MCP registration + live DSH status
+pwsh -File C:\lab\scripts\restore-drill.ps1         # newest generation: postgres + sqlite + secrets + bundle
+pwsh -File C:\lab\scripts\lab-secrets.ps1           # rebuild the encrypted secrets artifact into staging
 ```
 
 Then work through `docs/OPERATIONS.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
@@ -114,14 +130,27 @@ the old `lab-dns-run.ps1` wrapper is gone.
 
 ## Backups and restore drill
 
-- Nightly 03:00, task `lab-backup` -> `D:\lab-data\backups\staging`: `pg_dumpall --clean` + volume and
-  host-dir tars (pgdata excluded on purpose; the dump is the restore path), pruned after 7 days.
-  Manual: `scripts/backup.ps1`.
-- Restore drill: `pwsh -File C:\lab\scripts\restore-drill.ps1` must print `RESTORE DRILL PASSED`
-  with counts equal live. Re-run after any schema change.
-- `scripts/kuma-watchdog.ps1` is the only thing watching the backup task (stale/short dump or failed
-  `LastTaskResult`).
-- Offsite restic/USB is NOT done: one disk = total loss, RPO 24 h. Never claim backups are offsite.
+- Nightly 03:00, task `lab-backup` -> `D:\lab-data\backups\staging`, one stamped generation:
+  `pg-<stamp>.sql.gz` (pg_dumpall --clean; the restore path — pgdata is excluded on purpose),
+  `counts-<stamp>.json` (dump-time counters the drill compares against), `sqlite-<stamp>.tar.gz`
+  (consistent `VACUUM INTO` copies of kuma/vaultwarden/open-webui), `vol-*` and `dir-*` tars,
+  `secrets-<stamp>.tar.gz.aes` (encrypted gitignored secrets + operator credentials; see
+  `scripts/lab-secrets.ps1`), `repo-<stamp>.bundle` (git bundle of C:\lab). Prune is
+  completeness-guarded: it refuses to delete older generations if the newest one is missing an
+  artifact class. Manual: `scripts/backup.ps1`.
+- Restore drill: `pwsh -File C:\lab\scripts\restore-drill.ps1` must print `RESTORE DRILL PASSED`:
+  postgres restored into a throwaway container and compared to `counts-<stamp>.json` (dump-time, NOT
+  live), every SQLite copy must pass `integrity_check`, the secrets archive must decrypt with the
+  restic password and contain `N8N_ENCRYPTION_KEY`, and the git bundle must verify. Save the
+  transcript under `D:\lab-data\reports\restore\`. Re-run after any schema change.
+- The restic repository password (`D:\lab-data\exports\restic-pass.txt`) is the single secret that must
+  also exist OFFLINE. It is never inside the secrets archive (that would be circular). Lose it and the
+  external repository is unrecoverable.
+- `scripts/kuma-watchdog.ps1` watches the edge (every vhost through Caddy) and the backup state;
+  `scripts/backup-monitor.ps1` pushes freshness to Kuma every 15 min.
+- Offsite restic is NOT yet live: `scripts/backup-offsite.ps1 -Repo <target> -Init -Check` is ready but
+  no external repository exists (cloud authorization pending). One disk = total loss until then.
+  Never claim backups are offsite.
 
 ## Blockers — user-owned, do not attempt
 

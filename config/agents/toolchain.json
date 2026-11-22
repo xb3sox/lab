@@ -33,10 +33,11 @@
     "shadcn": {
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "shadcn@latest", "mcp"],
+      "args": ["-y", "shadcn@4.23.0", "mcp"],
       "env": {},
       "roles": ["design"],
-      "enabled": true
+      "enabled": true,
+      "_why": "Version pinned 2026-11-22 (was @latest = unpinned npm exec on the secrets host). Bump deliberately, then re-run sync-agents.ps1 and its -Verify."
     },
     "stitch": {
       "transport": "streamable-http",

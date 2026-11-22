@@ -8,12 +8,19 @@ monitored by Uptime Kuma. Counts, CVEs and monitor state are dated facts — see
 below. `open-webui` is a local build (`open-webui:local`) because its ghcr layers do not fetch from
 this host.
 
-## State at handoff (verified 2026-11-16, re-verify before trusting)
+## State at handoff (verified 2026-11-22 04:20, re-verify before trusting)
 
-- 23 containers in 4 compose projects (core, work, heavy, apps), none unhealthy; only Caddy publishes ports.
-- 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` 200, `factory` 401,
-  `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 307, `watch` 200,
-  `chat` 200 (open-webui, locally built).
+- 25 containers: 23 lab-managed in 4 compose projects (core, work, heavy, apps) + 2 foreign
+  (`turbostarter-*`, outside this repo, not managed here); none unhealthy; only Caddy publishes lab ports.
+- 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` **401** (Caddy
+  `basic_auth`; `/webhook/*` stays open because it carries its own `x-verify-key`), `factory` 401,
+  `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 200, `watch` **401**
+  (Caddy `basic_auth`), `chat` 200 (open-webui, locally built).
+- Spending is locked (2026-11-22): every external/paid provider key was removed from the plaintext
+  `.env` files into the encrypted secrets archive, `PUBLISH_DRY_RUN=1`, and `/creator/providers`
+  reports `configured:false` for all 13 api lanes; local lanes (kokoro, ace_step, comfyui) stay up.
+- ComfyUI is **on demand** (stopped since 2026-11-22, isolated pending migration); `stack.ps1 up heavy`
+  starts it. Its Kuma health monitor is expected to read DOWN while it is off.
 - 18 Uptime Kuma monitors, all UP including `open-webui`, `tts`, `factory-worker` (worker liveness,
   push) and `backup-freshness` (push). Host tasks: `lab-backup`, `lab-backup-monitor`,
   `lab-worker-watchdog`, `lab-kuma-watchdog`, `lab-dns`, and `lab-canary` (15 min heartbeat to
@@ -23,7 +30,9 @@ this host.
   PG17 build. Remaining fixable owners: ComfyUI 90 (local rebuild blocked by Docker VM memory, see
   `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), postiz 3, open-webui 4,
   postgres 1.
-- n8n 2.47.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`), publish-based sync.
+- n8n 2.47.7 (2.48.7 available), three active workflows (`error-handler`, `verify-live`, `rag-daily`),
+  publish-based sync. `n8n audit` 2026-11-22: only findings are "1 update available" and default
+  security settings; `executeCommand`/`localFileTrigger` are excluded.
 - Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.
 
@@ -142,13 +151,19 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 
 ## Open work, in priority order
 
-1. **ComfyUI image** — 106 CRITICAL on the abandoned ai-dock base, still answers without auth on
-   `core_gpu`. Real migration, needs a plan; compensating controls are documented in `docs/OPERATIONS.md`.
-2. **Offsite backup** — `D:\lab-data\backups` is local only, so one disk failure still loses everything
-   (trap: `docs/ARCHITECTURE.md` → Step 9 — Known traps, row 14). `scripts/backup-offsite.ps1` (restic
-   0.20, verified end to end against a temporary repo) is ready; what is missing is the USB drive, one
-   `-Init` run and a scheduled task. RPO stays 24 h until then.
-3. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
+1. **ComfyUI migration** — isolated 2026-11-22 (container stopped, on demand only, `basic_auth` in
+   front, no host port). The image is still the abandoned ai-dock base with its CVE load; the decision
+   (keep with compensating controls / rebuild on a current base / drop) is user-owned.
+2. **Offsite backup** — `D:\lab-data\backups` is still one disk (trap: `docs/ARCHITECTURE.md` →
+   Step 9 — row 14). The generation is now complete (dump + consistent SQLite + volume/dir tars +
+   encrypted secrets + repo bundle) and `scripts/restore-drill.ps1` passes against it
+   (`D:\lab-data\reports\restore\drill-*.txt`). What is missing is the external restic repository:
+   `scripts/backup-offsite.ps1 -Repo <target> -Init -Check` needs the cloud authorization for the
+   chosen target. RPO for host loss stays "total loss" until that repo exists.
+3. **Paid-lane budgets** — keys are disabled in plaintext until a budget gate exists (LiteLLM has no
+   `DATABASE_URL`, so there is no spend store). Restoring a lane means decrypting the secrets archive,
+   re-adding one key, and enforcing a cap first.
+4. **First-run UI setup (user, or ask before touching):** open-webui admin at `chat.lab.internal`
    (`ENABLE_SIGNUP=false`, so the first account is created there), Twenty workspace/admin at
    `twenty.lab.internal`, Umami default password change at `stats.lab.internal`, first changedetection
    watch at `watch.lab.internal`.
@@ -255,7 +270,13 @@ Same documented local-build exception as whisper. Earlier: `f48e846` hosts scrip
 - **Never** run `docker image prune` / `docker system prune --all`: digest-pinned images
   (`ghcr.io/...@sha256`, `@sha256`-only pins) are untagged in `docker images`, so prune treats them as
   dangling and deletes anything not currently running — and re-pulling a digest is unreliable here
-  (ghcr blobs throttled).
+  (ghcr blobs throttled). `trivy-cache` is **not** stale: `scripts/scan-images.ps1` creates and uses it.
+- `n8n` and `watch` are Caddy `basic_auth` gated (the same comfy/llm users). Never gate
+  `/webhook/*`: that path is the documented `verify-live` contract and carries `x-verify-key` itself.
+  Adding basic auth to `factory` would break every `n8n -> factory` call — do not.
+- The first TLS connection to a vhost right after `docker restart caddy` can fail on Windows clients
+  (schannel, no CRL in the internal CA). It is a client artifact, not a vhost fault: retry, or use
+  `curl -k` / `-SkipCertificateCheck`. `lab.internal` answered 200 on every subsequent probe.
 - Reclaiming disk is the *other* direction: the vhdx never shrinks on its own (it was 90.7 GB for 47.8 GB
   of data). Use `scripts/compact-docker-disk.ps1` elevated — it stops Docker Desktop, compacts, restarts,
   and every container comes back on its own (`restart: unless-stopped`).

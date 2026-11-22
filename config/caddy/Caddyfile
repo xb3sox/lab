@@ -32,6 +32,9 @@ vault.lab.internal {
 
 n8n.lab.internal {
 	import local
+	# POST /webhook/* keeps its own x-verify-key contract (OPERATIONS.md webhook row); gate the rest.
+	@ui not path /webhook/*
+	import lab-auth @ui
 	reverse_proxy n8n:5678
 }
 
@@ -82,5 +85,6 @@ stats.lab.internal {
 
 watch.lab.internal {
 	import local
+	import lab-auth *
 	reverse_proxy changedetection:5000
 }

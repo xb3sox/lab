@@ -43,7 +43,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "shadcn@latest",
+        "shadcn@4.23.0",
         "mcp"
       ],
       "env": {}

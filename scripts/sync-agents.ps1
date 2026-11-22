@@ -490,6 +490,23 @@ if ($Verify) {
   Sync-SupportLinks
   foreach ($k in $plan.Keys) { Sync-SkillLink $k $plan[$k] }
 
+  # A junction whose target vanished silently removes a skill from a client (seen 2026-11-22:
+  # genmedia pointed at a deleted scratch dir in 3 roots and no check noticed). Assert targets.
+  $junctionCount = 0
+  $dangling = @()
+  foreach ($t in $Tc.skills.targets) {
+    if (-not (Test-Path -LiteralPath $t)) { continue }
+    foreach ($d in Get-ChildItem -LiteralPath $t -Directory -Force -ErrorAction SilentlyContinue) {
+      if (-not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+      $junctionCount++
+      $target = (Get-Item -LiteralPath $d.FullName -Force).Target
+      if ($target -is [array]) { $target = $target[0] }
+      if (-not $target -or -not (Test-Path -LiteralPath $target)) { $dangling += "$($d.FullName) -> $target" }
+    }
+  }
+  foreach ($x in $dangling) { Fail-Sync "skill-junction dangling: $x" }
+  if ($dangling.Count -eq 0) { Ok "skill-junctions: $junctionCount resolve" }
+
   # Secret presence + rotation drift, generic over headerEnv declarations (values never printed).
   $dshServersV = $null
   $dshPathV0 = Join-Path $HOME '.dsh\dsh-mcp.json'

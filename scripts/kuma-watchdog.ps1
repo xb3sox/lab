@@ -68,15 +68,15 @@ $edgeSites = [ordered]@{
   'lab.internal'         = 200
   'kuma.lab.internal'    = 302
   'vault.lab.internal'   = 200   # / only: 401/407 is normal for /admin
-  'n8n.lab.internal'     = 200
+  'n8n.lab.internal'     = 401
   'factory.lab.internal' = 401
   'postiz.lab.internal'  = 307
   'llm.lab.internal'     = 401
   'comfy.lab.internal'   = 401
   'twenty.lab.internal'  = 200
   'search.lab.internal'  = 200
-  'stats.lab.internal'   = 307
-  'watch.lab.internal'   = 200
+  'stats.lab.internal'   = 200
+  'watch.lab.internal'   = 401
   'chat.lab.internal'    = 200   # open-webui (local build since 2026-11-16)
   # ask.lab.internal was removed with Vane (2026-11-15).
 }
