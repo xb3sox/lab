@@ -806,6 +806,9 @@ class ImgIn(BaseModel):
     engine: Literal["sdxl", "zimage"] = "sdxl"  # sdxl (fast) or zimage (quality)
     # Recipe id from recipes.py (GET /recipes); overrides `engine` when set.
     recipe: str | None = Field(default=None, min_length=1, max_length=100)
+    # Reference asset for recipes with needs_ref (character-sdxl, motion-ltxv).
+    ref_asset_id: int | None = Field(default=None, ge=1)
+    ref_weight: float | None = Field(default=None, ge=0, le=1.5)
 
 
 @app.get("/health")
@@ -889,9 +892,25 @@ def generate_image(i: ImgIn):
         raise HTTPException(400, str(e))
     seed = i.seed or int(time.time() * 1000) % 2**31
     prefix = f"cf_{bid}_{uuid.uuid4().hex[:8]}"
-    wf, out_node = creator_recipes.build(
-        recipe_id, prompt=i.prompt, seed=seed, prefix=prefix, width=i.width, height=i.height,
-        steps=i.steps, cfg=i.cfg, sampler=i.sampler, scheduler=i.scheduler)
+    ref = _upload_ref(i.ref_asset_id) if recipe.get("needs_ref") else None
+    if recipe.get("needs_ref") and not ref:
+        raise HTTPException(400, f"recipe {recipe_id} needs ref_asset_id")
+    # Request fields only override a recipe default when the caller changed them from ImgIn's
+    # own default, so each recipe keeps its tuned size/steps unless asked otherwise.
+    overrides = {k: getattr(i, k) for k in ("width", "height", "steps", "cfg", "sampler", "scheduler")
+                 if k in i.model_fields_set}
+    if i.ref_weight is not None:
+        overrides["ref_weight"] = i.ref_weight
+    if recipe_id in ("photo-sdxl", "photo-zimage"):   # legacy behaviour: request values always win
+        overrides = dict(width=i.width, height=i.height, steps=i.steps, cfg=i.cfg,
+                         sampler=i.sampler, scheduler=i.scheduler)
+    try:
+        wf, out_node = creator_recipes.build(recipe_id, prompt=i.prompt, seed=seed, prefix=prefix,
+                                             ref=ref, **overrides)
+    except creator_recipes.RecipeError as e:
+        raise HTTPException(400, str(e))
+    eff = {**recipe["defaults"], **overrides}          # what the graph was actually built with
+    width, height, steps = eff.get("width", i.width), eff.get("height", i.height), eff.get("steps", i.steps)
     src = None
     with _GPU_LOCK:                                  # one GPU job at a time: submit + poll as a unit
         try:
@@ -934,15 +953,18 @@ def generate_image(i: ImgIn):
             raise HTTPException(504, "comfy timeout")
 
     MEDIA.mkdir(parents=True, exist_ok=True)
-    dst = MEDIA / f"{prefix}.png"
+    dst = MEDIA / f"{prefix}{src.suffix.lower() or '.png'}"
     import shutil
     shutil.copyfile(src, dst)
-    # Objective QC (size, black/flat frame); a failure flags the asset, it never blocks review.
-    qc = creator_qc.safe(creator_qc.check_image, str(dst), width=i.width, height=i.height)
+    # Objective QC (size, black/flat/frozen); a failure flags the asset, it never blocks review.
+    if recipe.get("media") == "video":
+        qc = creator_qc.safe(creator_qc.check_video, str(dst))
+    else:
+        qc = creator_qc.safe(creator_qc.check_image, str(dst), width=width, height=height)
     run = f"{recipe_id}@{recipe['version']}"
     with db() as c, c.cursor() as cur:
         cur.execute("insert into asset(brand_id,prompt,file,width,height,steps) values(%s,%s,%s,%s,%s,%s) returning id",
-                    (bid, i.prompt, dst.name, i.width, i.height, i.steps))
+                    (bid, i.prompt, dst.name, width, height, steps))
         aid = cur.fetchone()[0]
         # Every generated asset carries its rights metadata before it can leave the lab.
         creator_provenance.record_asset(
@@ -954,6 +976,32 @@ def generate_image(i: ImgIn):
         c.commit()
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run, "seed": seed,
             "qc": qc, "seconds": round(time.time() - t0, 1)}
+
+
+def _upload_ref(asset_id: int | None) -> str | None:
+    """Upload a reference asset's image to ComfyUI's input dir; return the LoadImage name."""
+    if not asset_id:
+        return None
+    with db() as c, c.cursor() as cur:
+        cur.execute("select file from asset where id=%s", (asset_id,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, f"ref asset {asset_id} not found")
+    p = (MEDIA / str(row[0])).resolve()
+    if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+        raise HTTPException(400, f"ref asset {asset_id} has no file")
+    if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(400, f"ref asset {asset_id} is not an image")
+    name = f"cf_ref_{asset_id}{p.suffix.lower()}"          # stable name -> stable workflow hash
+    try:
+        r = COMFY_CLIENT.post("/upload/image", files={"image": (name, p.read_bytes(), "image/png")},
+                              data={"type": "input", "overwrite": "true"})
+        r.raise_for_status()
+        return str(_json_or_502(r, "comfy upload").get("name") or name)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(502, f"comfy upload: {_short(e.response)}")
+    except httpx.HTTPError as e:
+        raise _http_error(e, "comfy upload")
 
 
 @app.get("/recipes")
@@ -1081,7 +1129,7 @@ def review_page(request: Request):
         <button class=no>Reject</button></form></div>""")
     for i, brand, file, prompt in assets:
         cards.append(f"""<div class=card><div class=meta>{esc(str(brand))} · image #{i}</div>
-        <img src="/media/{esc(str(file))}"><div class=prompt>{esc(str(prompt))}</div>
+        {(f'<video src="/media/{esc(str(file))}" controls loop muted></video>' if str(file).lower().endswith(('.webm', '.mp4')) else f'<img src="/media/{esc(str(file))}">')}<div class=prompt>{esc(str(prompt))}</div>
         <form method=post action="/assets/{i}/review"><input type=hidden name=status value=approved>
         <button class=ok>Approve</button></form>
         <form method=post action="/assets/{i}/review"><input type=hidden name=status value=rejected>
@@ -1093,7 +1141,7 @@ h1{{font-size:18px;font-weight:600;margin:0 0 20px}}
 .card{{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:10px;padding:14px}}
 .meta{{font-size:12px;color:#8e8e93;margin-bottom:8px}}
 .body{{line-height:1.45;margin:0 0 10px}}.prompt{{font-size:12px;color:#636366;margin-bottom:10px}}
-img{{width:100%;border-radius:8px;margin-bottom:10px}}
+img,video{{width:100%;border-radius:8px;margin-bottom:10px}}
 form{{display:inline}}button{{font:13px system-ui;padding:7px 14px;border-radius:7px;border:0;margin-right:6px;cursor:pointer}}
 .ok{{background:#30d158;color:#000}}.no{{background:#2c2c2e;color:#eee}}
 .empty{{color:#8e8e93}}</style>

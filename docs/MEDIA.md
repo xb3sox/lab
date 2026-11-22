@@ -1863,6 +1863,14 @@ not flat (luma range < 24). Video (ready, not wired yet): `blackdetect` > 20 %, 
 `ebur128` outside −24..−9 LUFS. The result goes in `asset.qc`. A QC failure flags the asset and
 never blocks review.
 
+**Ref recipes (2026-11-22).** `character-sdxl` (IP-Adapter Plus SDXL + ViT-H, Apache-2.0; node
+`cubiq/ComfyUI_IPAdapter_plus@a0f451a`, GPL-3) and `motion-ltxv` (LTX-Video 2B Q4_K_M GGUF, RAIL-M; T5
+Q4_K_M; native LTXV nodes) take `ref_asset_id`, uploaded to ComfyUI as `cf_ref_<id>`. Measured on the
+GTX 1060: character 142 s, motion 522 s for 49 frames at 512x640. Pascal trap: IP-Adapter builds fp16
+K/V while ComfyUI computes fp32 (manual cast) -> dtype error; the recipe adds `ModelComputeDtype=fp16`.
+Custom nodes are pinned by commit in the heavy entrypoint (`node()` helper; GGUF `6ea2651`).
+Model hashes match the Hugging Face LFS oids (`models.sha256`).
+
 **Decisions (2026-11-22).** The official Comfy MCP is not registered: it would be a second ComfyUI
 driver, bypass `_GPU_LOCK`/provenance/review, and bring `install_node`/`partner_generate`.
 Freefield (MIT) is a reference only (its apps need 12–44 GB). Next, behind a benchmark: LTX-Video 2B

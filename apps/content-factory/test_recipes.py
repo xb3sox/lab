@@ -61,7 +61,7 @@ def test_unknown_recipe_is_refused():
 # ------------------------------------------------------------------ build + hash
 def test_build_fills_every_placeholder():
     for rid in recipes.RECIPES:
-        wf, out = recipes.build(rid, prompt="a red car", seed=42, prefix="cf_1_x")
+        wf, out = recipes.build(rid, prompt="a red car", seed=42, prefix="cf_1_x", ref="cf_ref_1.png")
         assert out in wf
         assert "{" not in json.dumps(wf).replace('{"', "").replace("{}", "")
 
@@ -204,3 +204,30 @@ def test_safe_turns_timeout_into_a_flag(monkeypatch):
         raise subprocess.TimeoutExpired("ffmpeg", 1)
     monkeypatch.setattr(qc, "_run", slow)
     assert not qc.safe(qc.check_video, "x.mp4")["ok"]
+
+
+# ------------------------------------------------------------------ ref recipes
+@pytest.mark.parametrize("rid", ["character-sdxl", "motion-ltxv"])
+def test_ref_recipes_refuse_without_a_reference(rid):
+    with pytest.raises(recipes.RecipeError, match="reference"):
+        recipes.build(rid, prompt="x", seed=1, prefix="p")
+
+
+def test_character_routes_the_model_through_ip_adapter():
+    wf, _ = recipes.build("character-sdxl", prompt="x", seed=1, prefix="p", ref="cf_ref_9.png")
+    assert wf["5"]["inputs"]["model"] == ["11", 0]
+    assert wf["10"]["inputs"]["image"] == "cf_ref_9.png"
+    assert wf["11"]["inputs"]["weight"] == 0.5 and wf["11"]["inputs"]["model"] == ["12", 0]
+
+
+def test_ltxv_length_is_8n_plus_1_and_dims_multiple_of_32():
+    wf, out = recipes.build("motion-ltxv", prompt="x", seed=1, prefix="p", ref="r.png")
+    i = wf["7"]["inputs"]
+    assert (i["length"] - 1) % 8 == 0 and i["width"] % 32 == 0 and i["height"] % 32 == 0
+    assert wf[out]["class_type"] == "SaveWEBM"
+
+
+def test_hash_ignores_the_webm_prefix_too():
+    a, _ = recipes.build("motion-ltxv", prompt="x", seed=1, prefix="a", ref="r.png")
+    b, _ = recipes.build("motion-ltxv", prompt="x", seed=1, prefix="b", ref="r.png")
+    assert recipes.workflow_sha256(a) == recipes.workflow_sha256(b)

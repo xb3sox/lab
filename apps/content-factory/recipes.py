@@ -31,6 +31,7 @@ LICENCE_ALLOWLIST: frozenset[str] = frozenset({
     "openrail++",      # SDXL / RealVisXL
     "apache-2.0",      # Z-Image-Turbo, Wan 2.2, ACE-Step, Kokoro
     "bsd-3-clause",    # Real-ESRGAN
+    "rail-m",          # LTX-Video 0.9 (Lightricks RAIL-M: commercial OK, use restrictions apply)
 })
 #: VRAM ceiling of the only GPU (GTX 1060 6 GB), minus headroom.
 VRAM_BUDGET_MB = 6000
@@ -77,6 +78,53 @@ def _zimage_graph() -> dict[str, dict]:
     }
 
 
+def _character_graph() -> dict[str, dict]:
+    """SDXL + IP-Adapter Plus: the reference image ({ref}) keeps the same person across shots."""
+    g = _sdxl_graph()
+    g["8"] = {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": "{clip_vision}"}}
+    g["9"] = {"class_type": "IPAdapterModelLoader", "inputs": {"ipadapter_file": "{ipadapter}"}}
+    g["10"] = {"class_type": "LoadImage", "inputs": {"image": "{ref}"}}
+    # Pascal runs fp16 weights with fp32 compute, but IP-Adapter builds fp16 K/V -> dtype clash.
+    # Computing this graph in fp16 matches them (~2x slower on a GTX 1060, measured 213 s).
+    g["12"] = {"class_type": "ModelComputeDtype", "inputs": {"model": ["1", 0], "dtype": "fp16"}}
+    g["11"] = {"class_type": "IPAdapterAdvanced", "inputs": {
+        "model": ["12", 0], "ipadapter": ["9", 0], "image": ["10", 0], "clip_vision": ["8", 0],
+        "weight": "{ref_weight}", "weight_type": "linear", "combine_embeds": "concat",
+        "start_at": 0.0, "end_at": 1.0, "embeds_scaling": "V only"}}
+    g["5"]["inputs"]["model"] = ["11", 0]
+    return g
+
+
+def _ltxv_graph() -> dict[str, dict]:
+    """LTX-Video 2B (GGUF) image-to-video: animates the reference still ({ref}) into a WebM clip."""
+    return {
+        "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "{unet}"}},
+        "2": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "{clip}", "type": "ltxv"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": "{vae}"}},
+        "4": {"class_type": "LoadImage", "inputs": {"image": "{ref}"}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "{prompt}", "clip": ["2", 0]}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "{negative}", "clip": ["2", 0]}},
+        "7": {"class_type": "LTXVImgToVideo", "inputs": {
+            "positive": ["5", 0], "negative": ["6", 0], "vae": ["3", 0], "image": ["4", 0],
+            "width": "{width}", "height": "{height}", "length": "{length}", "batch_size": 1,
+            "strength": 1.0}},
+        "8": {"class_type": "LTXVConditioning", "inputs": {
+            "positive": ["7", 0], "negative": ["7", 1], "frame_rate": "{fps}"}},
+        "9": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+        "10": {"class_type": "LTXVScheduler", "inputs": {
+            "steps": "{steps}", "max_shift": 2.05, "base_shift": 0.95, "stretch": True,
+            "terminal": 0.1}},
+        "11": {"class_type": "SamplerCustom", "inputs": {
+            "model": ["1", 0], "add_noise": True, "noise_seed": "{seed}", "cfg": "{cfg}",
+            "positive": ["8", 0], "negative": ["8", 1], "sampler": ["9", 0], "sigmas": ["10", 0],
+            "latent_image": ["7", 2]}},
+        "12": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}},
+        "13": {"class_type": "SaveWEBM", "inputs": {
+            "images": ["12", 0], "filename_prefix": "{prefix}", "codec": "vp9", "fps": "{fps}",
+            "crf": 30.0}},
+    }
+
+
 #: id -> recipe. ``workflow`` names the committed file in compose/heavy/workflows/.
 #: ``model`` maps a placeholder to (env var, default file name); ``sha256`` values
 #: come from ``compose/heavy/workflows/models.sha256``.
@@ -116,6 +164,48 @@ RECIPES: dict[str, dict[str, Any]] = {
         "cost": 0,
         "defaults": {"width": 768, "height": 768, "steps": 8},
         "min_steps": 8,
+    },
+    "character-sdxl": {
+        "version": 1,
+        "domain": "photo",
+        "tags": ["character", "consistent-person", "story", "series", "ad-still"],
+        "summary": "RealVisXL + IP-Adapter Plus: same person/look as a reference asset (ref_asset_id).",
+        "workflow": "character-sdxl.json",
+        "graph": _character_graph,
+        "out_node": "7",
+        "needs_ref": True,
+        "model": {"ckpt": ("COMFY_CKPT", "RealVisXL_V5.0_Lightning_fp16.safetensors"),
+                  "ipadapter": ("IPADAPTER_MODEL", "ip-adapter-plus_sdxl_vit-h.safetensors"),
+                  "clip_vision": ("CLIP_VISION", "CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors")},
+        "vram_mb": 6000,
+        "est_sec": 220,
+        "timeout_s": 600,
+        "licence": "openrail++",
+        "cost": 0,
+        "defaults": {"width": 768, "height": 960, "steps": 6, "cfg": 1.5,
+                     "sampler": "dpmpp_sde", "scheduler": "sgm_uniform", "negative": NEGATIVE,
+                     "ref_weight": 0.5},
+    },
+    "motion-ltxv": {
+        "version": 1,
+        "domain": "cinematic",
+        "tags": ["motion", "video", "i2v", "camera-move", "animate-still"],
+        "summary": "LTX-Video 2B GGUF: animates a still (ref_asset_id) into a ~2 s WebM clip.",
+        "workflow": "motion-ltxv.json",
+        "graph": _ltxv_graph,
+        "out_node": "13",
+        "needs_ref": True,
+        "media": "video",
+        "model": {"unet": ("LTXV_UNET", "ltx-video-2b-v0.9-Q4_K_M.gguf"),
+                  "clip": ("LTXV_CLIP", "t5-v1_1-xxl-encoder-Q4_K_M.gguf"),
+                  "vae": ("LTXV_VAE", "LTX-Video-VAE-BF16.safetensors")},
+        "vram_mb": 6000,
+        "est_sec": 600,
+        "timeout_s": 1800,
+        "licence": "rail-m",
+        "cost": 0,
+        "defaults": {"width": 512, "height": 640, "length": 49, "fps": 24, "steps": 25, "cfg": 3.0,
+                     "negative": "worst quality, blurry, jittery, distorted, watermark, text"},
     },
 }
 
@@ -159,6 +249,8 @@ MODEL_SHA256: dict[str, str] = {
         "fabcadd9330dcc4f9702063428d40b9d4d07168d8acefc819b8d1d9db466b3ec",
     "z-image-turbo-Q4_K_M.gguf":
         "4ab6bceb1f0b82c9e725f123848018eac662a6fc1d467c019e13e701afb7b55c",
+    "ltx-video-2b-v0.9-Q4_K_M.gguf":
+        "c78e0bdac228d646d490c711afbe052813f62d89837926fc2f4155890bc51a37",
 }
 
 
@@ -181,15 +273,23 @@ def _fill(node: Any, values: dict[str, Any]) -> Any:
     return node
 
 
-def build(recipe_id: str, *, prompt: str, seed: int, prefix: str, **params: Any) -> tuple[dict, str]:
-    """Return (API-format workflow, output node id) for one run. Unknown params are ignored."""
+def build(recipe_id: str, *, prompt: str, seed: int, prefix: str, ref: str | None = None,
+          **params: Any) -> tuple[dict, str]:
+    """Return (API-format workflow, output node id) for one run. Unknown params are ignored.
+
+    ``ref`` is the ComfyUI input-image name for recipes with ``needs_ref`` (required there).
+    """
     r = get(recipe_id)
+    if r.get("needs_ref") and not ref:
+        raise RecipeError(f"recipe {recipe_id!r} needs a reference image (ref_asset_id)")
     values: dict[str, Any] = dict(r["defaults"])
     values.update({k: v for k, v in params.items() if v is not None and k in r["defaults"]})
     if "min_steps" in r:
         values["steps"] = max(int(values["steps"]), r["min_steps"])
     values.update(model_files(recipe_id))
     values.update(prompt=prompt, seed=int(seed), prefix=prefix)
+    if ref:
+        values["ref"] = ref
     return _fill(r["graph"](), values), r["out_node"]
 
 
@@ -202,8 +302,7 @@ def workflow_sha256(workflow: dict) -> str:
     """sha256 over the canonical JSON of a built workflow, minus the per-run output prefix."""
     wf = copy.deepcopy(workflow)
     for node in wf.values():
-        if node.get("class_type") == "SaveImage":
-            node.get("inputs", {}).pop("filename_prefix", None)
+        node.get("inputs", {}).pop("filename_prefix", None)   # SaveImage / SaveWEBM per-run name
     blob = json.dumps(wf, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(blob).hexdigest()
 
@@ -219,5 +318,6 @@ def catalog() -> list[dict[str, Any]]:
             "models": {k: default for k, (_env_name, default) in r["model"].items()},
             "vram_mb": r["vram_mb"], "est_sec": r["est_sec"], "licence": r["licence"],
             "cost": r["cost"], "defaults": r["defaults"],
+            "needs_ref": bool(r.get("needs_ref")), "media": r.get("media", "image"),
         })
     return out

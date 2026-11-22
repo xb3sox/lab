@@ -1,5 +1,74 @@
 [
   {
+    "id": "character-sdxl",
+    "version": 1,
+    "domain": "photo",
+    "tags": [
+      "character",
+      "consistent-person",
+      "story",
+      "series",
+      "ad-still"
+    ],
+    "summary": "RealVisXL + IP-Adapter Plus: same person/look as a reference asset (ref_asset_id).",
+    "workflow": "character-sdxl.json",
+    "models": {
+      "ckpt": "RealVisXL_V5.0_Lightning_fp16.safetensors",
+      "ipadapter": "ip-adapter-plus_sdxl_vit-h.safetensors",
+      "clip_vision": "CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors"
+    },
+    "vram_mb": 6000,
+    "est_sec": 220,
+    "licence": "openrail++",
+    "cost": 0,
+    "defaults": {
+      "width": 768,
+      "height": 960,
+      "steps": 6,
+      "cfg": 1.5,
+      "sampler": "dpmpp_sde",
+      "scheduler": "sgm_uniform",
+      "negative": "blurry, low quality, watermark, text",
+      "ref_weight": 0.5
+    },
+    "needs_ref": true,
+    "media": "image"
+  },
+  {
+    "id": "motion-ltxv",
+    "version": 1,
+    "domain": "cinematic",
+    "tags": [
+      "motion",
+      "video",
+      "i2v",
+      "camera-move",
+      "animate-still"
+    ],
+    "summary": "LTX-Video 2B GGUF: animates a still (ref_asset_id) into a ~2 s WebM clip.",
+    "workflow": "motion-ltxv.json",
+    "models": {
+      "unet": "ltx-video-2b-v0.9-Q4_K_M.gguf",
+      "clip": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+      "vae": "LTX-Video-VAE-BF16.safetensors"
+    },
+    "vram_mb": 6000,
+    "est_sec": 600,
+    "licence": "rail-m",
+    "cost": 0,
+    "defaults": {
+      "width": 512,
+      "height": 640,
+      "length": 49,
+      "fps": 24,
+      "steps": 25,
+      "cfg": 3.0,
+      "negative": "worst quality, blurry, jittery, distorted, watermark, text"
+    },
+    "needs_ref": true,
+    "media": "video"
+  },
+  {
     "id": "photo-sdxl",
     "version": 1,
     "domain": "photo",
@@ -27,7 +96,9 @@
       "sampler": "dpmpp_sde",
       "scheduler": "sgm_uniform",
       "negative": "blurry, low quality, watermark, text"
-    }
+    },
+    "needs_ref": false,
+    "media": "image"
   },
   {
     "id": "photo-zimage",
@@ -54,6 +125,8 @@
       "width": 768,
       "height": 768,
       "steps": 8
-    }
+    },
+    "needs_ref": false,
+    "media": "image"
   }
 ]

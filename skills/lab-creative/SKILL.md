@@ -37,6 +37,8 @@ recipe, params and seed give the same `workflow_sha256`.
 |---|---|---|
 | fast photoreal, product, ad still, portrait | `photo-sdxl` | about 40 s, 5 steps |
 | editorial or cinematic still, finer detail | `photo-zimage` | slow (about 5 min), better fidelity |
+| same person/look across shots | `character-sdxl` + `ref_asset_id` (`ref_weight` 0.5 default; higher copies the scene) | about 2.5 min |
+| animate a still (2 s, 512x640, WebM) | `motion-ltxv` + `ref_asset_id` | about 9 min; describe the camera move |
 | 4x upscale of an approved still | `POST /creator/upscale/{asset_id}` (Real-ESRGAN) | about 2.3 GB VRAM |
 | music bed | `POST /creator/music` (ACE-Step) | evicts image models; batch music separately |
 | voice | Kokoro TTS (CPU) | no GPU |
@@ -73,7 +75,7 @@ the nearest multiple of 64 (832x1216, 896x1152, 1024x1024), then upscale or crop
 
 ## Cannot do locally (GTX 1060 6 GB) ⛔
 Lipsync avatars, long or high-res text-to-video, FLUX-class models, 12–44 GB Freefield apps. Short
-image-to-video clips (LTX-Video 2B GGUF, Wan 2.2 5B GGUF) wait on a VRAM and VM benchmark. Say
+image-to-video ships as `motion-ltxv` (2 s, 512x640); Wan 2.2 5B is not benchmarked. Say
 so plainly instead of reaching for a paid tool.
 
 ## Add a recipe ➕
@@ -91,5 +93,5 @@ by hand after review, and never install its nodes blind.
 `xfade` smoothleft + fadewhite, fading `drawtext` captions, music ducked under VO
 (`sidechaincompress`), `loudnorm -14`. Run with
 `ffmpeg -loop 1 -t 5 -i s1.png ... -i vo.wav -i music.flac -/filter_complex story-ad.filtergraph`
-(ffmpeg 8 renamed `-filter_complex_script`). Then `qc.check_video`. Character consistency across
-shots is not solved locally yet.
+(ffmpeg 8 renamed `-filter_complex_script`). Then `qc.check_video`. For one character across shots, make shot 1, then `character-sdxl` with `ref_asset_id` of
+shot 1 for the rest. `POST /creator/render/{id}` with `style=story` does this edit in-pipeline.
