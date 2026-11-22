@@ -11,11 +11,23 @@
 # Exit: 0 healthy+up · 1 unhealthy (pushed down) · 2 not configured · 3 kuma push failed.
 param(
     [int]$MaxBeatAgeS = 60,
+    # A job queued longer than this is never going to run: the enqueue path has no TTL, so abandoned
+    # jobs pile up and make /health queued look like work. Expire them instead of counting them.
+    [int]$MaxQueuedAgeH = 24,
     [switch]$DryRun,
     [switch]$SimulateFail
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib-alert-push.ps1')
+
+# Expire abandoned queued jobs (idempotent: only rows older than the TTL).
+$expired = 0
+if (-not $SimulateFail) {
+    $sql = "with x as (update jobs set status = 'failed', last_error = 'expired: queued > ${MaxQueuedAgeH}h with no worker (worker-watchdog)', updated_at = now() where status = 'queued' and created_at < now() - interval '${MaxQueuedAgeH} hours' returning 1) select count(*) from x;"
+    $out = (& docker exec postgres psql -U postgres -d factory -Atc $sql 2>&1) -join ''
+    if ($out -match '(\d+)') { $expired = [int]$Matches[1] }
+    if ($expired -gt 0) { Write-Host "worker-watchdog: expired $expired abandoned queued job(s) older than ${MaxQueuedAgeH}h" }
+}
 
 $monitor = 'factory-worker'
 $url = Get-KumaPushUrl -Name $monitor
@@ -55,7 +67,7 @@ if ($SimulateFail) {
         $age = $health.worker.last_beat_age_s
         $okText = if ($health.ok -eq $true) { 'true' } else { "$($health.ok)" }
         $aliveText = if ($health.worker.alive -eq $true) { 'true' } else { "$($health.worker.alive)" }
-        $detail = "ok=$okText worker.alive=$aliveText last_beat_age_s=$age"
+        $detail = "ok=$okText worker.alive=$aliveText last_beat_age_s=$age expired_queued=$expired"
         if ($health.ok -ne $true) { $reason = 'health ok is not true' }
         elseif ($health.worker.alive -ne $true) { $reason = 'worker.alive is not true' }
         elseif ($null -eq $age) { $reason = 'worker.last_beat_age_s is missing' }

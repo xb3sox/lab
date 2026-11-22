@@ -102,9 +102,10 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   worker while `core` (Caddy, Postgres, Redis, Kuma, Vaultwarden, Garage) keeps running, so TLS,
   monitoring and the vault stay up and the stop is instantly reversible with `-Action start`. `down`
   removes containers and is NOT the emergency stop.
-- **Known queue defect (2026-11-22):** content-factory `jobs` has no age policy — two jobs have been
-  `queued` since 2026-11-16 and the worker skips them (`running=0`). Fail or expire jobs older than
-  24 h in the worker before adding more automation.
+- **Queue TTL (fixed 2026-11-22):** `worker-watchdog.ps1` expires any content-factory job queued longer
+  than 24 h (`status=queued` -> `failed`, `last_error='expired: …'`), so abandoned jobs stop inflating
+  `/health.queued`. Two jobs stuck since 2026-11-16 were expired this way. It is idempotent; raise the
+  window with `-MaxQueuedAgeH` only for a deliberate long-running job.
 
 ## Secrets — never print, commit, or move
 

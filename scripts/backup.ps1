@@ -87,7 +87,7 @@ foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz',
         'D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
         'D:\lab-data\media\content-factory', 'D:\lab-data\media\comfyui',
         'D:\lab-data\changedetection', 'D:\lab-data\phoenix',
-        'D:\lab-data\perplexica', 'D:\lab-data\open-webui', 'D:\lab-data\media\twenty',
+        'D:\lab-data\open-webui', 'D:\lab-data\media\twenty',
         'D:\lab-data\searxng')) {
     if (Test-Path $dir) {
         $leaf = Split-Path $dir -Leaf
