@@ -61,6 +61,11 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   owner: `isInstanceOwnerSetUp` must be `true` (`n8n audit` + `/rest/settings` prove it).
 - Paid/external provider keys stay out of the plaintext `.env` while there is no budget gate; the
   encrypted archive is the store. Keep ComfyUI on demand.
+- **`browserless` must run**: RAG ingestion renders pages through it — parked, every URL fails with
+  `render: ConnectError`. It is a functional dependency, not an optional lane.
+- The external canary (`lab-canary`) gates on the Docker engine plus the six always-on `core`
+  containers, not just host reachability: Kuma lives inside Docker, so without that gate a dead
+  engine pinged green forever (it did, 2026-11-22).
 - Validate before any restart: `scripts/lint.ps1` clean and
   `docker compose --project-directory C:\lab\compose\<stack> config --quiet` exits 0.
 - Do not rebuild or re-architect. Add capability, keep one tool per job (no second workflow

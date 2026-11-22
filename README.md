@@ -189,6 +189,20 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 
 ## Done recently (do not redo)
 
+**Capability depth proven (2026-11-22):** RAG corpus seeded from 10 real public docs sites — **152 chunks
+across 13 sources** (was 50/4), and a grounded answer works end-to-end (SQLite question → 1,565-char
+answer with 5 cited sources; unrelated/uncovered questions correctly refuse). First complete CreatorOS
+run through the real API: content version `7e254eda…` → image attached → approved → **rendered MP4
+(h264+aac, 1080×1920, 2.7 s) at `D:\lab-data\media\content-factory\renders\7e254eda….mp4`** → captions
+via `local-fast` (114 chars, 4 hashtags). Run: create → attach → approve → render → caption.
+
+**Canary now detects a dead engine (2026-11-22):** Docker Desktop died at 09:20 with the whole stack;
+nothing alerted, because Kuma lives inside Docker and the canary only proved host reachability. The
+canary now requires the engine plus the six always-on `core` containers and reports `/fail` to
+healthchecks otherwise. Note: a dry-run of that new path printed the ping URL once — rotate the
+healthchecks check if that transcript is not private.
+
+
 **Blueprint reviewed, 4 gaps closed (2026-11-22):** a 40-tool agent-lab blueprint was checked against
 this lab — 30 of its tools already run here, 11 duplications rejected with reasons recorded in
 `docs/AGENT-TOOLING.md`, 4 gaps adopted. Shipped: `scripts/sandbox-run.ps1` (one mount, no network

@@ -25,7 +25,13 @@
 [CmdletBinding()]
 param(
     [string]$UrlFile = 'D:\lab-data\exports\healthchecks-ping.txt',
-    [string]$Url
+    [string]$Url,
+    # Every monitor (Kuma) runs inside Docker, so engine death is invisible from inside. Gate the
+    # heartbeat on the engine + the always-on core project, and report a failure to healthchecks
+    # instead of a ping, so "Docker Desktop silently died" alerts from outside the host.
+    [int]$MinCoreContainers = 6,
+    [switch]$SkipStackCheck,
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +44,29 @@ if (-not $Url) {
 }
 if ($Url -notmatch '^https://hc-ping\.com/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') {
     throw 'not a healthchecks.io ping URL; refusing to send (check the file contents).'
+}
+
+# --- stack gate: engine reachable and the always-on core project actually running -------------
+if (-not $SkipStackCheck) {
+    $why = $null
+    try {
+        $sv = & docker version --format '{{.Server.Version}}' 2>$null
+        if (-not $sv) { $why = 'docker engine unreachable' }
+        else {
+            $core = @(& docker ps --format '{{.Label "com.docker.compose.project"}}' 2>$null | Where-Object { $_ -eq 'core' }).Count
+            if ($core -lt $MinCoreContainers) { $why = "only $core/$MinCoreContainers core containers running (engine up, stack down)" }
+        }
+    } catch { $why = "docker probe failed: $($_.Exception.Message)" }
+
+    if ($why) {
+        $failUrl = "$Url/fail"
+        if ($DryRun) { Write-Host "canary: WOULD report failure ($why) to the healthchecks /fail endpoint (url not printed)" -ForegroundColor Yellow; exit 2 }
+        try {
+            Invoke-WebRequest -Uri $failUrl -Method Post -Body $why -TimeoutSec 20 -UseBasicParsing -ErrorAction Stop | Out-Null
+            Write-Host "canary: reported DOWN to healthchecks ($why)" -ForegroundColor Yellow
+        } catch { Write-Error "canary failure report failed: $($_.Exception.Message)" }
+        exit 2
+    }
 }
 
 try {
