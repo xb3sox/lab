@@ -57,6 +57,11 @@ services:
       CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
       CF_API_TOKEN: ${CF_API_TOKEN:-}
       HF_TOKEN: ${HF_TOKEN:-}
+      # Auto-scheduler (autoschedule.py): approved + unscheduled -> next free slot. The approval
+      # stays human; publishing stays dry-run while PUBLISH_DRY_RUN=1.
+      AUTO_SCHEDULE: ${AUTO_SCHEDULE:-1}
+      AUTO_SCHEDULE_SLOTS: ${AUTO_SCHEDULE_SLOTS:-09:00,18:00}
+      AUTO_SCHEDULE_DAYS: ${AUTO_SCHEDULE_DAYS:-1-7}
       TTS_VOICE: ${TTS_VOICE:-af_heart}
       # Local Whisper ASR (container whisper-asr) — burned-in subtitles for rendered shorts.
       WHISPER_URL: ${WHISPER_URL:-http://whisper-asr:9000}

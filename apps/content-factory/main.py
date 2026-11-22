@@ -33,6 +33,7 @@ import motion as creator_motion
 import recipes as creator_recipes
 import qc as creator_qc
 import cloudgen as creator_cloud
+import autoschedule as creator_autoschedule
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
@@ -608,6 +609,11 @@ def _maintenance_tick(payload: dict) -> None:
         expired = creator_approval.expire_stale()
     except Exception:
         pass
+    autoscheduled = 0
+    try:
+        autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
+    except Exception:
+        pass
     try:
         dispatched = creator_dispatch.dispatch_due()
     except Exception:
@@ -631,6 +637,7 @@ def _maintenance_tick(payload: dict) -> None:
             "reason": "tick",
             "expired": expired,
             "dispatched": dispatched,
+            "autoscheduled": autoscheduled,
             "reconciled": reconciled,
             "staled": staled,
         },
@@ -1049,6 +1056,17 @@ def _upload_ref(asset_id: int | None) -> str | None:
         raise HTTPException(502, f"comfy upload: {_short(e.response)}")
     except httpx.HTTPError as e:
         raise _http_error(e, "comfy upload")
+
+
+@app.get("/creator/autoschedule")
+def creator_autoschedule_status():
+    """Auto-scheduler config (no secrets) -- what the 5-minute tick would do."""
+    import os as _os
+    return {"enabled": creator_autoschedule.enabled(),
+            "slots": _os.environ.get("AUTO_SCHEDULE_SLOTS") or "09:00,18:00",
+            "days": _os.environ.get("AUTO_SCHEDULE_DAYS") or "1-7",
+            "lead_minutes": creator_autoschedule.LEAD_MINUTES,
+            "publish_dry_run": (_os.environ.get("PUBLISH_DRY_RUN") or "") == "1"}
 
 
 @app.get("/recipes")

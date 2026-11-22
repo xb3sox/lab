@@ -346,6 +346,14 @@ multi-user roles, generated-video-in-UI until the pipeline exists, fake metrics 
 
 ---
 
+### Auto-scheduler (2026-11-22)
+`autoschedule.py`, run by the 5-minute maintenance tick: every content version that is in `review`,
+has a valid human approval and no live publication gets the next free slot (`AUTO_SCHEDULE_SLOTS`,
+default `09:00,18:00`; `AUTO_SCHEDULE_DAYS` default `1-7`; zone `SCHEDULE_TZ`), one post per channel
+per slot, at least 30 min ahead so it can be cancelled. `dispatch.create_publication` re-checks the
+approval, so a draft edited after approval is never scheduled. `GET /creator/autoschedule` shows the
+config. Posting itself stays `PUBLISH_DRY_RUN=1` until the owner connects Buffer and flips it.
+
 ## Decisions
 
 Two 2026-11-16 records, kept for the reasoning only: the design review (what to keep, what to change)
