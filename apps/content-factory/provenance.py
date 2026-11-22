@@ -54,7 +54,19 @@ __all__ = [
     "record_asset",
     "missing_provenance",
     "backfill_local_assets",
+    "record_run",
 ]
+
+_UPDATE_RUN_SQL = """
+update asset
+   set recipe = %s,
+       seed = %s,
+       workflow_sha256 = %s,
+       model_sha256 = %s,
+       qc = %s::jsonb
+ where id = %s
+returning id
+"""
 
 # --------------------------------------------------------------------------- SQL
 # One statement per operation, every value bound: no user text is ever
@@ -232,6 +244,41 @@ def record_asset(
         "source_url": _row_value(row, 2, "source_url", source_url_value),
         "prompt_sha256": _row_value(row, 3, "prompt_sha256", digest),
     }
+
+
+def record_run(
+    cur,
+    asset_id: int,
+    *,
+    recipe: str,
+    seed: int,
+    workflow_sha256: str,
+    model_sha256: str | None = None,
+    qc: Mapping[str, Any] | None = None,
+) -> dict:
+    """Write how an asset was made (recipe@version, seed, graph hash, model hash, QC).
+
+    Same contract as :func:`record_asset`: the caller's cursor and transaction, one
+    statement, no commit. With these fields, re-running ``recipe`` with ``seed`` on
+    the same model files rebuilds a workflow with the same ``workflow_sha256``.
+    """
+    import json
+
+    asset_id_value = _asset_id_value(asset_id)
+    if not isinstance(recipe, str) or not recipe.strip():
+        raise ValueError("recipe must be a non-empty string")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if not isinstance(workflow_sha256, str) or len(workflow_sha256) != 64:
+        raise ValueError("workflow_sha256 must be a sha256 hex digest")
+    qc_json = json.dumps(dict(qc)) if qc is not None else None
+    cur.execute(_UPDATE_RUN_SQL,
+                (recipe.strip(), seed, workflow_sha256, model_sha256, qc_json, asset_id_value))
+    if _fetchone(cur) is None and getattr(cur, "rowcount", -1) == 0:
+        raise ValueError(f"asset {asset_id_value} not found")
+    return {"asset_id": asset_id_value, "recipe": recipe.strip(), "seed": seed,
+            "workflow_sha256": workflow_sha256, "model_sha256": model_sha256,
+            "qc": dict(qc) if qc is not None else None}
 
 
 def missing_provenance() -> list[dict]:

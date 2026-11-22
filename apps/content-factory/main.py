@@ -30,6 +30,8 @@ import music as creator_music
 import caption as creator_caption
 import retention as creator_retention  # noqa: F401 - import only; register() is explicit
 import motion as creator_motion
+import recipes as creator_recipes
+import qc as creator_qc
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
@@ -37,10 +39,7 @@ DSN = os.environ["DATABASE_URL"]
 LLM = os.environ["LITELLM_URL"]
 KEY = os.environ["LITELLM_KEY"]
 COMFY = os.environ.get("COMFY_URL", "http://comfyui:18188")
-CKPT = os.environ.get("COMFY_CKPT", "RealVisXL_V5.0_Lightning_fp16.safetensors")
-Z_UNET = os.environ.get("Z_UNET", "z-image-turbo-Q4_K_M.gguf")
-Z_CLIP = os.environ.get("Z_CLIP", "qwen_3_4b.safetensors")
-Z_VAE = os.environ.get("Z_VAE", "ae.safetensors")
+# Image model files (COMFY_CKPT, Z_UNET, Z_CLIP, Z_VAE) are resolved per recipe in recipes.py.
 MEDIA = pathlib.Path(os.environ.get("MEDIA_DIR", "/media"))
 BROWSERLESS = os.environ.get("BROWSERLESS_URL", "http://browserless:3000")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "embed")
@@ -804,6 +803,8 @@ class ImgIn(BaseModel):
     sampler: str = Field(default="dpmpp_sde", min_length=1, max_length=100)
     scheduler: str = Field(default="sgm_uniform", min_length=1, max_length=100)
     engine: Literal["sdxl", "zimage"] = "sdxl"  # sdxl (fast) or zimage (quality)
+    # Recipe id from recipes.py (GET /recipes); overrides `engine` when set.
+    recipe: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 @app.get("/health")
@@ -880,39 +881,16 @@ def generate_image(i: ImgIn):
         raise HTTPException(404, "unknown brand")
     bid = row[0]
 
+    recipe_id = i.recipe or creator_recipes.ENGINE_TO_RECIPE[i.engine]
+    try:
+        recipe = creator_recipes.require_runnable(recipe_id)   # refuses paid / unlicensed / too big
+    except creator_recipes.RecipeError as e:
+        raise HTTPException(400, str(e))
     seed = i.seed or int(time.time() * 1000) % 2**31
     prefix = f"cf_{bid}_{uuid.uuid4().hex[:8]}"
-    if i.engine == "zimage":
-        wf = {
-            "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": Z_UNET}},
-            "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": Z_CLIP, "type": "lumina2"}},
-            "3": {"class_type": "VAELoader", "inputs": {"vae_name": Z_VAE}},
-            "4": {"class_type": "CLIPTextEncode", "inputs": {"text": i.prompt, "clip": ["2", 0]}},
-            "5": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}},
-            "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": i.width, "height": i.height, "batch_size": 1}},
-            "7": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3.0}},
-            "8": {"class_type": "KSampler", "inputs": {
-                "model": ["7", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0],
-                "seed": seed, "steps": max(i.steps, 8), "cfg": 1.0,
-                "sampler_name": "res_multistep", "scheduler": "simple", "denoise": 1.0}},
-            "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
-            "10": {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}},
-        }
-        out_node = "10"
-    else:
-        wf = {
-        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": CKPT}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": i.prompt, "clip": ["1", 1]}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, low quality, watermark, text", "clip": ["1", 1]}},
-        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": i.width, "height": i.height, "batch_size": 1}},
-        "5": {"class_type": "KSampler", "inputs": {
-            "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
-            "seed": seed, "steps": i.steps, "cfg": 1.5,
-            "sampler_name": i.sampler, "scheduler": i.scheduler, "denoise": 1.0}},
-        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-        "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": prefix}},
-    }
-        out_node = "7"
+    wf, out_node = creator_recipes.build(
+        recipe_id, prompt=i.prompt, seed=seed, prefix=prefix, width=i.width, height=i.height,
+        steps=i.steps, cfg=i.cfg, sampler=i.sampler, scheduler=i.scheduler)
     src = None
     with _GPU_LOCK:                                  # one GPU job at a time: submit + poll as a unit
         try:
@@ -929,7 +907,7 @@ def generate_image(i: ImgIn):
             raise HTTPException(502, "comfy queue: unexpected response")
 
         t0 = time.time()
-        deadline = t0 + (900 if i.engine == "zimage" else 300)
+        deadline = t0 + recipe["timeout_s"]
         while time.time() < deadline:
             time.sleep(3)
             try:
@@ -958,16 +936,37 @@ def generate_image(i: ImgIn):
     dst = MEDIA / f"{prefix}.png"
     import shutil
     shutil.copyfile(src, dst)
+    # Objective QC (size, black/flat frame); a failure flags the asset, it never blocks review.
+    qc = creator_qc.safe(creator_qc.check_image, str(dst), width=i.width, height=i.height)
+    run = f"{recipe_id}@{recipe['version']}"
     with db() as c, c.cursor() as cur:
         cur.execute("insert into asset(brand_id,prompt,file,width,height,steps) values(%s,%s,%s,%s,%s,%s) returning id",
                     (bid, i.prompt, dst.name, i.width, i.height, i.steps))
         aid = cur.fetchone()[0]
         # Every generated asset carries its rights metadata before it can leave the lab.
         creator_provenance.record_asset(
-            cur, aid, model=(Z_UNET if i.engine == "zimage" else CKPT), licence="lab-owned", prompt=i.prompt
+            cur, aid, model=creator_recipes.primary_model(recipe_id), licence="lab-owned", prompt=i.prompt
         )
+        creator_provenance.record_run(
+            cur, aid, recipe=run, seed=seed, workflow_sha256=creator_recipes.workflow_sha256(wf),
+            model_sha256=creator_recipes.model_sha256(recipe_id), qc=qc)
         c.commit()
-    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "seconds": round(time.time() - t0, 1)}
+    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run, "seed": seed,
+            "qc": qc, "seconds": round(time.time() - t0, 1)}
+
+
+@app.get("/recipes")
+def list_recipes():
+    """The recipe catalog (what an agent picks from); runnable=false means refused here."""
+    out = []
+    for r in creator_recipes.catalog():
+        try:
+            creator_recipes.require_runnable(r["id"])
+            r["runnable"] = True
+        except creator_recipes.RecipeError:
+            r["runnable"] = False
+        out.append(r)
+    return out
 
 
 @app.get("/media/{name}")

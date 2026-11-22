@@ -1,0 +1,59 @@
+[
+  {
+    "id": "photo-sdxl",
+    "version": 1,
+    "domain": "photo",
+    "tags": [
+      "photo",
+      "product",
+      "ad-still",
+      "portrait",
+      "fast"
+    ],
+    "summary": "RealVisXL Lightning: photoreal stills in ~5 steps.",
+    "workflow": "sdxl-photo.json",
+    "models": {
+      "ckpt": "RealVisXL_V5.0_Lightning_fp16.safetensors"
+    },
+    "vram_mb": 5800,
+    "est_sec": 40,
+    "licence": "openrail++",
+    "cost": 0,
+    "defaults": {
+      "width": 768,
+      "height": 768,
+      "steps": 5,
+      "cfg": 1.5,
+      "sampler": "dpmpp_sde",
+      "scheduler": "sgm_uniform",
+      "negative": "blurry, low quality, watermark, text"
+    }
+  },
+  {
+    "id": "photo-zimage",
+    "version": 1,
+    "domain": "photo",
+    "tags": [
+      "photo",
+      "cinematic-still",
+      "editorial",
+      "quality"
+    ],
+    "summary": "Z-Image-Turbo GGUF Q4: higher fidelity, slow on 6 GB.",
+    "workflow": "zimage-photo.json",
+    "models": {
+      "unet": "z-image-turbo-Q4_K_M.gguf",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors"
+    },
+    "vram_mb": 6000,
+    "est_sec": 300,
+    "licence": "apache-2.0",
+    "cost": 0,
+    "defaults": {
+      "width": 768,
+      "height": 768,
+      "steps": 8
+    }
+  }
+]

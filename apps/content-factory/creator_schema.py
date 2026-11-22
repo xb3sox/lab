@@ -233,6 +233,22 @@ STATEMENTS: tuple[str, ...] = (
     """
     ALTER TABLE asset ADD COLUMN IF NOT EXISTS prompt_sha256 text
     """,
+    # reproducibility + QC (recipes.py / qc.py): recipe id@version, seed, graph hash, model hash
+    """
+    ALTER TABLE asset ADD COLUMN IF NOT EXISTS recipe text
+    """,
+    """
+    ALTER TABLE asset ADD COLUMN IF NOT EXISTS seed bigint
+    """,
+    """
+    ALTER TABLE asset ADD COLUMN IF NOT EXISTS workflow_sha256 text
+    """,
+    """
+    ALTER TABLE asset ADD COLUMN IF NOT EXISTS model_sha256 text
+    """,
+    """
+    ALTER TABLE asset ADD COLUMN IF NOT EXISTS qc jsonb
+    """,
     # -- indexes: tenant column leads every one of them ----------------------------
     """
     CREATE INDEX IF NOT EXISTS content_version_ws_status_idx

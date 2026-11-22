@@ -2,7 +2,7 @@
 
 The media lanes and their decisions: cloud motion (kie/WaveSpeed/fal/Replicate), local ACE-Step music, Kokoro TTS, Hedra lipsync, RIFE/SeedVR2 upscale, plus the motion/sound shortlist rationale.
 
-**Contents** — Motion lane (cloud) · Music lane · Speech lane · Lipsync lane · Upscale lane · Motion-lane sound
+**Contents** — Motion lane (cloud) · Music lane · Speech lane · Lipsync lane · Upscale lane · Motion-lane sound · Creative recipes
 
 Every lane reads in the same order: what it does → documented API → environment → first-call
 verification → cost → integration → security → limits → tests → rollback. Lanes marked PROVISIONAL have
@@ -1840,6 +1840,34 @@ curl.exe -s -H "x-api-key: <factory token>" https://factory.lab.internal/creator
 ```
 
 `docs/CONTENT.md` stays the operator walkthrough; this file is the motion/sound decision log.
+
+## Creative recipes
+
+**What.** Local image recipes with one registry: `apps/content-factory/recipes.py` (graph + domain,
+tags, model files, `vram_mb`, licence, `cost`). Committed copies: `compose/heavy/workflows/<file>.json`,
+`recipes.json` (catalog), `models.sha256` (model manifest). `test_recipes.py` pins all three to the
+module. Agents choose with the `lab-creative` skill (`C:\lab\skills\lab-creative`).
+
+**API.** `GET /recipes` lists the catalog with `runnable`. `POST /generate-image` takes `recipe` (it
+overrides the legacy `engine`, which maps sdxl→`photo-sdxl` and zimage→`photo-zimage`).
+
+**Gate ($0).** `require_runnable` refuses `cost≠0`, a licence off the allowlist (openrail++,
+apache-2.0, bsd-3-clause) and `vram_mb > 6000`, with HTTP 400 before any GPU work.
+
+**Reproducibility.** The asset row gets `recipe` (`id@version`), `seed`, `workflow_sha256` (canonical
+JSON of the built graph, minus the per-run output prefix) and `model_sha256` (from the manifest; NULL
+when the model file is env-overridden). Pass a non-zero seed; `seed=0` means random.
+
+**QC.** `qc.py` (ffprobe/ffmpeg, no GPU). Image: size matches the request, not black (YAVG < 20),
+not flat (luma range < 24). Video (ready, not wired yet): `blackdetect` > 20 %, `freezedetect` > 50 %,
+`ebur128` outside −24..−9 LUFS. The result goes in `asset.qc`. A QC failure flags the asset and
+never blocks review.
+
+**Decisions (2026-11-22).** The official Comfy MCP is not registered: it would be a second ComfyUI
+driver, bypass `_GPU_LOCK`/provenance/review, and bring `install_node`/`partner_generate`.
+Freefield (MIT) is a reference only (its apps need 12–44 GB). Next, behind a benchmark: LTX-Video 2B
+GGUF and Wan 2.2 5B GGUF i2v (needs a VM-memory test), and a VLM judge (`qwen2.5vl:3b`, run after a
+batch with `keep_alive:0`). Licences: ⛔ FLUX.1-dev, HunyuanVideo; 🟡 LTX-Video OWL, SD3.5.
 
 ## Related
 
