@@ -1,16 +1,16 @@
 ---
 name: lab-creative
-description: Make cinematic stills, product/ad photography, animation, VFX and 3D/brand assets on this lab at $0, using local recipes only. Use when a task asks for an image, product shot, ad creative, social visual, storyboard, camera move, turntable, motion clip or asset pack generated here. Covers recipe choice, prompt craft per domain, the $0/licence gate, QC, reproducibility and what the 6 GB GPU cannot do.
+description: Make cinematic stills, product/ad photography, animation, VFX and 3D/brand assets on this lab at zero cost, using local recipes only. Use when a task asks for an image, product shot, ad creative, social visual, storyboard, camera move, turntable, motion clip or asset pack generated here. Covers recipe choice, prompt craft per domain, the zero-cost/licence gate, QC, reproducibility and what the 6 GB GPU cannot do.
 ---
 
-# Lab Creative: local recipes, $0, reviewed
+# Lab Creative: local recipes, zero cost, reviewed
 
 There is one driver: the **content-factory API** (`https://factory.lab.internal`). It owns the
 GPU lock, provenance, QC and the review queue. Do not call ComfyUI directly, and do not add a
 ComfyUI MCP: that would be a second driver.
 
 ## Hard rules 🚫
-- **$0.** Use only recipes with `runnable: true` from `GET /recipes`. Never call paid tools for
+- **Zero cost.** Use only recipes with `runnable: true` from `GET /recipes`. Never call paid tools for
   generation: Higgsfield, Comfy Cloud, kie/fal/Replicate/WaveSpeed, Blender `generate_3d`, or any
   `partner_*` node. If the user wants a paid lane, stop and ask; budgets come first (`AGENTS.md`).
 - **Licence.** The recipe `licence` must be on the allowlist (openrail++, apache-2.0,
