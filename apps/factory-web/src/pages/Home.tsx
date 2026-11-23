@@ -11,7 +11,7 @@ import { greeting, money, networkLabel, timeAgo } from '@/lib/format'
 import type { Activity, AutopilotReport, AutopilotState, HomeBrand, HomeData } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Page, TopBar, useReviewCount } from '@/components/layout/AppShell'
-import { BrandBadge, EmptyState, ErrorState, SectionTitle } from '@/components/common'
+import { BrandBadge, DataAlert, EmptyState, ErrorState, SectionTitle, errorList } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -142,7 +142,7 @@ function RunNow({ brand, onDone }: { brand: HomeBrand; onDone: () => void }) {
   )
 }
 
-function BrandCard({ brand, onRan }: { brand: HomeBrand; onRan: () => void }) {
+function BrandCard({ brand, onRan, lastRunFailed }: { brand: HomeBrand; onRan: () => void; lastRunFailed: boolean }) {
   const s = STATE[brand.state]
   const last = brand.last_run
   return (
@@ -181,6 +181,8 @@ function BrandCard({ brand, onRan }: { brand: HomeBrand; onRan: () => void }) {
               {timeAgo(last.at)}
               {last.detail && <span className="mt-0.5 block truncate" title={last.detail}>{last.detail}</span>}
             </>
+          ) : lastRunFailed ? (
+            'Last run could not load'
           ) : (
             'No run yet'
           )}
@@ -209,7 +211,10 @@ function activityLine(a: Activity): { icon: typeof Inbox; tone: string; text: st
   return { icon: CircleDashed, tone: 'text-muted-foreground', text: `Autopilot skipped${a.brand ? ` ${a.brand}` : ''}` }
 }
 
-function ActivityList({ items }: { items: Activity[] }) {
+function ActivityList({ items, failed, onRetry }: { items: Activity[]; failed: boolean; onRetry: () => void }) {
+  if (!items.length && failed) {
+    return <ErrorState message="Recent activity could not load." onRetry={onRetry} />
+  }
   if (!items.length) {
     return <p className="rounded-xl border border-dashed px-4 py-8 text-center text-muted-foreground">Nothing has happened yet today.</p>
   }
@@ -280,6 +285,11 @@ export default function HomePage() {
           <HomeSkeleton />
         ) : data ? (
           <div className="animate-in fade-in duration-300">
+            {data.errors.length ? (
+              <DataAlert className="mb-6" onRetry={reload}>
+                Could not load {errorList(data.errors)}. What you see may be incomplete.
+              </DataAlert>
+            ) : null}
             <section aria-labelledby="hello">
               <h2 id="hello" className="text-2xl font-semibold tracking-tight sm:text-[28px]">
                 {greeting()}.
@@ -327,7 +337,7 @@ export default function HomePage() {
               ) : (
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {data.brands.map((b) => (
-                    <BrandCard key={b.id} brand={b} onRan={reload} />
+                    <BrandCard key={b.id} brand={b} onRan={reload} lastRunFailed={data.errors.includes('last_run')} />
                   ))}
                 </div>
               )}
@@ -335,7 +345,7 @@ export default function HomePage() {
 
             <section aria-labelledby="activity" className="mt-10">
               <SectionTitle id="activity">Recent activity</SectionTitle>
-              <ActivityList items={data.activity} />
+              <ActivityList items={data.activity} failed={data.errors.includes('activity')} onRetry={reload} />
             </section>
           </div>
         ) : null}

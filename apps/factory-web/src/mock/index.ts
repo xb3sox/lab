@@ -118,6 +118,19 @@ const assets: AssetRow[] = review
     file: `cf_${i}.png`, url: r.media!.url, status: i % 3 === 2 ? 'pending' : 'approved',
   }))
 
+const queueOf = (items: ReviewItem[]): ReviewQueue => ({
+  items,
+  errors: [],
+  limit: 200,
+  total: items.length,
+  has_more: false,
+  sources: {
+    posts: { total: items.filter((i) => i.kind === 'content').length, shown: items.filter((i) => i.kind === 'content').length, has_more: false },
+    images: { total: items.filter((i) => i.kind === 'asset').length, shown: items.filter((i) => i.kind === 'asset').length, has_more: false },
+    texts: { total: items.filter((i) => i.kind === 'draft').length, shown: items.filter((i) => i.kind === 'draft').length, has_more: false },
+  },
+})
+
 const home = (): HomeData => ({
   workspace: 'Lab',
   kpis: { pipeline: 14, waiting: review.length, scheduled: 3, published: 27, spend: { minor: 0, currency: 'USD', multi: false } },
@@ -133,6 +146,7 @@ const home = (): HomeData => ({
     { type: 'publication', at: ago(180), brand: 'Atelier Mira', outcome: 'scheduled', title: 'Saturday open studio', detail: 'instagram' },
     { type: 'approval', at: ago(260), brand: 'Atelier Mira', outcome: 'rejected', title: 'Ten facts about clay', detail: '' },
   ],
+  errors: [],
 })
 
 const content: ContentRow[] = [
@@ -157,7 +171,7 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
   const p = url.pathname
   await wait(method === 'GET' ? 250 : 400)
   if (p === '/api/home') return json(home())
-  if (p === '/api/review') return json({ items: review, failed: [] } satisfies ReviewQueue)
+  if (p === '/api/review') return json(queueOf(review))
   if (p === '/brands' && method === 'GET') return json(brands)
   if (p === '/brands' && method === 'POST') {
     const b = JSON.parse(String(init?.body ?? '{}')) as Brand

@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router'
-import type { ReviewItem } from '@/lib/types'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import type { ReviewItem, ReviewQueue } from '@/lib/types'
 import { ApiError, api } from '@/lib/api'
-import { ReviewQueueView } from '../Review'
+import { AppShell } from '@/components/layout/AppShell'
+import ReviewPage, { ReviewQueueView } from '../Review'
+import HomePage from '../Home'
 import { filterCounts, indexAfterRemoval, matches, move, restore } from './logic'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -22,13 +24,42 @@ const ITEMS: ReviewItem[] = [
   item({ key: 'asset:3', kind: 'asset', id: '3', title: 'Third image', media: { url: '/media/c.png', kind: 'image', width: 1080, height: 1080 } }),
 ]
 
-function Harness({ initial = ITEMS }: { initial?: ReviewItem[] }) {
+function Harness({ initial = ITEMS, onRefresh, extra = {} }: {
+  initial?: ReviewItem[]
+  onRefresh?: () => void
+  extra?: Partial<ComponentProps<typeof ReviewQueueView>>
+}) {
   const [items, setItems] = useState(initial)
   return (
     <MemoryRouter>
-      <ReviewQueueView items={items} setItems={(fn) => setItems(fn)} />
+      <ReviewQueueView items={items} setItems={(fn) => setItems(fn)} onRefresh={onRefresh} {...extra} />
     </MemoryRouter>
   )
+}
+
+const queueOf = (items: ReviewItem[], over: Partial<ReviewQueue> = {}): ReviewQueue => ({
+  items, errors: [], limit: 200, total: items.length, has_more: false,
+  sources: { posts: { total: 0, shown: 0, has_more: false }, images: { total: 0, shown: 0, has_more: false }, texts: { total: 0, shown: 0, has_more: false } },
+  ...over,
+})
+
+function App({ at = '/review' }: { at?: string }) {
+  return (
+    <MemoryRouter initialEntries={[at]}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<HomePage />} />
+          <Route path="review" element={<ReviewPage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((res) => { resolve = res })
+  return { promise, resolve }
 }
 
 const titles = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
@@ -63,24 +94,45 @@ describe('ReviewQueueView', () => {
     toast.error.mockReset()
   })
 
-  it('approves optimistically and says so', async () => {
-    const decide = vi.spyOn(api, 'decide').mockResolvedValue({ status: 'approved' })
+  it('locks the card while the request is in flight and removes it only after success', async () => {
+    const d = deferred<{ status: string }>()
+    const decide = vi.spyOn(api, 'decide').mockReturnValue(d.promise)
     render(<Harness />)
     const card = screen.getByRole('article', { name: /first post/i })
     await userEvent.click(within(card).getByRole('button', { name: /approve/i }))
-    expect(titles()).not.toContain('First post')
     expect(decide).toHaveBeenCalledWith(expect.objectContaining({ kind: 'content', id: 'a' }), true, '')
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Approved “First post”.', expect.anything()))
+    expect(titles()).toContain('First post')
+    expect(card).toHaveAttribute('aria-busy', 'true')
+    expect(within(card).getByRole('button', { name: /approving/i })).toBeDisabled()
+    expect(within(card).getByRole('button', { name: /^reject$/i })).toBeDisabled()
+    expect(toast.success).not.toHaveBeenCalled()
+    d.resolve({ status: 'approved' })
+    await waitFor(() => expect(titles()).not.toContain('First post'))
+    expect(toast.success).toHaveBeenCalledWith('Approved “First post”.', expect.anything())
   })
 
-  it('puts the item back when the server refuses', async () => {
+  it('keeps the item when the server refuses', async () => {
     vi.spyOn(api, 'decide').mockRejectedValue(new ApiError('content version is already approved', 422))
-    render(<Harness />)
+    const refresh = vi.fn()
+    render(<Harness onRefresh={refresh} />)
     await userEvent.click(within(screen.getByRole('article', { name: /second text/i })).getByRole('button', { name: /approve/i }))
-    await waitFor(() => expect(titles()).toEqual(['First post', 'Second text', 'Third image']))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(titles()).toEqual(['First post', 'Second text', 'Third image'])
     expect(toast.error).toHaveBeenCalledWith('Could not approve it.', {
-      description: 'content version is already approved It is back in the queue.',
+      description: 'content version is already approved It is still in the queue.',
     })
+    expect(refresh).not.toHaveBeenCalled()
+    expect(screen.getByRole('article', { name: /second text/i })).not.toHaveAttribute('aria-busy')
+  })
+
+  it('refetches when the outcome is unknown (network failure)', async () => {
+    vi.spyOn(api, 'decide').mockRejectedValue(new ApiError('Cannot reach the factory. Check your connection.', 0))
+    const refresh = vi.fn()
+    render(<Harness onRefresh={refresh} />)
+    await userEvent.click(within(screen.getByRole('article', { name: /first post/i })).getByRole('button', { name: /approve/i }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith('Could not confirm — refreshed the list', expect.anything())
+    expect(titles()).toContain('First post')
   })
 
   it('rejects with an optional note from the popover', async () => {
@@ -94,7 +146,7 @@ describe('ReviewQueueView', () => {
     expect(titles()).toEqual(['First post', 'Second text'])
   })
 
-  it('J/K move, A approves the focused card, R opens reject', async () => {
+  it('J/K move, A asks before approving (Enter confirms), R opens reject', async () => {
     const decide = vi.spyOn(api, 'decide').mockResolvedValue({ status: 'approved' })
     render(<Harness />)
     expect(screen.getByRole('article', { name: /first post/i })).toHaveAttribute('aria-current', 'true')
@@ -103,10 +155,33 @@ describe('ReviewQueueView', () => {
     await userEvent.keyboard('jk')
     expect(screen.getByRole('article', { name: /second text/i })).toHaveAttribute('aria-current', 'true')
     await userEvent.keyboard('a')
-    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: '2' }), true, '')
-    expect(screen.getByRole('article', { name: /third image/i })).toHaveAttribute('aria-current', 'true')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/approve this text/i)).toBeInTheDocument()
+    expect(decide).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: '2' }), true, ''))
+    await waitFor(() => expect(screen.getByRole('article', { name: /third image/i })).toHaveAttribute('aria-current', 'true'))
     await userEvent.keyboard('r')
     expect(await screen.findByLabelText(/why not/i)).toHaveFocus()
+  })
+
+  it('A then Cancel approves nothing', async () => {
+    const decide = vi.spyOn(api, 'decide').mockResolvedValue({ status: 'approved' })
+    render(<Harness />)
+    await userEvent.keyboard('a')
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /cancel/i }))
+    expect(decide).not.toHaveBeenCalled()
+    expect(titles()).toHaveLength(3)
+  })
+
+  it('says when more is waiting than listed', () => {
+    render(<Harness initial={ITEMS} extra={{ total: 450, hasMore: true }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Showing 3 of 450')
+  })
+
+  it('never says "All clear" when a source failed to load', () => {
+    render(<Harness initial={[]} extra={{ incomplete: true }} />)
+    expect(screen.queryByRole('heading', { name: 'All clear' })).not.toBeInTheDocument()
   })
 
   it('filters with tabs', async () => {
@@ -121,5 +196,56 @@ describe('ReviewQueueView', () => {
     render(<Harness initial={[]} />)
     expect(screen.getByRole('heading', { name: 'All clear' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /make a design/i })).toHaveAttribute('href', '/design')
+  })
+})
+
+describe('review page and shared count', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'brands').mockResolvedValue([])
+  })
+
+  it('shows a Retry alert for partial data, and the badge and page use one fetch', async () => {
+    const review = vi.spyOn(api, 'review').mockResolvedValue(queueOf(ITEMS, { errors: ['images'], total: 3 }))
+    render(<App />)
+    const alert = await screen.findByText(/could not load images/i)
+    expect(alert.closest('[role="alert"]')).toHaveTextContent('Some data could not load')
+    expect(review).toHaveBeenCalledTimes(1)
+    review.mockResolvedValue(queueOf(ITEMS))
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }))
+    await waitFor(() => expect(screen.queryByText(/could not load images/i)).not.toBeInTheDocument())
+    expect(review).toHaveBeenCalledTimes(2)
+  })
+
+  it('badge shows ? with an accessible label when the count fails, and retry fixes it', async () => {
+    const review = vi.spyOn(api, 'review').mockRejectedValue(new ApiError('Cannot reach the factory.', 0))
+    render(<App />)
+    const badges = await screen.findAllByRole('img', { name: 'Review count unavailable' })
+    expect(badges[0]).toHaveTextContent('?')
+    review.mockResolvedValue(queueOf(ITEMS))
+    await userEvent.click(screen.getByRole('button', { name: /retry loading the review count/i }))
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Review count unavailable' })).not.toBeInTheDocument())
+    expect(review).toHaveBeenCalledTimes(2)
+  })
+
+  it('count follows decisions made on the page', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf(ITEMS))
+    vi.spyOn(api, 'decide').mockResolvedValue({ status: 'approved' })
+    render(<App />)
+    const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
+    await waitFor(() => expect(within(nav).getByText(/waiting/).parentElement).toHaveTextContent('3'))
+    await userEvent.click(within(screen.getByRole('article', { name: /first post/i })).getByRole('button', { name: /approve/i }))
+    await waitFor(() => expect(within(nav).getByText(/waiting/).parentElement).toHaveTextContent('2'))
+  })
+
+  it('home shows an alert instead of "no activity" when activity failed to load', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    vi.spyOn(api, 'home').mockResolvedValue({
+      workspace: 'Lab', brands: [], activity: [], errors: ['activity'],
+      kpis: { pipeline: 1, waiting: 0, scheduled: 0, published: 0, spend: null },
+    })
+    render(<App at="/" />)
+    expect(await screen.findByText(/could not load recent activity/i)).toBeInTheDocument()
+    expect(screen.queryByText(/nothing has happened yet/i)).not.toBeInTheDocument()
   })
 })

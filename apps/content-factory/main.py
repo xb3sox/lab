@@ -885,7 +885,22 @@ async def auth(request: Request, call_next):
             if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse("/login?" + urlencode({"next": p}), status_code=303)
             return JSONResponse({"detail": "unauthorized"}, status_code=401)
+        # CSRF: a cookie-authenticated write must come from this very origin. SameSite=Strict
+        # alone still trusts sibling *.lab.internal sites (same-site), so check Origin/Referer.
+        if (request.method not in ("GET", "HEAD", "OPTIONS") and not request.headers.get("x-api-key")
+                and not _same_origin(request)):
+            return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
     return await call_next(request)
+
+
+def _same_origin(request: Request) -> bool:
+    """True when Origin (or, if absent, Referer) names the host this request was sent to."""
+    from urllib.parse import urlsplit
+    host = (request.headers.get("host") or "").lower()
+    src = request.headers.get("origin") or request.headers.get("referer") or ""
+    if not host or not src or src == "null":
+        return False
+    return urlsplit(src).netloc.lower() == host
 
 
 def _safe_next(value) -> str:

@@ -83,6 +83,8 @@ const form = (data: Record<string, string>): RequestInit => ({
   body: new URLSearchParams(data).toString(),
 })
 
+const DECIDE_TIMEOUT_MS = 30_000
+
 export const api = {
   home: () => request<HomeData>('/api/home'),
   review: () => request<ReviewQueue>('/api/review'),
@@ -95,13 +97,16 @@ export const api = {
   runAutopilot: () => request<AutopilotReport | null>('/creator/autopilot/run', { method: 'POST' }),
   decide: (item: Pick<ReviewItem, 'kind' | 'id'>, approve: boolean, note = '') => {
     const id = encodeURIComponent(item.id)
+    // A decision that hangs is reported as "could not reach the factory" (status 0); the caller then
+    // refetches instead of guessing whether the server recorded it.
+    const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(DECIDE_TIMEOUT_MS) : undefined
     if (item.kind === 'content') {
-      return request<{ status: string }>(`/creator/${approve ? 'approve' : 'reject'}/${id}`, form({ note }))
+      return request<{ status: string }>(`/creator/${approve ? 'approve' : 'reject'}/${id}`, { ...form({ note }), signal })
     }
     const table = item.kind === 'asset' ? 'assets' : 'drafts'
-    return request<{ status: string }>(`/${table}/${id}/review`, json({
-      status: approve ? 'approved' : 'rejected',
-      note,
-    }))
+    return request<{ status: string }>(`/${table}/${id}/review`, {
+      ...json({ status: approve ? 'approved' : 'rejected', note }),
+      signal,
+    })
   },
 }

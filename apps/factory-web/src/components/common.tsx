@@ -1,7 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
-import { AlertCircle, RotateCw } from 'lucide-react'
+import { AlertCircle, RotateCw, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { networkLabel } from '@/lib/format'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 export function EmptyState({
@@ -41,6 +42,47 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       )}
     </div>
   )
+}
+
+/** Some of a page's data failed to load: say so plainly (never show it as "nothing here") and offer Retry. */
+export function DataAlert({
+  title = 'Some data could not load',
+  children,
+  onRetry,
+  className,
+}: {
+  title?: string
+  children: ReactNode
+  onRetry: () => void
+  className?: string
+}) {
+  return (
+    <Alert variant="destructive" className={className}>
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        <p>{children}</p>
+        <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={onRetry}>
+          <RotateCw /> Retry
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+const ERROR_LABEL: Record<string, string> = {
+  posts: 'posts',
+  images: 'images',
+  texts: 'texts',
+  media: 'previews',
+  activity: 'recent activity',
+  last_run: 'last run times',
+}
+
+/** "posts and images" from API error codes. */
+export function errorList(codes: string[]): string {
+  const names = codes.map((c) => ERROR_LABEL[c] ?? c)
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? ''
 }
 
 /** A small coloured dot + name; the colour is the brand's kit accent when it has one. */

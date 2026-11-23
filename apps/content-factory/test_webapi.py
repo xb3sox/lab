@@ -74,6 +74,12 @@ class FakeDB:
         for marker in self.fail:
             if marker in text:
                 raise RuntimeError("boom")
+        if text.startswith("select count(*)::int as n from content_version where"):
+            return [{"n": self.t.get("n_content", self.t.get("count", len(self.t.get("content", []))))}]
+        if text.startswith("select count(*)::int as n from asset a"):
+            return [{"n": self.t.get("n_assets", len(self.t.get("assets", [])))}]
+        if text.startswith("select count(*)::int as n from draft"):
+            return [{"n": self.t.get("n_drafts", len(self.t.get("drafts", [])))}]
         if "from content_version cv left join brand" in text and "status = 'review'" in text:
             return self.t.get("content", [])
         if text.startswith("select id, file, width, height from asset"):
@@ -117,7 +123,9 @@ class ReviewQueue(unittest.TestCase):
             drafts=[{"id": 4, "brand": "Beta", "prompt": "Brief", "body": "Text body", "created_at": T1}],
         )
         out = self.run_queue(db)
-        self.assertEqual(out["failed"], [])
+        self.assertEqual(out["errors"], [])
+        self.assertFalse(out["has_more"])
+        self.assertEqual((out["total"], out["limit"]), (3, 200))
         self.assertEqual([i["key"] for i in out["items"]], [f"content:{CV}", "asset:9", "draft:4"])
         content, asset, draft = out["items"]
         self.assertEqual(content["media"], {"url": "/media/cf_1_ab.png", "kind": "image",
@@ -157,8 +165,45 @@ class ReviewQueue(unittest.TestCase):
 
     def test_failed_source_is_reported_not_zeroed(self):
         out = self.run_queue(FakeDB(fail={"from draft d"}))
-        self.assertEqual(out["failed"], ["texts"])
+        self.assertEqual(out["errors"], ["texts"])
         self.assertEqual(out["items"], [])
+        self.assertIsNone(out["sources"]["texts"]["total"])
+
+    def test_more_waiting_than_shown_is_flagged(self):
+        db = FakeDB(
+            drafts=[{"id": i, "brand": "B", "prompt": "p", "body": "b", "created_at": T1}
+                    for i in range(3)],
+            n_drafts=450, n_content=2,
+        )
+        out = self.run_queue(db)
+        self.assertTrue(out["has_more"])
+        self.assertEqual(out["total"], 452)
+        self.assertEqual(out["sources"]["texts"], {"total": 450, "shown": 3, "has_more": True})
+        self.assertEqual(out["sources"]["posts"], {"total": 2, "shown": 0, "has_more": True})
+        self.assertFalse(out["sources"]["images"]["has_more"])
+
+    def test_full_page_without_count_still_says_more(self):
+        rows = [{"id": i, "brand": "B", "prompt": "p", "body": "b", "created_at": T1}
+                for i in range(webapi.LIST_LIMIT)]
+        out = self.run_queue(FakeDB(drafts=rows, fail={"select count(*)::int as n from draft"}))
+        self.assertIsNone(out["sources"]["texts"]["total"])
+        self.assertTrue(out["sources"]["texts"]["has_more"])
+        self.assertEqual(out["errors"], [])
+
+    def test_one_busy_source_does_not_hide_the_others_count(self):
+        rows = [{"id": i, "brand": "B", "prompt": "p", "body": "b", "created_at": T3}
+                for i in range(webapi.LIST_LIMIT)]
+        img = [{"id": 900, "brand": "A", "prompt": "x", "file": "a.png", "width": 1, "height": 1,
+                "created_at": T1}]
+        out = self.run_queue(FakeDB(drafts=rows, assets=img, n_drafts=500))
+        self.assertEqual(len(out["items"]), webapi.LIST_LIMIT)
+        self.assertEqual(out["sources"]["images"], {"total": 1, "shown": 0, "has_more": True})
+
+    def test_media_lookup_failure_is_reported(self):
+        db = FakeDB(content=[{"id": CV, "title": "t", "script": "", "channel": "", "asset_ids": [3],
+                              "meta": {}, "created_at": T1, "brand": None}],
+                    fail={"select id, file, width, height from asset"})
+        self.assertEqual(self.run_queue(db)["errors"], ["media"])
 
 
 class Home(unittest.TestCase):
@@ -204,6 +249,24 @@ class Home(unittest.TestCase):
         self.assertIsNone(out["kpis"]["waiting"])
         self.assertIsNone(out["kpis"]["spend"])
         self.assertIsNone(out["brands"])
+
+    def test_failed_activity_and_last_run_reads_are_named(self):
+        db = FakeDB(brands=[{"id": 1, "name": "A", "plan": {}, "kit": {}, "waiting": 0}],
+                    fail={"from autopilot_run r join brand", "from autopilot_run where brand_id"})
+        out = self.run_home(db)
+        self.assertEqual(sorted(out["errors"]), ["activity", "last_run"])
+        self.assertEqual(out["activity"], [])
+        self.assertIsNone(out["brands"][0]["last_run"])
+
+    def test_partial_activity_failure_keeps_other_events(self):
+        db = FakeDB(approvals=[{"at": T1, "outcome": "approved", "title": "x", "brand": "A"}],
+                    fail={"from publication p"})
+        out = self.run_home(db)
+        self.assertEqual(out["errors"], ["activity"])
+        self.assertEqual([e["type"] for e in out["activity"]], ["approval"])
+
+    def test_clean_home_has_no_errors(self):
+        self.assertEqual(self.run_home(FakeDB())["errors"], [])
 
     def test_every_tenant_read_has_the_workspace_predicate(self):
         db = FakeDB()

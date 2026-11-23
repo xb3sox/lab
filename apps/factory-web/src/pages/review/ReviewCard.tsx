@@ -1,5 +1,5 @@
 import { forwardRef, useState, type CSSProperties } from 'react'
-import { Bot, Check, Expand, FileText, X } from 'lucide-react'
+import { Bot, Check, Expand, FileText, Loader2, X } from 'lucide-react'
 import { accentSegments, timeAgo } from '@/lib/format'
 import type { ReviewItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -69,6 +69,8 @@ export interface ReviewCardProps {
   active: boolean
   accent?: string | null
   rejectOpen: boolean
+  /** A decision is in flight: the card stays in the queue, locked, until the server answers. */
+  pending?: 'approve' | 'reject'
   onRejectOpenChange: (open: boolean) => void
   onActivate: () => void
   onApprove: () => void
@@ -76,7 +78,7 @@ export interface ReviewCardProps {
 }
 
 export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function ReviewCard(
-  { item, active, accent, rejectOpen, onRejectOpenChange, onActivate, onApprove, onReject },
+  { item, active, accent, rejectOpen, pending, onRejectOpenChange, onActivate, onApprove, onReject },
   ref,
 ) {
   const [preview, setPreview] = useState(false)
@@ -89,6 +91,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
       ref={ref}
       aria-labelledby={titleId}
       aria-current={active ? 'true' : undefined}
+      aria-busy={pending ? 'true' : undefined}
       onFocusCapture={onActivate}
       onPointerDown={onActivate}
       className="scroll-mt-24 outline-none"
@@ -98,6 +101,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
         className={cn(
           'gap-0 overflow-hidden py-0 shadow-none transition-[box-shadow,border-color]',
           active ? 'border-primary/50 ring-[3px] ring-primary/15' : 'hover:border-foreground/15',
+          pending && 'opacity-70',
         )}
       >
         <div className={cn('grid gap-5 p-4 sm:p-5', item.media && 'md:grid-cols-[minmax(0,400px)_minmax(0,1fr)]')}>
@@ -127,8 +131,9 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               </p>
             )}
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-              <Button onClick={onApprove} className="min-w-28" aria-keyshortcuts="a">
-                <Check /> Approve
+              <Button onClick={onApprove} disabled={!!pending} className="min-w-28" aria-keyshortcuts="a">
+                {pending === 'approve' ? <Loader2 className="animate-spin" /> : <Check />}
+                {pending === 'approve' ? 'Approving…' : 'Approve'}
               </Button>
               <Popover
                 open={rejectOpen}
@@ -140,10 +145,12 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                 <PopoverTrigger asChild>
                   <Button
                     variant="outline"
+                    disabled={!!pending}
                     aria-keyshortcuts="r"
                     className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/50"
                   >
-                    <X /> Reject
+                    {pending === 'reject' ? <Loader2 className="animate-spin" /> : <X />}
+                    {pending === 'reject' ? 'Rejecting…' : 'Reject'}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-80">
@@ -178,6 +185,11 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                   </form>
                 </PopoverContent>
               </Popover>
+              {pending && (
+                <span role="status" className="sr-only">
+                  Saving your decision…
+                </span>
+              )}
             </div>
           </div>
         </div>

@@ -1,12 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import {
   Boxes, Columns3, Home, Inbox, LogOut, Monitor, Moon, MoreHorizontal, Palette, PanelLeftClose,
-  PanelLeftOpen, Sun, Tags, Undo2,
+  PanelLeftOpen, RotateCw, Sun, Tags, Undo2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useTheme, type ThemeMode } from '@/lib/theme'
-import { api } from '@/lib/api'
+import { ReviewProvider, useReviewQueue, type CountStatus } from '@/lib/reviewQueue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,12 +24,13 @@ const NAV = [
   { to: '/pipeline', label: 'Pipeline', icon: Columns3 },
 ] as const
 
-/** How many items wait in Review; the Review page keeps it exact after each decision. */
-const CountCtx = createContext<{ count: number | null; setCount: (n: number | null) => void }>({
-  count: null,
-  setCount: () => {},
-})
-export const useReviewCount = () => useContext(CountCtx)
+/** Review count shared with the Review page and Home (one fetch, see lib/reviewQueue). */
+export const useReviewCount = () => {
+  const { count, status, refresh } = useReviewQueue()
+  return { count, status, refresh }
+}
+
+type Count = { count: number | null; status: CountStatus }
 
 function Mark({ className }: { className?: string }) {
   return (
@@ -45,16 +46,21 @@ function Mark({ className }: { className?: string }) {
   )
 }
 
-function CountBadge({ n, className }: { n: number | null; className?: string }) {
-  if (!n) return null
+const UNKNOWN_LABEL = 'Review count unavailable'
+
+function CountBadge({ count, status, className }: Count & { className?: string }) {
+  const base = 'ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold tabular-nums'
+  if (status === 'error') {
+    return (
+      <span role="img" aria-label={UNKNOWN_LABEL} title={UNKNOWN_LABEL} className={cn(base, 'bg-muted text-muted-foreground', className)}>
+        ?
+      </span>
+    )
+  }
+  if (!count) return null
   return (
-    <span
-      className={cn(
-        'ml-auto min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 font-semibold text-primary-foreground tabular-nums',
-        className,
-      )}
-    >
-      {n > 99 ? '99+' : n}
+    <span className={cn(base, 'bg-primary text-primary-foreground', className)}>
+      {count > 99 ? '99+' : count}
       <span className="sr-only"> waiting</span>
     </span>
   )
@@ -94,7 +100,8 @@ function readCollapsed(): boolean {
   }
 }
 
-function Sidebar({ collapsed, onToggle, count }: { collapsed: boolean; onToggle: () => void; count: number | null }) {
+function Sidebar({ collapsed, onToggle, count, status }: Count & { collapsed: boolean; onToggle: () => void }) {
+  const { refresh } = useReviewQueue()
   return (
     <aside
       className={cn(
@@ -126,9 +133,12 @@ function Sidebar({ collapsed, onToggle, count }: { collapsed: boolean; onToggle:
                 <>
                   <Icon className={cn('size-[18px] shrink-0', isActive ? 'text-brand-ink' : 'opacity-70')} aria-hidden="true" />
                   {collapsed ? <span className="sr-only">{label}</span> : <span>{label}</span>}
-                  {to === '/review' && !collapsed && <CountBadge n={count} />}
-                  {to === '/review' && collapsed && count ? (
-                    <span className="absolute top-1.5 right-3 size-2 rounded-full bg-primary" aria-hidden="true" />
+                  {to === '/review' && !collapsed && <CountBadge count={count} status={status} />}
+                  {to === '/review' && collapsed && (status === 'error' || count) ? (
+                    <>
+                      <span className={cn('absolute top-1.5 right-3 size-2 rounded-full', status === 'error' ? 'bg-muted-foreground' : 'bg-primary')} aria-hidden="true" />
+                      {status === 'error' && <span className="sr-only"> ({UNKNOWN_LABEL})</span>}
+                    </>
                   ) : null}
                 </>
               )}
@@ -143,6 +153,18 @@ function Sidebar({ collapsed, onToggle, count }: { collapsed: boolean; onToggle:
             link
           )
         })}
+        {status === 'error' && (
+          <Button
+            variant="ghost"
+            size={collapsed ? 'icon' : 'sm'}
+            className={cn('text-muted-foreground', !collapsed && 'w-full justify-start')}
+            onClick={refresh}
+            aria-label="Retry loading the review count"
+          >
+            <RotateCw />
+            {!collapsed && <span>Retry review count</span>}
+          </Button>
+        )}
       </nav>
       <div className={cn('flex flex-col gap-0.5 border-t border-sidebar-border p-3', collapsed && 'items-center')}>
         <ThemeMenu compact={collapsed} />
@@ -174,7 +196,7 @@ function Sidebar({ collapsed, onToggle, count }: { collapsed: boolean; onToggle:
   )
 }
 
-function MobileNav({ count }: { count: number | null }) {
+function MobileNav({ count, status }: Count) {
   const [open, setOpen] = useState(false)
   const main = NAV.slice(0, 4)
   return (
@@ -200,7 +222,15 @@ function MobileNav({ count }: { count: number | null }) {
                   <>
                     <Icon className={cn('size-5', isActive && 'text-brand-ink')} aria-hidden="true" />
                     {label}
-                    {to === '/review' && count ? (
+                    {to === '/review' && status === 'error' ? (
+                      <span
+                        role="img"
+                        aria-label={UNKNOWN_LABEL}
+                        className="absolute top-1.5 left-[calc(50%+6px)] min-w-4 rounded-full bg-muted px-1 text-[10px] leading-4 font-semibold text-muted-foreground"
+                      >
+                        ?
+                      </span>
+                    ) : to === '/review' && count ? (
                       <span className="absolute top-1.5 left-[calc(50%+6px)] min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground">
                         {count > 99 ? '99+' : count}
                         <span className="sr-only"> waiting</span>
@@ -254,20 +284,9 @@ function MobileNav({ count }: { count: number | null }) {
   )
 }
 
-export function AppShell() {
+function Shell() {
   const [collapsed, setCollapsed] = useState(readCollapsed)
-  const [count, setCount] = useState<number | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    api
-      .review()
-      .then((q) => alive && setCount(q.items.length))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
+  const { count, status } = useReviewQueue()
 
   const toggle = () =>
     setCollapsed((c) => {
@@ -280,7 +299,7 @@ export function AppShell() {
     })
 
   return (
-    <CountCtx.Provider value={{ count, setCount }}>
+    <>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-foreground focus:px-3 focus:py-2 focus:text-background"
@@ -288,13 +307,21 @@ export function AppShell() {
         Skip to content
       </a>
       <div className="flex min-h-dvh">
-        <Sidebar collapsed={collapsed} onToggle={toggle} count={count} />
+        <Sidebar collapsed={collapsed} onToggle={toggle} count={count} status={status} />
         <div className="flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
           <Outlet />
         </div>
       </div>
-      <MobileNav count={count} />
-    </CountCtx.Provider>
+      <MobileNav count={count} status={status} />
+    </>
+  )
+}
+
+export function AppShell() {
+  return (
+    <ReviewProvider>
+      <Shell />
+    </ReviewProvider>
   )
 }
 
@@ -321,5 +348,3 @@ export function Page({ children, className }: { children: ReactNode; className?:
     </main>
   )
 }
-
-

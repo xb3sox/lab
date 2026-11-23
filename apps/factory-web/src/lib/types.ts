@@ -65,9 +65,21 @@ export interface ReviewItem {
   created_at: string | null
 }
 
+export interface ReviewSource {
+  total: number | null
+  shown: number
+  has_more: boolean
+}
+
 export interface ReviewQueue {
   items: ReviewItem[]
-  failed: string[]
+  /** Sources whose read failed (posts, images, texts, media): the list is incomplete. */
+  errors: string[]
+  limit: number
+  /** Everything waiting, not only what is listed. */
+  total: number
+  has_more: boolean
+  sources: Record<'posts' | 'images' | 'texts', ReviewSource>
 }
 
 export type AutopilotState = 'on' | 'dry_run' | 'off'
@@ -103,6 +115,8 @@ export interface HomeData {
   }
   brands: HomeBrand[] | null
   activity: Activity[]
+  /** Parts that failed to load: "activity", "last_run". */
+  errors: string[]
 }
 
 export interface AssetRow {

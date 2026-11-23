@@ -58,6 +58,14 @@ select d.id, b.name as brand, d.prompt, d.body, d.created_at
  limit 200
 """
 _ASSET_FILES_SQL = "select id, file, width, height from asset where id = any(%s)"
+# Whole-queue sizes per source, so the app can say "showing 200 of N".
+_REVIEW_ASSETS_COUNT_SQL = """
+select count(*)::int as n from asset a
+ where a.status = 'pending'
+   and not exists (select 1 from content_version cv
+                    where cv.workspace_id = %s::uuid and a.id = any(cv.asset_ids))
+"""
+_REVIEW_DRAFTS_COUNT_SQL = "select count(*)::int as n from draft where status = 'pending'"
 
 _BRANDS_SQL = """
 select b.id, b.name, b.plan, b.kit,
@@ -165,16 +173,21 @@ def _strip_design_prompt(prompt: str) -> tuple[str, str]:
 # --------------------------------------------------------------------------- review
 def review_queue() -> dict:
     items: list[dict] = []
-    failed: list[str] = []
+    errors: list[str] = []
+    fetched: dict[str, int | None] = {}     # rows read per source; None = the read failed
 
     content = _read(_REVIEW_CONTENT_SQL, (WS,))
+    fetched["posts"] = None if content is None else len(content)
     if content is None:
-        failed.append("posts")
+        errors.append("posts")
         content = []
     wanted = sorted({i for row in content for i in (row.get("asset_ids") or []) if _int(i)})
     files: dict[int, dict] = {}
     if wanted:
-        for row in _read(_ASSET_FILES_SQL, (wanted,)) or []:
+        rows = _read(_ASSET_FILES_SQL, (wanted,))
+        if rows is None:
+            errors.append("media")
+        for row in rows or []:
             files[_int(row.get("id"))] = row
     for row in content:
         meta = creator_ui._meta_dict(row.get("meta"))
@@ -205,8 +218,9 @@ def review_queue() -> dict:
         })
 
     assets = _read(_REVIEW_ASSETS_SQL, (WS,))
+    fetched["images"] = None if assets is None else len(assets)
     if assets is None:
-        failed.append("images")
+        errors.append("images")
         assets = []
     for row in assets:
         head, body = _strip_design_prompt(_text(row.get("prompt"), 4000))
@@ -226,8 +240,9 @@ def review_queue() -> dict:
         })
 
     drafts = _read(_REVIEW_DRAFTS_SQL, ())
+    fetched["texts"] = None if drafts is None else len(drafts)
     if drafts is None:
-        failed.append("texts")
+        errors.append("texts")
         drafts = []
     for row in drafts:
         items.append({
@@ -245,7 +260,34 @@ def review_queue() -> dict:
         })
 
     items.sort(key=lambda it: it.get("created_at") or "", reverse=True)
-    return {"items": items[:LIST_LIMIT], "failed": failed}
+    items = items[:LIST_LIMIT]
+
+    totals = {
+        "posts": _count(_CONTENT_WAITING_SQL) if fetched["posts"] is not None else None,
+        "images": _count(_REVIEW_ASSETS_COUNT_SQL) if fetched["images"] is not None else None,
+        "texts": _count(_REVIEW_DRAFTS_COUNT_SQL) if fetched["texts"] is not None else None,
+    }
+    shown = {"posts": 0, "images": 0, "texts": 0}
+    for it in items:
+        shown[{"content": "posts", "asset": "images", "draft": "texts"}[it["kind"]]] += 1
+    sources = {}
+    for name, total in totals.items():
+        if fetched[name] is None:                       # read failed: reported in ``errors``
+            more = False
+        elif total is None:                             # count failed: a full page means "maybe more"
+            more = fetched[name] >= LIST_LIMIT
+        else:
+            more = total > shown[name]
+        sources[name] = {"total": total, "shown": shown[name], "has_more": more}
+    known = [t for t in totals.values() if t is not None]
+    return {
+        "items": items,
+        "errors": errors,
+        "limit": LIST_LIMIT,
+        "total": sum(known) if known else len(items),
+        "has_more": any(s["has_more"] for s in sources.values()),
+        "sources": sources,
+    }
 
 
 @router.get("/api/review")
@@ -273,14 +315,17 @@ def _plan_state(plan: dict) -> str:
     return "dry_run" if plan.get("dry_run", True) else "on"
 
 
-def _brands() -> list[dict] | None:
+def _brands(errors: list[str]) -> list[dict] | None:
     rows = _read(_BRANDS_SQL, (WS,))
     if rows is None:
         return None
     runs: dict = {}
     ids = [r.get("id") for r in rows]
     if ids:
-        for r in _read(creator_ui._AUTOPILOT_LAST_SQL, (ids,)) or []:
+        last = _read(creator_ui._AUTOPILOT_LAST_SQL, (ids,))
+        if last is None:
+            errors.append("last_run")                   # "No run yet" would be a lie
+        for r in last or []:
             runs[r.get("brand_id")] = r
     out = []
     for r in rows:
@@ -304,20 +349,27 @@ def _brands() -> list[dict] | None:
     return out
 
 
-def _activity() -> list[dict]:
+def _activity(errors: list[str]) -> list[dict]:
     events: list[dict] = []
-    for r in _read(_ACTIVITY_RUNS_SQL, ()) or []:
-        events.append({"type": "autopilot", "at": _iso(r.get("at")), "brand": r.get("brand"),
-                       "outcome": _text(r.get("outcome"), 20), "title": "",
-                       "detail": _text(r.get("detail"), 300)})
-    for r in _read(_ACTIVITY_APPROVALS_SQL, (WS,)) or []:
-        events.append({"type": "approval", "at": _iso(r.get("at")), "brand": r.get("brand"),
-                       "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200),
-                       "detail": ""})
-    for r in _read(_ACTIVITY_PUBLICATIONS_SQL, (WS,)) or []:
-        events.append({"type": "publication", "at": _iso(r.get("at")), "brand": r.get("brand"),
-                       "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200),
-                       "detail": _text(r.get("channel"), 40)})
+    reads = (
+        (_ACTIVITY_RUNS_SQL, (), lambda r: {
+            "type": "autopilot", "at": _iso(r.get("at")), "brand": r.get("brand"),
+            "outcome": _text(r.get("outcome"), 20), "title": "", "detail": _text(r.get("detail"), 300)}),
+        (_ACTIVITY_APPROVALS_SQL, (WS,), lambda r: {
+            "type": "approval", "at": _iso(r.get("at")), "brand": r.get("brand"),
+            "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200), "detail": ""}),
+        (_ACTIVITY_PUBLICATIONS_SQL, (WS,), lambda r: {
+            "type": "publication", "at": _iso(r.get("at")), "brand": r.get("brand"),
+            "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200),
+            "detail": _text(r.get("channel"), 40)}),
+    )
+    for sql, params, shape in reads:
+        rows = _read(sql, params)
+        if rows is None:
+            if "activity" not in errors:
+                errors.append("activity")
+            continue
+        events.extend(shape(r) for r in rows)
     events.sort(key=lambda e: e.get("at") or "", reverse=True)
     return events[:ACTIVITY_LIMIT]
 
@@ -328,6 +380,9 @@ def home() -> dict:
     waiting = (None if content_waiting is None and legacy_waiting is None
                else (content_waiting or 0) + (legacy_waiting or 0))
     ws = _read(creator_ui._WORKSPACE_SQL, (WS,))
+    errors: list[str] = []
+    brands = _brands(errors)
+    activity = _activity(errors)
     return {
         "workspace": _text((ws[0] if ws else {}).get("name"), 120) or None,
         "kpis": {
@@ -337,8 +392,9 @@ def home() -> dict:
             "published": _count(creator_ui._KPI_PUBLISHED_SQL),
             "spend": _spend(_read(creator_ui._KPI_SPEND_SQL, (WS,))),
         },
-        "brands": _brands(),
-        "activity": _activity(),
+        "brands": brands,
+        "activity": activity,
+        "errors": errors,
     }
 
 
