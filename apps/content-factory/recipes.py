@@ -132,7 +132,7 @@ RECIPES: dict[str, dict[str, Any]] = {
     "photo-sdxl": {
         "version": 1,
         "domain": "photo",
-        "tags": ["photo", "product", "ad-still", "portrait", "fast"],
+        "tags": ["photo", "product", "portrait", "fast"],
         "summary": "RealVisXL Lightning: photoreal stills in ~5 steps.",
         "workflow": "sdxl-photo.json",
         "graph": _sdxl_graph,
@@ -168,7 +168,7 @@ RECIPES: dict[str, dict[str, Any]] = {
     "character-sdxl": {
         "version": 1,
         "domain": "photo",
-        "tags": ["character", "consistent-person", "story", "series", "ad-still"],
+        "tags": ["character", "consistent-person", "story", "series"],
         "summary": "RealVisXL + IP-Adapter Plus: same person/look as a reference asset (ref_asset_id).",
         "workflow": "character-sdxl.json",
         "graph": _character_graph,

@@ -34,6 +34,7 @@ import recipes as creator_recipes
 import qc as creator_qc
 import cloudgen as creator_cloud
 import autoschedule as creator_autoschedule
+import design as creator_design_mod
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
@@ -1522,6 +1523,63 @@ def screenshot(body: ShotIn):
     if not r.content.startswith(b"\x89PNG"):
         raise HTTPException(502, "renderer did not return a PNG")
     return Response(content=r.content, media_type="image/png")
+
+
+class DesignIn(BaseModel):
+    brand: str
+    template: Literal["bold", "photo"] = "bold"
+    size: Literal["feed", "story", "square"] = "feed"
+    headline: str = Field(max_length=120)
+    body: str = Field("", max_length=280)
+    tag: str = Field("", max_length=40)
+    cta: str = Field("", max_length=40)
+    footer: str = Field("", max_length=60)
+    stats: list[list[str]] = Field(default_factory=list, max_length=3)
+    accent: str = "#d9ff3f"
+    photo_asset_id: int | None = None
+
+
+@app.post("/creator/design")
+def creator_design(d: DesignIn):
+    """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
+    with db() as c, c.cursor() as cur:
+        cur.execute("select id from brand where name=%s", (d.brand,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "unknown brand")
+    bid = row[0]
+    photo, mime = None, "image/png"
+    if d.photo_asset_id:
+        photo, name = _ref_bytes(d.photo_asset_id)
+        mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(
+            pathlib.Path(name).suffix, "image/png")
+    t0 = time.time()
+    try:
+        doc = creator_design_mod.build_html(
+            d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
+            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime)
+        png = creator_design_mod.render_png(BROWSERLESS_CLIENT, doc, d.size)
+    except creator_design_mod.DesignError as e:
+        raise HTTPException(400 if "render" not in str(e) else 502, str(e))
+    except httpx.HTTPError as e:
+        raise _http_error(e, "render")
+    w, h = creator_design_mod.SIZES[d.size]
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    dst = MEDIA / f"cf_{bid}_{uuid.uuid4().hex[:8]}.png"
+    dst.write_bytes(png)
+    qc = creator_qc.safe(creator_qc.check_image, str(dst), width=w, height=h)
+    run = f"design-{d.template}@{creator_design_mod.VERSION}"
+    prompt = f"[design:{d.template}] {d.headline} | {d.body}".strip()
+    with db() as c, c.cursor() as cur:
+        cur.execute("insert into asset(brand_id,prompt,file,width,height,steps) values(%s,%s,%s,%s,%s,%s) returning id",
+                    (bid, prompt, dst.name, w, h, 0))
+        aid = cur.fetchone()[0]
+        creator_provenance.record_asset(cur, aid, model="html-template", licence="lab-owned", prompt=prompt)
+        creator_provenance.record_run(cur, aid, recipe=run, seed=0,
+                                      workflow_sha256=creator_design_mod.html_sha256(doc), qc=qc)
+        c.commit()
+    return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run,
+            "qc": qc, "seconds": round(time.time() - t0, 1)}
 
 
 class AskIn(BaseModel):

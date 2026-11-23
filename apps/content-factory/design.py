@@ -1,0 +1,135 @@
+"""Designs (ads, posts, stories) as HTML templates rendered to PNG by browserless.
+
+Why: diffusion models cannot set type or layout, so ad copy came out soft or wrong. Here the
+layout is code: exact text, brand fonts, the same input always gives the same pixels.
+Photos come in as an existing approved/pending asset (Z-Image, stock, your own product shot).
+
+Fonts are vendored (``fonts/``, SIL OFL) and embedded as data URIs, so a render never
+fetches anything from the internet and cannot drift when a CDN changes.
+"""
+from __future__ import annotations
+
+import base64
+import functools
+import hashlib
+import html
+import pathlib
+from typing import Any
+
+FONTS = pathlib.Path(__file__).with_name("fonts")
+SIZES = {"feed": (1080, 1350), "story": (1080, 1920), "square": (1080, 1080)}
+TEMPLATES = ("bold", "photo")
+VERSION = 1
+
+
+class DesignError(ValueError):
+    pass
+
+
+@functools.lru_cache(maxsize=1)
+def _font_css() -> str:
+    def face(family, file, style="normal", weight="400"):
+        b64 = base64.b64encode((FONTS / file).read_bytes()).decode()
+        return (f"@font-face{{font-family:'{family}';src:url(data:font/ttf;base64,{b64}) format('truetype');"
+                f"font-style:{style};font-weight:{weight}}}")
+    return (face("Serif", "InstrumentSerif-Regular.ttf")
+            + face("Serif", "InstrumentSerif-Italic.ttf", style="italic")
+            + face("Sans", "InterTight.ttf", weight="100 900"))
+
+
+def _e(v: Any) -> str:
+    return html.escape(str(v or ""), quote=True)
+
+
+def _headline(text: str) -> str:
+    """Escape, then let *word* mark the accent word(s)."""
+    out, parts = [], _e(text).split("*")
+    for i, p in enumerate(parts):
+        out.append(f"<em>{p}</em>" if i % 2 else p)
+    return "".join(out).replace("\n", "<br>")
+
+
+BASE_CSS = """
+*{margin:0;box-sizing:border-box}
+body{width:%(w)dpx;height:%(h)dpx;background:#0d0f0e;color:#f2efe8;font-family:'Sans',sans-serif;
+ overflow:hidden;position:relative;-webkit-font-smoothing:antialiased}
+.wrap{position:relative;padding:96px 88px;height:100%%;display:flex;flex-direction:column}
+.tag{display:inline-flex;gap:12px;align-items:center;font-size:24px;font-weight:600;letter-spacing:.14em;
+ text-transform:uppercase;color:var(--a)}
+.tag i{width:12px;height:12px;border-radius:50%%;background:var(--a);box-shadow:0 0 20px var(--a)}
+h1{font-family:'Serif',serif;font-weight:400;line-height:.92;letter-spacing:-.02em}
+h1 em{color:var(--a)}
+p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px}
+.cards{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:20px}
+.c{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:28px;padding:32px}
+.c b{display:block;font-size:64px;font-weight:800;letter-spacing:-.03em}
+.c span{font-size:22px;color:#9a978e}
+.cta{display:flex;justify-content:space-between;align-items:center}
+.btn{background:var(--a);color:#0d0f0e;font-weight:800;font-size:32px;padding:28px 48px;border-radius:999px}
+.url{font-size:26px;color:#9a978e}
+"""
+
+BOLD_CSS = """
+.glow{position:absolute;width:900px;height:900px;border-radius:50%;filter:blur(120px);opacity:.5}
+.g1{background:var(--a);top:-380px;right:-300px}.g2{background:#2f6bff;bottom:-500px;left:-360px;opacity:.3}
+.grain{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:4px 4px}
+h1{margin-top:80px;font-size:148px} p{margin-top:48px}
+.cards{margin-top:auto}.cta{margin-top:56px}
+"""
+
+PHOTO_CSS = """
+.bg{position:absolute;inset:0;background-size:cover;background-position:center}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.55) 0%,rgba(13,15,14,0) 30%,rgba(13,15,14,.2) 50%,rgba(13,15,14,.94) 82%)}
+h1{margin-top:auto;font-size:132px} p{margin-top:36px}
+.cards{margin-top:48px}.cta{margin-top:48px}
+"""
+
+
+def build_html(template: str, size: str = "feed", *, headline: str, body: str = "", tag: str = "",
+               cta: str = "", footer: str = "", stats: list[list[str]] | None = None,
+               accent: str = "#d9ff3f", photo: bytes | None = None, photo_mime: str = "image/png") -> str:
+    if template not in TEMPLATES:
+        raise DesignError(f"unknown template {template!r}; one of {', '.join(TEMPLATES)}")
+    if size not in SIZES:
+        raise DesignError(f"unknown size {size!r}; one of {', '.join(SIZES)}")
+    if not (headline or "").strip():
+        raise DesignError("headline is required")
+    if not (accent.startswith("#") and len(accent) in (4, 7)
+            and all(ch in "0123456789abcdefABCDEF" for ch in accent[1:])):
+        raise DesignError("accent must be a hex colour like #d9ff3f")
+    if template == "photo" and not photo:
+        raise DesignError("template 'photo' needs photo_asset_id")
+    w, h = SIZES[size]
+    stats = [s for s in (stats or [])[:3] if isinstance(s, (list, tuple)) and len(s) == 2]
+    cards = ("<div class='cards'>" + "".join(f"<div class='c'><b>{_e(v)}</b><span>{_e(l)}</span></div>"
+                                              for v, l in stats) + "</div>") if stats else ""
+    cta_html = (f"<div class='cta'>{f'<div class=btn>{_e(cta)}</div>' if cta else '<span></span>'}"
+                f"<div class='url'>{_e(footer)}</div></div>") if (cta or footer) else ""
+    if template == "bold":
+        deco, css = "<div class='glow g1'></div><div class='glow g2'></div><div class='grain'></div>", BOLD_CSS
+    else:
+        src = f"data:{photo_mime};base64,{base64.b64encode(photo).decode()}"
+        deco, css = f"<div class='bg' style=\"background-image:url('{src}')\"></div><div class='shade'></div>", PHOTO_CSS
+    return ("<!doctype html><html><head><meta charset='utf-8'><style>" + _font_css()
+            + (BASE_CSS % {"w": w, "h": h}) + css + f"</style></head><body style='--a:{accent}'>"
+            + deco + "<div class='wrap'>"
+            + (f"<div class='tag'><i></i>{_e(tag)}</div>" if tag else "")
+            + f"<h1>{_headline(headline)}</h1>"
+            + (f"<p>{_e(body)}</p>" if body else "")
+            + cards + cta_html + "</div></body></html>")
+
+
+def html_sha256(doc: str) -> str:
+    return hashlib.sha256(doc.encode()).hexdigest()
+
+
+def render_png(client, doc: str, size: str) -> bytes:
+    """One browserless /screenshot call; raises DesignError unless a PNG comes back."""
+    w, h = SIZES[size]
+    r = client.post("/screenshot", json={
+        "html": doc, "options": {"type": "png", "fullPage": False},
+        "viewport": {"width": w, "height": h, "deviceScaleFactor": 1},
+        "gotoOptions": {"waitUntil": "load"}})
+    if r.status_code != 200 or not r.content.startswith(b"\x89PNG"):
+        raise DesignError(f"render failed: {r.status_code}")
+    return r.content

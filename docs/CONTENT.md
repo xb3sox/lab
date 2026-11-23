@@ -55,6 +55,14 @@ double-enqueued, `cancel_publication`), `provenance.py` (`record_asset`, `prompt
 `dispatch_due()` into the self-arming maintenance tick (each sweep isolated so a failure never breaks
 the chain), and writes provenance on every `/generate-image` asset.
 
+**Designs (2026-11-23): `POST /creator/design`** — ads, feed posts and stories are HTML templates
+(`design.py`, templates `bold` | `photo`, sizes `feed` 1080×1350 / `story` 1080×1920 / `square`)
+rendered to PNG by `browserless`. Exact text, vendored OFL fonts (`fonts/`, embedded, no network),
+same input = same `workflow_sha256`. Body: `brand, template, size, headline` (`*word*` = accent),
+`body, tag, cta, footer, stats` (≤3 `[value,label]`), `accent` (hex), `photo_asset_id` (required for
+`photo`: a Z-Image/stock/own product asset). Lands as a pending asset (`recipe=design-<t>@1`).
+SDXL is no longer used for designs (its `ad-still` tag was dropped); it stays for photos/characters.
+
 Evidence (live container): create → approve → schedule → `dispatch_due` enqueued 1 → worker
 `state=processing`, `provider_id=dryrun:…`, publish job `done`, all in one run; 309 hermetic tests
 pass (`test_approval`, `test_publisher`, `test_dispatch`, `test_provenance`, `test_creator_api`);
