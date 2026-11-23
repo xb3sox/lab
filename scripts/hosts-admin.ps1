@@ -7,7 +7,6 @@ $names = @(
     'n8n.lab.internal',
     'comfy.lab.internal'
     'factory.lab.internal'
-    'postiz.lab.internal'
     'lab.internal',
     'twenty.lab.internal',
     'search.lab.internal',

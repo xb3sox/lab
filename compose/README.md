@@ -1,4 +1,4 @@
-# compose — 4 projects, 14 compose files
+# compose — 4 projects, 13 compose files
 
 `docker ps` groups by compose project, so this is the whole lab in four rows:
 
@@ -7,7 +7,7 @@
 | **core** | `core/` | caddy, postgres, redis, uptime-kuma, vaultwarden, garage | `lab`, `vault`, `kuma` + Caddy serves every vhost |
 | **work** | `work/` | ollama, litellm, browserless, n8n | `n8n`, `llm` |
 | **heavy** | `heavy/` | comfyui (GPU) | `comfy` |
-| **apps** | `apps/compose.yaml` (includes 10 tenant files) | 12: changedetection, content-factory, open-webui, phoenix, postiz, temporal, searxng, tts, twenty, twenty-worker, umami, whisper-asr | `watch`, `factory`, `chat`, `postiz`, `search`, `twenty`, `stats`; phoenix/tts/whisper internal only |
+| **apps** | `apps/compose.yaml` (includes 9 tenant files) | 10: changedetection, content-factory, open-webui, phoenix, searxng, tts, twenty, twenty-worker, umami, whisper-asr | `watch`, `factory`, `chat`, `search`, `twenty`, `stats`; phoenix/tts/whisper internal only |
 
 Tenant files stay separate for review: `apps/<tenant>/compose.yaml`. `apps/compose.yaml` pulls them in
 with `include`, which merges them into the single `apps` project. Operate one tenant with

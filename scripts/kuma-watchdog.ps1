@@ -70,7 +70,6 @@ $edgeSites = [ordered]@{
   'vault.lab.internal'   = 200   # / only: 401/407 is normal for /admin
   'n8n.lab.internal'     = 401
   'factory.lab.internal' = 401
-  'postiz.lab.internal'  = 307
   'llm.lab.internal'     = 401
   'comfy.lab.internal'   = 401
   'twenty.lab.internal'  = 200

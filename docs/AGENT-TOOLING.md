@@ -86,7 +86,7 @@ the manifest and running the renderer — never hand-editing an agent's config.
 | Media assets | content-factory API (ComfyUI, TTS, whisper, sfx, beat, music, motion, lipsync) | HTTP | new local services |
 | Render | `ffmpeg` | CLI | — |
 | Documents | `office*` skills | DSH-bundled | — |
-| Publish | Postiz | service | — |
+| Publish | Buffer (via content-factory) | service | — |
 | Metrics | Umami | service | — |
 | Operate | `stack.ps1` / `selftest.ps1` / `e2e.ps1` | CLI | ad-hoc docker commands |
 
@@ -214,7 +214,7 @@ too, but rotate the key if an old copy ever leaked.
 ### Gaps this host cannot close alone
 
 Covered locally instead: image (ComfyUI), speech (Kokoro), music (ACE-Step), ASR (whisper),
-analytics (Umami), CRM (Twenty), publishing (Postiz), monitoring (Kuma), LLM traces (Phoenix),
+analytics (Umami), CRM (Twenty), publishing (Buffer), monitoring (Kuma), LLM traces (Phoenix),
 browser/desktop/Android test drivers, doc/sheet/slide skills.
 
 | Gap | Why it is open | Unblocked by |

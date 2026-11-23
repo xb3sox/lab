@@ -90,9 +90,9 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 - WARP stays disconnected on this host: connected, tailscaled cannot sync and all tailnet ingress dies.
 - Never re-enable the Cloudflare quick tunnels in the ComfyUI image (`chmod -x /usr/bin/cloudflared`
   in the entrypoint is deliberate).
-- Hosts file: `scripts/hosts-admin.ps1` carries 13 names and needs admin. It matches names exactly,
+- Hosts file: `scripts/hosts-admin.ps1` carries 12 names and needs admin. It matches names exactly,
   removes stale `*.lab.internal` entries (e.g. the removed Vane's `ask`) and adds the bare
-  `lab.internal`; the live file now holds all 13 exact entries (`127.0.0.1 lab.internal`, no `ask`).
+  `lab.internal`; the live file now holds all 12 exact entries (`127.0.0.1 lab.internal`, no `ask`).
   Do not add any other name by hand.
 
 ## Spend, approvals and emergency stop
@@ -103,7 +103,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   cannot spend). Every post still needs a human approval at `/review`; the auto-scheduler only picks
   the slot. Stop: set `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env` and recreate
   content-factory. Metricool MCP = analytics only (`createScheduledPost`/`updateScheduledPost` denied).
-  Postiz is parked (adapter kept, `PUBLISH_PROVIDER=postiz`). Every paid key stays out of `.env`.
+  Postiz and Temporal were removed 2026-11-23; Buffer is the only publisher. Every paid key stays out of `.env`.
 - **Budget enforcement does not exist yet** (LiteLLM has no `DATABASE_URL`, so no spend store). Before
   any paid lane is re-enabled: decrypt the archive, add ONE key, add a `litellm` DB + `DATABASE_URL`,
   restart litellm, set `max_budget`. Order matters; the key goes last.
@@ -121,7 +121,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 
 ## Secrets — never print, commit, or move
 
-- `compose/core/.env`, `compose/work/.env`, and `compose/apps/{content-factory,postiz,searxng,twenty,umami,open-webui}/.env`
+- `compose/core/.env`, `compose/work/.env`, and `compose/apps/{content-factory,searxng,twenty,umami,open-webui}/.env`
 - `config/caddy/auth.caddyfile` — bcrypt hashes for the gated `comfy`/`llm` vhosts and vault `/admin`.
   Command-line creds: `D:\lab-data\exports\app-basic-auth.txt`. Regenerate with
   `docker exec caddy caddy hash-password --plaintext '<pass>'` and paste the hash in literally.
@@ -134,7 +134,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   inheritance-disabled (see the ACL recipe below); prune their backups, never commit them.
   Never pass a key via `--header`/`add-json` on a shared or logged command line, and never put one in
   a repo path (`C:\lab\.vscode\mcp.json` must keep `${env:STITCH_API_KEY}`).
-- Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`,
+- Account credentials: `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin}.txt`,
   `telegram-bot.txt` / `telegram-chat.txt`, and `healthchecks-ping.txt` (the external canary's ping
   URL — anyone holding it can suppress a host-death alert by faking pings).
 - `D:\lab-data\exports\restic-pass.txt` — restic repository password. **The one secret that must also
@@ -154,7 +154,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 ## Verify
 
 ```powershell
-pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (14 compose files, 13 Caddy sites)
+pwsh -File C:\lab\scripts\lint.ps1            # -> lint: clean (13 compose files, 12 Caddy sites)
 pwsh -File C:\lab\scripts\selftest.ps1        # change gate: every step PASS, exit 0 (-SkipLive = offline half)
 # content-factory unit suite (needs a venv; the image itself carries no pytest):
 #   uv venv $env:TEMP\cf-tests ; uv pip install -r apps\content-factory\requirements.txt pytest
@@ -166,7 +166,7 @@ pwsh -File C:\lab\scripts\restore-drill.ps1         # newest generation: postgre
 pwsh -File C:\lab\scripts\lab-secrets.ps1           # rebuild the encrypted secrets artifact into staging
 ```
 
-Then work through `docs/OPERATIONS.md` in order. Expected baseline: `docker ps -q | Measure` = 23,
+Then work through `docs/OPERATIONS.md` in order. Expected baseline: 18 lab containers running (21 declared, 3 parked in `config/lab-tier.json`),
 no unhealthy, only caddy publishes. The DNS task runs `conhost.exe --headless node.exe scripts\lab-dns.js`;
 the old `lab-dns-run.ps1` wrapper is gone.
 

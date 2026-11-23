@@ -1,7 +1,7 @@
 # OSS image CVE scan (Trivy). Fast path: scan each running container's image BY ID through the Docker
 # socket with a cached DB - seconds per image, no registry pull and no multi-GB `docker save`.
 #   C:\lab\scripts\scan-images.ps1                 # all running containers
-#   C:\lab\scripts\scan-images.ps1 -Targets postiz,n8n   # selected container names
+#   C:\lab\scripts\scan-images.ps1 -Targets n8n,caddy   # selected container names
 # Trivy is pinned; the vuln DB lives in the trivy-cache volume. Exit 1 when any CRITICAL has a fix
 # available (a prompt to bump that image), 0 otherwise.
 # NOTE: an empty JSON must never be read as "clean" - the script fails loudly instead.

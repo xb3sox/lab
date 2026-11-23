@@ -8,7 +8,7 @@ const URL = process.env.KUMA_URL || 'https://kuma.lab.internal';
 const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 
 // Only services Kuma can actually reach over core_edge. browserless lives on the isolated
-// core_render network and temporal is internal to the Postiz stack, so a monitor there would be a
+// core_render network, so a monitor there would be a
 // permanent false DOWN: renderer health is covered by the app's /verify and the rag-daily workflow.
 const desired = [
   { name: 'ollama', type: 'http', url: 'http://ollama:11434/api/tags' },
@@ -30,7 +30,7 @@ const desired = [
 ];
 // Monitors that would be permanently false-DOWN by design; remove them if a previous run created them.
 // vane was removed from the platform (2026-11-15): no container -> the monitor would be a permanent DOWN.
-const doomed = ['browserless', 'temporal', 'comfyui', 'vane'];
+const doomed = ['browserless', 'temporal', 'postiz', 'comfyui', 'vane'];
 
 const base = (m) => ({
   parent: null,

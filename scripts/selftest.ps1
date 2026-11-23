@@ -5,7 +5,7 @@
 # Steps (see docs/OPERATIONS.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
 #   b. every compose project renders: core, work, heavy, apps (tenants are included)
-#   c. at least 22 containers and none unhealthy
+#   c. at least 18 containers and none unhealthy
 #   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
 #   e. 13 live vhosts answer through Caddy (all Caddy sites, open-webui included)
 #   f. content-factory auth: /rag/stats needs x-api-key, and ?token= stays refused
@@ -89,7 +89,7 @@ if (Test-Path $tierPath) {
         $parked = @($tier.parked)
     } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
 }
-$minContainers = 23 - $parked.Count   # 23 lab services declared across the 4 projects
+$minContainers = 21 - $parked.Count   # 21 lab services (postiz+temporal removed 2026-11-23) declared across the 4 projects
 Step 'containers / none unhealthy' {
     $labRunning = @(docker ps --format '{{.Label "com.docker.compose.project"}}' |
         Where-Object { $_ -in @('core', 'work', 'heavy', 'apps') })
@@ -135,7 +135,6 @@ $vhosts = [ordered]@{
     'vault.lab.internal'   = 200
     'n8n.lab.internal'     = 401   # Caddy basic_auth; /webhook/* is exempt by contract
     'factory.lab.internal' = 401
-    'postiz.lab.internal'  = 307
     'llm.lab.internal'     = 401
     'comfy.lab.internal'   = 401
     'twenty.lab.internal'  = 200

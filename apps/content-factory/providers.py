@@ -82,7 +82,7 @@ PREFERENCE: dict[str, tuple[str, ...]] = {
     "lipsync": ("hedra_lipsync",),
     "stock_image": ("pexels", "pixabay"),
     "stock_video": ("pexels", "pixabay"),
-    "publish": ("buffer", "postiz"),
+    "publish": ("buffer",),
 }
 
 # The registry itself. Order is stable (it is the order the provider table is
@@ -251,18 +251,6 @@ _PROVIDERS: tuple[dict[str, Any], ...] = (
         "cost_hint": "free",
         "notes": "Stock photos, second choice after Pexels; same key reaches "
                  "Pixabay video.",
-    },
-    {
-        "id": "postiz",
-        "job": "publish",
-        "kind": "api",
-        "env_required": ("POSTIZ_API_KEY",),
-        "licence": "lab-owned",
-        "model": "postiz",
-        "source_url": "https://postiz.lab.internal",
-        "cost_hint": "free (self-hosted)",
-        "notes": "Self-hosted Postiz public API (PUBLISH_PROVIDER=postiz); channels need "
-                 "the owner's platform developer apps.",
     },
     {
         "id": "buffer",

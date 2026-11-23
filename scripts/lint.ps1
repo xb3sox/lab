@@ -21,14 +21,13 @@ function Fail($msg) { $problems.Add($msg) | Out-Null; if (-not $Quiet) { Write-H
 
 # ---- compose files -------------------------------------------------------------------------
 # Proven capabilities, keyed <service>. Built from what the running stacks need:
-# caddy binds low ports; postgres/redis/comfyui/postiz chown+setuid their dirs; kuma does too.
+# caddy binds low ports; postgres/redis/comfyui chown+setuid their dirs; kuma does too.
 $capAllow = @{
     'caddy'       = @('NET_BIND_SERVICE')
     'postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
     'comfyui'     = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
-    'postiz'      = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
 }
 # Network isolation: these services may sit on exactly one network (see docs/ARCHITECTURE.md "Routing").
 $singleNet = @{ browserless = 'core_render'; comfyui = 'core_gpu' }

@@ -69,15 +69,6 @@
       "deny_tools": ["createScheduledPost", "updateScheduledPost"],
       "_why": "Official Metricool MCP (help.metricool.com, 2026-11-23): OAuth in the browser, no token stored here, works on the Free plan (20 scheduled posts/month, 30 days analytics). Agents use it READ-ONLY (brands, analytics, best times); posting stays content-factory -> Buffer so the human approval gate holds. Its planner write tools (create/edit/publish posts) are denied by policy."
     },
-    "postiz": {
-      "transport": "streamable-http",
-      "url": "https://postiz.lab.internal/api/mcp",
-      "headerSource": "dsh:postiz.headers",
-      "headerEnv": { "Authorization": "Bearer ${env:POSTIZ_API_KEY}" },
-      "roles": ["publish"],
-      "enabled": false,
-      "_why": "Self-hosted Postiz's built-in MCP (no new server). Key in the Authorization header, never the /mcp/<key> URL form (Caddy logs paths). Agents use it READ-ONLY (channels, analytics, post status); posting goes only through content-factory -> PostizPublisher so the human approval gate holds. Off until the owner creates a Postiz Public API key: set POSTIZ_API_KEY (User env), enabled true, sync. Needs NODE_EXTRA_CA_CERTS for the Caddy CA."
-    },
     "openosint": {
       "transport": "stdio",
       "command": "uvx",
@@ -219,7 +210,7 @@
     "design":    { "primary": "stitch (MCP)",            "components": "shadcn (MCP + skill)", "review": "impeccable / web-design-guidelines skills" },
     "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg", "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)" },
     "docs":      { "primary": "office skills",           "other": "office-docx / office-pptx / office-xlsx" },
-    "publish":   { "primary": "Postiz",                  "metrics": "Umami" },
+    "publish":   { "primary": "Buffer",                  "metrics": "Umami" },
     "operate":   { "primary": "stack.ps1 / selftest.ps1","monitor": "Uptime Kuma", "automation": "n8n workflows as code" }
   }
 }

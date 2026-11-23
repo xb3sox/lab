@@ -83,8 +83,7 @@ foreach ($v in $vols) {
 #    D:\lab-data\whisper (ggml-small.bin, 465 MB) and D:\lab-data\open-webui\cache (embedding
 #    models, 888 MB - also the dir that made the nightly tar fail with "Cannot stat" mid-write).
 #    For open-webui only webui.db (+ uploads/vector_db) matters.
-foreach ($dir in @('D:\lab-data\temporal', 'D:\lab-data\media\postiz',
-        'D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
+foreach ($dir in @('D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
         'D:\lab-data\media\content-factory', 'D:\lab-data\media\comfyui',
         'D:\lab-data\changedetection', 'D:\lab-data\phoenix',
         'D:\lab-data\open-webui', 'D:\lab-data\media\twenty',

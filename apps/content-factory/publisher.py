@@ -59,8 +59,6 @@ BUFFER_ENDPOINT_ENV = "BUFFER_API_URL"
 BUFFER_DEFAULT_ENDPOINT = "https://api.buffer.com"
 #: Optional fallback channel id when the publication row / content meta do not carry one.
 BUFFER_CHANNEL_ENV = "BUFFER_CHANNEL_ID"
-#: Which real adapter runs when dry-run is off: ``buffer`` (default) or ``postiz``.
-PROVIDER_ENV = "PUBLISH_PROVIDER"
 #: Per-request HTTP timeout, seconds. Overridable for slow networks.
 HTTP_TIMEOUT_ENV = "PUBLISH_HTTP_TIMEOUT"
 HTTP_TIMEOUT_S = 20.0
@@ -135,8 +133,6 @@ def get_publisher() -> Publisher:
     """
     if dry_run_enabled():
         return DryRunPublisher()
-    if (os.environ.get(PROVIDER_ENV) or "buffer").strip().lower() == "postiz":
-        return PostizPublisher()
     return BufferPublisher()
 
 
@@ -147,10 +143,9 @@ def get_publisher() -> Publisher:
 
 def _scrub(text: str) -> str:
     """Remove the configured Buffer token from ``text`` in case an error echoes it."""
-    for name in (BUFFER_TOKEN_ENV, "POSTIZ_API_KEY"):
-        token = (os.environ.get(name) or "").strip()
-        if token and token in text:
-            text = text.replace(token, "***")
+    token = (os.environ.get(BUFFER_TOKEN_ENV) or "").strip()
+    if token and token in text:
+        text = text.replace(token, "***")
     return text
 
 
@@ -754,209 +749,6 @@ class BufferPublisher:
         return "unknown"
 
 
-# --------------------------------------------------------------------------------------------
-# Postiz adapter (self-hosted public API, fail closed, exactly one create per create_post call)
-# --------------------------------------------------------------------------------------------
-
-POSTIZ_KEY_ENV = "POSTIZ_API_KEY"
-POSTIZ_URL_ENV = "POSTIZ_API_URL"
-#: In-network address of the lab's Postiz (same compose edge network); no Caddy, no CA needed.
-POSTIZ_DEFAULT_URL = "http://postiz:5000/api/public/v1"
-MEDIA_DIR_ENV = "MEDIA_DIR"
-
-# Our platform name -> Postiz provider identifier.
-POSTIZ_ALIASES = {"twitter": "x", "x": "x", "linkedin": "linkedin", "instagram": "instagram",
-                  "facebook": "facebook", "youtube": "youtube", "tiktok": "tiktok",
-                  "threads": "threads", "bluesky": "bluesky", "pinterest": "pinterest",
-                  "mastodon": "mastodon"}
-
-_POSTIZ_PUBLISHED = frozenset({"published"})
-_POSTIZ_PROCESSING = frozenset({"queue", "queued", "scheduled"})
-_POSTIZ_FAILED = frozenset({"error", "deleted"})
-
-
-class PostizPublisher:
-    """Postiz public API adapter (``Authorization: <key>`` header, never a URL).
-
-    ``POSTIZ_API_KEY`` missing/blank fails closed before any socket opens. The integration is
-    resolved from ``meta.postiz_integration_id`` or by matching the content channel against the
-    connected integrations' ``identifier`` (x, linkedin, ...). Media: the payload's
-    ``media_files`` (paths under ``MEDIA_DIR``) are uploaded first; reads, so retryable.
-    Platform settings default to ``{"__type": <identifier>}`` plus what each platform requires;
-    ``meta.postiz_settings`` overrides them.
-    """
-
-    def __init__(self, token: str | None = None, endpoint: str | None = None,
-                 timeout: float | None = None):
-        self._token = str(token if token is not None else os.environ.get(POSTIZ_KEY_ENV) or "").strip()
-        self._endpoint = (str(endpoint or os.environ.get(POSTIZ_URL_ENV) or POSTIZ_DEFAULT_URL)
-                          .strip().rstrip("/"))
-        try:
-            timeout = float(timeout if timeout is not None
-                            else (os.environ.get(HTTP_TIMEOUT_ENV) or HTTP_TIMEOUT_S))
-        except (TypeError, ValueError):
-            timeout = HTTP_TIMEOUT_S
-        self._timeout = timeout
-
-    def _require_token(self) -> None:
-        if not self._token:
-            raise PublishError(
-                "POSTIZ_API_KEY is not configured; Postiz publishing is disabled (fail closed). "
-                "Create a key in Postiz Settings -> Public API, or use PUBLISH_DRY_RUN=1.",
-                retryable=False,
-            )
-
-    # -- seam for tests: the only code that touches the network ---------------------------
-    def _request(self, method: str, path: str, *, body: bytes | None = None,
-                 content_type: str = "application/json", write: bool = False):
-        self._require_token()
-        request = urllib.request.Request(
-            self._endpoint + path, data=body, method=method,
-            headers={"Authorization": self._token, "Content-Type": content_type,
-                     "Accept": "application/json", "User-Agent": "creatoros-lite/1.0"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                raw = response.read()
-        except urllib.error.HTTPError as e:
-            code = int(getattr(e, "code", 0) or 0)
-            if code in (401, 403):
-                raise PublishError(f"Postiz rejected the API key (HTTP {code}).", retryable=False) from None
-            if code == 429:
-                raise PublishError("Postiz rate limited the request (HTTP 429).", retryable=True) from None
-            if 400 <= code < 500:
-                raise PublishError(f"Postiz rejected the request (HTTP {code}).", retryable=False) from None
-            raise PublishError(f"Postiz returned HTTP {code}; outcome not determined.",
-                               retryable=not write, unknown=write) from None
-        except urllib.error.URLError as e:
-            if isinstance(getattr(e, "reason", e), (socket.gaierror, ConnectionRefusedError)):
-                raise PublishError("Could not connect to Postiz (is it running?).", retryable=True) from None
-            raise PublishError("Postiz request failed in transit.", retryable=not write,
-                               unknown=write) from None
-        except OSError:
-            raise PublishError("Postiz request failed in transit.", retryable=not write,
-                               unknown=write) from None
-        try:
-            return json.loads(raw.decode("utf-8")) if raw else {}
-        except (UnicodeDecodeError, ValueError):
-            raise PublishError("Postiz returned a non-JSON response.", retryable=not write,
-                               unknown=write) from None
-
-    def _integration(self, payload: dict) -> tuple[str, str]:
-        meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
-        channel = str(payload.get("channel") or "").strip().lower()
-        wanted = POSTIZ_ALIASES.get(channel, channel)
-        explicit = str(meta.get("postiz_integration_id") or "").strip()
-        listed = self._request("GET", "/integrations")
-        items = listed if isinstance(listed, list) else (listed or {}).get("integrations") or []
-        for item in items:
-            item = item or {}
-            ident = str(item.get("identifier") or item.get("providerIdentifier") or "").lower()
-            if item.get("disabled"):
-                continue
-            if (explicit and str(item.get("id")) == explicit) or (not explicit and ident == wanted):
-                return str(item.get("id")), ident
-        available = sorted({str((i or {}).get("identifier") or "?") for i in items})
-        raise PublishError(f"No connected Postiz channel for {explicit or wanted!r}. "
-                           f"Available: {', '.join(available) or 'none'}.", retryable=False)
-
-    def _upload(self, path: str) -> dict:
-        import mimetypes
-        import pathlib
-        root = pathlib.Path(os.environ.get(MEDIA_DIR_ENV) or "/media").resolve()
-        file = (root / path).resolve()
-        if root not in file.parents or not file.is_file():
-            raise PublishError(f"media file {path!r} is not under MEDIA_DIR.", retryable=False)
-        boundary = uuid.uuid4().hex
-        mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
-                f"filename=\"{file.name}\"\r\nContent-Type: {mime}\r\n\r\n").encode() \
-            + file.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-        out = self._request("POST", "/upload", body=body,
-                            content_type=f"multipart/form-data; boundary={boundary}")
-        if not isinstance(out, dict) or not out.get("path"):
-            raise PublishError("Postiz upload returned no path.", retryable=True)
-        return {"id": str(out.get("id") or ""), "path": str(out["path"])}
-
-    @staticmethod
-    def _settings(ident: str, payload: dict) -> dict:
-        settings: dict = {"__type": ident}
-        title = str(payload.get("title") or "").strip()[:100]
-        if ident == "x":
-            settings["who_can_reply_post"] = "everyone"
-        elif ident == "youtube":
-            settings.update({"title": title or "New video", "type": "public"})
-        elif ident == "instagram":
-            settings["post_type"] = "post"
-        elif ident == "tiktok":
-            settings.update({"privacy_level": "PUBLIC_TO_EVERYONE", "duet": False,
-                             "stitch": False, "comment": True, "autoAddMusic": "no",
-                             "brand_content_toggle": False, "brand_organic_toggle": False,
-                             "content_posting_method": "DIRECT_POST"})
-        meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
-        if isinstance(meta.get("postiz_settings"), dict):
-            settings.update(meta["postiz_settings"])
-        return settings
-
-    def create_post(self, payload: dict) -> dict:
-        if not isinstance(payload, dict):
-            raise PublishError("Postiz publisher payload must be an object.", retryable=False)
-        self._require_token()
-        text = str(payload.get("text") or payload.get("script") or payload.get("title") or "").strip()
-        if not text:
-            raise PublishError("Nothing to post: the content has no text.", retryable=False)
-        due_at = _parse_iso(payload.get("due_at"))
-        now = datetime.now(timezone.utc)
-        when = due_at if due_at is not None and due_at > now else now
-        integration_id, ident = self._integration(payload)
-        images = [self._upload(p) for p in payload.get("media_files") or [] if str(p or "").strip()]
-        body = {
-            "type": "schedule" if when > now else "now",
-            "date": when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "shortLink": False,
-            "tags": [],
-            "posts": [{"integration": {"id": integration_id},
-                       "value": [{"content": text, "image": images}],
-                       "settings": self._settings(ident, payload)}],
-        }
-        out = self._request("POST", "/posts", body=json.dumps(body).encode("utf-8"), write=True)
-        first = out[0] if isinstance(out, list) and out else out if isinstance(out, dict) else {}
-        provider_id = str((first or {}).get("postId") or (first or {}).get("id") or "").strip()
-        if not provider_id:
-            raise PublishError("Postiz accepted the post but returned no id; outcome not determined.",
-                               unknown=True)
-        # Postiz publishes asynchronously (its own Temporal worker): readback confirms it.
-        return {"provider_id": provider_id, "url": None, "state": "processing"}
-
-    def get_status(self, provider_id: str) -> str:
-        provider_id = str(provider_id or "").strip()
-        if not provider_id:
-            raise PublishError("get_status: provider id is required.", retryable=False)
-        try:
-            # No GET /posts/:id in the public API: read the window the scheduler can use.
-            now = datetime.now(timezone.utc)
-            start = (now - timedelta(days=30)).isoformat().replace("+00:00", "Z")
-            end = (now + timedelta(days=30)).isoformat().replace("+00:00", "Z")
-            listed = self._request("GET", "/posts?" + urllib.parse.urlencode(
-                {"startDate": start, "endDate": end}))
-        except PublishError as error:
-            if error.unknown:
-                return "unknown"
-            raise
-        posts = listed if isinstance(listed, list) else (listed or {}).get("posts") or []
-        post = next((p for p in posts if str((p or {}).get("id")) == provider_id), None)
-        if post is None:
-            return "unknown"
-        status = str((post or {}).get("state") or (post or {}).get("status") or "").strip().lower()
-        if status in _POSTIZ_PUBLISHED:
-            return "published"
-        if status in _POSTIZ_PROCESSING:
-            return "processing"
-        if status in _POSTIZ_FAILED:
-            return "failed"
-        return "unknown"
-
-
 def _parse_iso(value) -> datetime | None:
     """Parse an ISO-8601 timestamp; ``None``/blank means "no due date" (publish now)."""
     if value is None:
@@ -1186,7 +978,6 @@ __all__ = [
     "Publisher",
     "DryRunPublisher",
     "BufferPublisher",
-    "PostizPublisher",
     "get_publisher",
     "dry_run_enabled",
     "handle_publish",

@@ -52,10 +52,6 @@ factory.lab.internal {
 	reverse_proxy content-factory:8000
 }
 
-postiz.lab.internal {
-	import local
-	reverse_proxy postiz:5000
-}
 lab.internal {
 	import local
 	root * /srv

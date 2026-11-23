@@ -29,7 +29,7 @@ LAN ─────────────────────────�
         GPU lane: Ollama XOR ComfyUI (never both)
 ```
 
-Current fleet: **22 containers in 12 stacks** (`core`, `work`, `heavy`, and 9 app compose dirs,
+Current fleet: **21 lab containers** (2026-11-23, after Postiz/Temporal removal; was 22 in 12 stacks) (`core`, `work`, `heavy`, and 9 app compose dirs,
 `open-webui` included). See `README.md` for the service/URL table.
 
 ### Modes — the core mechanism for a shared PC
@@ -64,7 +64,6 @@ locally built `open-webui:local`).
 | `n8n` | `n8n:5678` |
 | `comfy` | `comfyui:18188` (basic-auth) |
 | `factory` | `content-factory:8000` |
-| `postiz` | `postiz:5000` |
 | `twenty` | `twenty:3000` |
 | `search` | `searxng:8080` |
 | `stats` | `umami:3000` |
@@ -87,8 +86,8 @@ Deliberately internal-only, no vhost: `whisper-asr:9000` and `phoenix:6006`.
 
 | Network | Created by | Members | Internet |
 |---|---|---|---|
-| `core_edge` | `compose/core` (first `up`) | 16 front-door containers (caddy, kuma, vaultwarden, litellm, ollama, n8n, postiz, twenty/x2, searxng, umami, changedetection, whisper-asr, phoenix, garage, content-factory) | yes |
-| `core_data` | `compose/core` (first `up`) | postgres, redis, n8n, content-factory, postiz, temporal, umami, twenty/x2 | **no** (`internal: true`) |
+| `core_edge` | `compose/core` (first `up`) | 15 front-door containers (caddy, kuma, vaultwarden, litellm, ollama, n8n, twenty/x2, searxng, umami, changedetection, whisper-asr, phoenix, garage, content-factory) | yes |
+| `core_data` | `compose/core` (first `up`) | postgres, redis, n8n, content-factory, umami, twenty/x2 | **no** (`internal: true`) |
 | `core_gpu` | hand (`docker network create`) | comfyui, content-factory, caddy | yes (not internal) |
 | `core_render` | hand (`docker network create`) | browserless, content-factory **only** | yes (not internal) |
 
@@ -119,16 +118,17 @@ Caddy block, a name in `hosts-admin.ps1`, a monitor in `kuma-monitors.cjs`, and 
 | Data | Where | Why |
 |---|---|---|
 | Postgres, Redis, n8n volumes | Docker VHD on C: (`docker_data.vhdx`, 64 GB cap) | Random IO must stay on native ext4 |
-| Model weights, ComfyUI/Twenty/Postiz output | bind `D:\lab-data\models`, `\media` | Sequential reads only, tolerates drvfs |
+| Model weights, ComfyUI/Twenty output | bind `D:\lab-data\models`, `\media` | Sequential reads only, tolerates drvfs |
 | Object storage (`objects\data`, `objects\meta`) | bind `D:\lab-data\objects` | 186.3 GiB Garage capacity |
 | Backups | bind `D:\lab-data\backups` | Grows forever, must not sit on C: |
 
-Host dirs in use: `D:\lab-data\media\{content-factory,comfyui,postiz,twenty}`,
-`D:\lab-data\{temporal,changedetection,whisper,phoenix,open-webui}`,
+Host dirs in use: `D:\lab-data\media\{content-factory,comfyui,twenty}`,
+`D:\lab-data\{changedetection,whisper,phoenix,open-webui}`,
 `D:\lab-data\searxng` (generated settings file), `D:\lab-data\{backups,exports,reports}`,
 `D:\lab-data\models\{comfyui,ollama}`. Umami has no host dir (Postgres only).
 `D:\lab-data\perplexica` is the leftover Vane data (app removed 2026-11-15; still in the backup list
 until the user deletes it).
+Postiz and Temporal were removed 2026-11-23; their Postgres DB/role `postiz` and the dirs `D:\lab-data\media\postiz` and `D:\lab-data\temporal` were kept on disk (not part of the rebuild; drop manually if unwanted).
 
 C: free ~131 GB · D: free ~512 GB (measured 2026-11-16) · both on the **same** SATA SSD, so this is
 capacity separation, not redundancy.
@@ -136,13 +136,13 @@ capacity separation, not redundancy.
 ### Postgres, pgvector and RAG data
 
 Postgres 17 on the **pgvector image** (`pgvector/pgvector@sha256:b513c485…`, pinned), one container,
-one DB+role per tenant: `postgres`, `n8n`, `factory`, `postiz`, `twenty`, `umami` (the last two via
+one DB+role per tenant: `postgres`, `n8n`, `factory`, `twenty`, `umami` (the last two via
 `scripts/new-tenant.ps1`).
 
 - **uid gotcha**: that image is Debian (uid 999); the old `postgres:17-alpine` was uid 70. A volume
   restored/recreated from an alpine-era backup needs
   `docker run --rm -v core_pgdata:/d alpine:3.21 chown -R 999:999 /d` before postgres starts.
-- After the musl->glibc swap run a one-time `REINDEX DATABASE` on `factory`, `n8n`, `postiz`
+- After the musl->glibc swap run a one-time `REINDEX DATABASE` on `factory`, `n8n`
   (`datcollversion` is NULL, so postgres cannot detect the collation change).
 - Vector store: pgvector **0.8.7** in the `factory` DB. Schema is reproducible from
   `config/postgres/rag.sql` (`rag_chunks` with `embedding vector(1024)`, HNSW cosine index, grants for
@@ -205,20 +205,19 @@ Uptime Kuma (`louislam/uptime-kuma:1.23.17-alpine`) with **15 monitors**, all li
 `telegram` notification channel (isDefault). Monitors use INTERNAL container names — the Kuma
 container cannot resolve `*.lab.internal` (that DNS lives on the Windows host).
 
-| Managed by `scripts/kuma-monitors.cjs` (10) | By hand in the UI (5) |
+| Managed by `scripts/kuma-monitors.cjs` (10) | By hand in the UI (4) |
 |---|---|
-| ollama, garage, comfyui-health, twenty, searxng, open-webui, umami, changedetection, whisper, phoenix | n8n, vaultwarden, litellm, factory, postiz |
+| ollama, garage, comfyui-health, twenty, searxng, open-webui, umami, changedetection, whisper, phoenix | n8n, vaultwarden, litellm, factory |
 
 - `comfyui-health` probes `http://content-factory:8000/health/comfy`, not ComfyUI directly: ComfyUI is
   on `core_gpu` and only the app may reach it. A 503 there means ComfyUI is down.
-- Not monitored on purpose: `browserless` (isolated `core_render`, no DNS from Kuma) and `temporal`
-  (internal to the Postiz stack) — a monitor there would be a permanent false DOWN. Renderer health
+- Not monitored on purpose: `browserless` (isolated `core_render`, no DNS from Kuma) — a monitor there would be a permanent false DOWN. Renderer health
   is covered by `/verify` and the rag-daily workflow.
-- All 15 monitors, `open-webui` included, are UP since the local build (2026-11-16); it was the only
+- All 14 monitors, `open-webui` included, are UP since the local build (2026-11-16); it was the only
   one DOWN by design before that.
-- Compose healthchecks: **8 of the 22** containers declare one (`postgres`, `redis`, `uptime-kuma`,
-  `vaultwarden`, `content-factory`, `whisper-asr`, `twenty`, `open-webui`). The other 14 (`caddy`,
-  `n8n`, `comfyui`, `litellm`, `ollama`, `postiz`, `temporal`, `browserless`, `garage`, `searxng`,
+- Compose healthchecks: **8 of the 20** containers declare one (`postgres`, `redis`, `uptime-kuma`,
+  `vaultwarden`, `content-factory`, `whisper-asr`, `twenty`, `open-webui`). The other 12 (`caddy`,
+  `n8n`, `comfyui`, `litellm`, `ollama`, `browserless`, `garage`, `searxng`,
   `umami`, `changedetection`, `phoenix`, `twenty-worker`) have none, so
   `docker ps --filter health=unhealthy` is silent about them — Kuma, the edge watchdog and the backup
   branch are the real coverage.
@@ -248,7 +247,7 @@ sleeping host still runs it late. Last verified run: 2026-11-15 20:45 (dump 376,
 - `pg_dumpall --clean` (all DBs + roles) -> `pg-<stamp>.sql.gz`; the dump is the restore path.
 - `vol-<name>-<stamp>.tar.gz` for every `(core|work|heavy)_*` volume except `caddy_config` and
   `pgdata` (a live Postgres data dir tars inconsistently).
-- `dir-<leaf>-<stamp>.tar.gz` for host dirs: `temporal`, `media\postiz`, `objects\data`, `objects\meta`,
+- `dir-<leaf>-<stamp>.tar.gz` for host dirs: `objects\data`, `objects\meta`,
   `media\content-factory`, `media\comfyui`, `changedetection`, `whisper`, `phoenix`, `perplexica`,
   `open-webui`, `media\twenty`. The model is covered since `dir-whisper-20261116-0012.tar.gz`
   (446.8 MB, verified to contain `whisper/ggml-small.bin`); earlier dumps were empty.
@@ -368,7 +367,6 @@ in `README.md`; the semantics that matter:
   as `settings.errorWorkflow` on both other workflows, so a crashed run alerts instead of failing silently.
 - Vaultwarden `ADMIN_TOKEN` is plaintext (acceptable: tailnet-only). Signups are disabled. `/admin` is
   behind Caddy basic_auth (same users as comfy/llm): 401 without creds, 200 with.
-- Postiz needs Temporal; it is a `temporal server start-dev` single container pinned by digest.
 - Docker builds are sandbox-blocked for contexts outside the compose dir; run ComfyUI upgrades through
   the entrypoint instead of a Dockerfile.
 - SearXNG: never edit the mounted settings inside the container. Regenerate the host file from
@@ -625,7 +623,7 @@ serves all of them from loopback.
 Get-Content C:\Windows\System32\drivers\etc\hosts | Select-String 'lab.internal'
 ```
 
-must list **13** entries, all `127.0.0.1`: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`, `postiz`,
+must list **12** entries, all `127.0.0.1`: `kuma`, `vault`, `llm`, `n8n`, `comfy`, `factory`,
 `twenty`, `search`, `chat`, `stats`, `watch` (`.lab.internal`) plus the bare `lab.internal` — and no
 `ask.lab.internal` (Vane's, removed 2026-11-15). The script matches names exactly and drops stale
 entries, so there is no hand fix.
@@ -654,7 +652,6 @@ git log --oneline -1
 Test-Path C:\lab\compose\core\.env
 Test-Path C:\lab\compose\work\.env
 Test-Path C:\lab\compose\apps\content-factory\.env
-Test-Path C:\lab\compose\apps\postiz\.env
 Test-Path C:\lab\compose\apps\searxng\.env            # SEARXNG_SECRET
 Test-Path C:\lab\compose\apps\twenty\.env
 Test-Path C:\lab\compose\apps\umami\.env
@@ -677,7 +674,7 @@ fail and the containers crash-loop. For `garage.toml` there is a placeholder tem
 **Check**
 
 ```powershell
-foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz','apps\twenty','apps\searxng',
+foreach ($d in 'core','work','heavy','apps\content-factory','apps\twenty','apps\searxng',
                'apps\umami','apps\changedetection','apps\whisper','apps\phoenix','apps\open-webui') {
   docker compose --project-directory "C:\lab\compose\$d" config --quiet; "== $d exit=$LASTEXITCODE"
 }
@@ -756,10 +753,9 @@ firewall.
 ```powershell
 $dirs = @(
   'D:\lab-data\models\comfyui','D:\lab-data\models\ollama',
-  'D:\lab-data\media\content-factory','D:\lab-data\media\comfyui','D:\lab-data\media\postiz',
+  'D:\lab-data\media\content-factory','D:\lab-data\media\comfyui',
   'D:\lab-data\media\twenty',
   'D:\lab-data\objects\data','D:\lab-data\objects\meta',
-  'D:\lab-data\temporal',
   'D:\lab-data\changedetection','D:\lab-data\whisper','D:\lab-data\phoenix','D:\lab-data\open-webui',
   'D:\lab-data\searxng',
   'D:\lab-data\backups\staging','D:\lab-data\exports','D:\lab-data\reports\trivy'
@@ -775,10 +771,8 @@ Mount map these come from (verbatim from the compose files):
 | `models\ollama` | ollama | `/root/.ollama` |
 | `media\comfyui` | comfyui, content-factory | `/opt/ComfyUI/output`, `/comfy-output:ro` |
 | `media\content-factory` | content-factory | `/media` |
-| `media\postiz` | postiz | `/uploads` |
 | `media\twenty` | twenty, twenty-worker | `/app/packages/twenty-server/.local-storage` |
 | `objects\data`, `objects\meta` | garage | `/var/lib/garage/data`, `/var/lib/garage/meta` |
-| `temporal` | temporal | `/data` (`temporal.db`) |
 | `changedetection` | changedetection | `/datastore` |
 | `whisper` | whisper-asr | `/models` |
 | `phoenix` | phoenix | `/data` |
@@ -875,13 +869,13 @@ docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql
 **Why** `pg_dumpall --clean` is the whole cluster (all 6 DBs + all roles), which is why
 `core_pgdata` is not restored. `ON_ERROR_STOP=1` turns any single failed statement into a hard,
 immediate failure instead of a silently half-restored cluster. Load the dump **before** starting
-work/apps, because n8n, content-factory and postiz connect to DBs and roles that only exist after it.
+work/apps, because n8n, content-factory and the other tenants connect to DBs and roles that only exist after it.
 **Check**
 
 ```powershell
 docker exec postgres psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1"
-## factory, n8n, postgres, postiz, twenty, umami  (+ template0/1 excluded)
-docker exec postgres psql -U postgres -tAc "select rolname from pg_roles where rolname in ('n8n','factory','postiz','twenty','umami') order by 1"
+## factory, n8n, postgres, twenty, umami (+ the kept `postiz` DB if it still exists)  (+ template0/1 excluded)
+docker exec postgres psql -U postgres -tAc "select rolname from pg_roles where rolname in ('n8n','factory','twenty','umami') order by 1"
 ```
 
 > **Trap** the dump carries the role password **hashes**. `POSTGRES_PASSWORD` and the `DB_PASSWORD`
@@ -914,7 +908,6 @@ uid and postgres refuses to start.
 ```powershell
 docker exec postgres psql -U postgres -d factory -c "REINDEX DATABASE factory"
 docker exec postgres psql -U postgres -d n8n     -c "REINDEX DATABASE n8n"
-docker exec postgres psql -U postgres -d postiz  -c "REINDEX DATABASE postiz"
 ```
 
 **Why** the dump came from a musl/libc cluster (alpine) and now lives on glibc (Debian). Text index
@@ -936,12 +929,10 @@ docker exec postgres psql -U postgres -d factory -tAc "select count(*) from rag_
 skipped `CREATE EXTENSION` only shows up at query time.
 **Check** `0.8.7`, plus a non-zero row count matching your records.
 
-#### 5.6 Host-directory tars (media, garage objects, temporal)
+#### 5.6 Host-directory tars (media, garage objects)
 
 ```powershell
 ## $b and $stamp are still set from Step 5
-& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-temporal-$stamp.tar.gz"          -C D:\lab-data
-& "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-postiz-$stamp.tar.gz"            -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-content-factory-$stamp.tar.gz"   -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-comfyui-$stamp.tar.gz"           -C D:\lab-data\media
 & "$env:SystemRoot\System32\tar.exe" -xzf "$b\dir-twenty-$stamp.tar.gz"            -C D:\lab-data\media
@@ -955,8 +946,7 @@ skipped `CREATE EXTENSION` only shows up at query time.
 ```
 
 **Why** `-C` is the *parent* of the leaf folder inside each tar (`dir-<leaf>-<stamp>`), so these are
-the only directories that reproduce `D:\lab-data\...` exactly: Temporal's sqlite DB, Postiz uploads,
-generated media, Twenty's local storage, Garage's object metadata, changedetection's datastore,
+the only directories that reproduce `D:\lab-data\...` exactly: generated media, Twenty's local storage, Garage's object metadata, changedetection's datastore,
 whisper's model (see below), Phoenix's trace dir and open-webui's data dir.
 
 **Whisper model** the model is covered since `dir-whisper-20261116-0012.tar.gz` (446.8 MB, verified to
@@ -965,7 +955,7 @@ placing the file yourself at `D:\lab-data\whisper\ggml-small.bin`: download
 `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin`, 487,601,967 bytes, sha256
 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`
 (`Get-FileHash D:\lab-data\whisper\ggml-small.bin -Algorithm SHA256`).
-**Check** `Test-Path D:\lab-data\temporal\temporal.db`, and after Step 6.1
+**Check** after Step 6.1
 `docker exec garage /garage status` reports the node healthy and `/garage bucket list` shows `apps`.
 
 ---
@@ -975,7 +965,7 @@ placing the file yourself at `D:\lab-data\whisper\ggml-small.bin`: download
 Validate every stack first — the same gate `stack.ps1` applies:
 
 ```powershell
-foreach ($d in 'core','work','heavy','apps\content-factory','apps\postiz','apps\twenty','apps\searxng',
+foreach ($d in 'core','work','heavy','apps\content-factory','apps\twenty','apps\searxng',
                'apps\umami','apps\changedetection','apps\whisper','apps\phoenix','apps\open-webui') {
   docker compose --project-directory "C:\lab\compose\$d" config --quiet
   "== $d exit=$LASTEXITCODE"
@@ -1038,7 +1028,7 @@ docker compose --project-directory C:\lab\compose\apps up -d --build whisper-asr
 ## open-webui is a local build too (ghcr layers never fetch here): ~24 min, 4.64 GB, upstream
 ## Dockerfile + v0.13.3 tarball. First boot initialises SQLite (~2 min).
 docker compose --project-directory C:\lab\compose\apps up -d --build open-webui
-foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') {
+foreach ($a in 'twenty','searxng','umami','changedetection','phoenix') {
   docker compose --project-directory "C:\lab\compose\apps\$a" up -d
 }
 ```
@@ -1046,8 +1036,8 @@ foreach ($a in 'postiz','twenty','searxng','umami','changedetection','phoenix') 
 **Why** the three `--build` stacks are driven directly: `--build` is required for the three in-repo
 images (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local` — ghcr blob pulls are throttled
 here), none of which is in a registry. Everything else can go through `stack.ps1 up <app>`, which also
-runs the lint gate. Postiz needs `temporal` beside it (same compose file, `temporal:7233`).
-**Check** `(docker ps -q | Measure-Object).Count` → **22**;
+runs the lint gate.
+**Check** `(docker ps -q | Measure-Object).Count` → **20**;
 `docker ps --filter health=unhealthy -q` empty; `docker ps --format '{{.Names}} {{.Ports}}'` shows
 ports on **caddy only**.
 
@@ -1104,8 +1094,8 @@ second `telegram` channel, Kuma does not enforce unique names and duplicates fir
 
 `node C:\lab\scripts\kuma-monitors.cjs` creates the 10 monitors it knows (`ollama`, `garage`,
 `comfyui-health`, `twenty`, `searxng`, `open-webui`, `umami`, `changedetection`, `whisper`, `phoenix`)
-and removes the permanently-false-DOWN ones (`browserless`, `temporal`, `comfyui`, `vane`).
-**The other 5 must be recreated by hand in the Kuma UI** — HTTP(s) monitors, 60 s interval, retries 0,
+and removes the permanently-false-DOWN ones (`browserless`, `comfyui`, `vane`; `temporal` and `postiz` also dropped 2026-11-23).
+**The other 4 must be recreated by hand in the Kuma UI** — HTTP(s) monitors, 60 s interval, retries 0,
 timeout 48 s, accepted `200-299`, **Notifications = `telegram`**, using the container names below
 (Kuma cannot resolve `*.lab.internal`; that DNS only exists on the Windows host):
 
@@ -1115,17 +1105,16 @@ timeout 48 s, accepted `200-299`, **Notifications = `telegram`**, using the cont
 | `vaultwarden` | HTTP(s) | `http://vaultwarden:80` |
 | `litellm` | HTTP(s) | `http://litellm:4000/health/liveliness` |
 | `factory` | HTTP(s) | `http://content-factory:8000/health` |
-| `postiz` | HTTP(s) | `http://postiz:5000` |
 
 ```powershell
 node C:\lab\scripts\kuma-monitors.cjs     # adds its 10; prints beats
 ```
 
 **Why the split** monitor definitions live in Kuma's sqlite volume, not in the repo; only the 10 that
-the script knows are reproducible from code. `browserless` and `temporal` are deliberately **not**
+the script knows are reproducible from code. `browserless` is deliberately **not**
 monitored (isolated networks ⇒ permanent false DOWN); `comfyui-health` probes the app because ComfyUI
 is on `core_gpu`; `open-webui` is UP since it became a local build (2026-11-16).
-**Check** `node kuma-monitors.cjs` ends with `all monitored services up` (all 15 beats UP,
+**Check** `node kuma-monitors.cjs` ends with `all monitored services up` (all 14 beats UP,
 `open-webui` included); the UI shows **15** monitors, all linked to `telegram`. Cross-check with
 `docs/OPERATIONS.md` ("Live monitor list").
 
@@ -1247,7 +1236,7 @@ restores into a throwaway `pg-drill` container and matches live row counts.
 | # | Trap | What happens | Fix |
 |---|---|---|---|
 | 1 | **pgdata uid 999** | volume restored from the alpine era is owned by uid 70; postgres dies with permission errors | `docker run --rm -v core_pgdata:/d alpine:3.21 chown -R 999:999 /d` |
-| 2 | **No `REINDEX` after musl→glibc** | `datcollversion` is NULL on `factory`/`n8n`/`postiz`, so Postgres cannot detect the collation change; text indexes stay inconsistent | `REINDEX DATABASE` on those three (Step 5.4) |
+| 2 | **No `REINDEX` after musl→glibc** | `datcollversion` is NULL on `factory`/`n8n`, so Postgres cannot detect the collation change; text indexes stay inconsistent | `REINDEX DATABASE` on those two (Step 5.4) |
 | 3 | **Internal CA on devices** | the Caddy local CA has no Name Constraints, so enrolling it grants machine-wide HTTPS interception, and its private key lives in `core_caddy_data` | accept the browser warning on phones, or use `tailscale cert`. Only CLI tools get `NODE_EXTRA_CA_CERTS` |
 | 4 | **Caddy `admin off`** | no admin API, so `caddy reload` is impossible; a Caddyfile/auth.caddyfile change does nothing until the process is restarted | `docker restart caddy` (never edit the config and assume it applied) |
 | 5 | **n8n 2.x** | activate/inactivate is gone (publish/unpublish), and only one process may hold the task-broker port 5679, so CLI runs inside the container collide with the live instance | `docker exec n8n n8n publish:workflow --id=<id>`; for CLI runs add `-e N8N_RUNNERS_BROKER_PORT=5699` |
@@ -1273,10 +1262,10 @@ Recorded here because a rebuild needs it and git/backups do not contain it:
 2. **Model download sources** — filenames are known (Step 4.1) and the Ollama tags are pinned in
    `config/litellm/config.yaml`, but the Civitai/Hugging Face URLs for the four ComfyUI weight files
    are not in the repo. Model weights are not in the backups.
-3. **Account credentials** — `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin,postiz-admin}.txt`
+3. **Account credentials** — `D:\lab-data\exports\{app-basic-auth,vault-account,kuma-admin}.txt`
    and the Telegram bot token/chat id are plain files, not secrets in git. Losing them means
    regenerating: `docker exec caddy caddy hash-password --plaintext '<pass>'` for the basic-auth
-   users, Kuma admin reset, Postiz admin re-create.
+   users, Kuma admin reset.
 4. **Tailscale console state** — split DNS nameserver, search domain, ACLs (`tcp:3389` only to
    `tag:win`) and device approval live in the Tailscale admin console, not in this repo.
 5. **Scheduled-task XML exports** — `/lab-*.xml` is gitignored, so the task definitions were

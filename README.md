@@ -10,16 +10,16 @@ this host.
 
 ## State at handoff (verified 2026-11-22 04:20, re-verify before trusting)
 
-- 25 containers: 23 lab-managed in 4 compose projects (core, work, heavy, apps) + 2 foreign
+- 21 lab-managed containers in 4 compose projects (core, work, heavy, apps): 18 running + 3 parked (twenty x2, comfyui), plus foreign ones (e.g. turbostarter-db-1)
   (`turbostarter-*`, outside this repo, not managed here); none unhealthy; only Caddy publishes lab ports.
-- 13 Caddy sites, **13 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` **401** (Caddy
+- 12 Caddy sites, **12 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` **401** (Caddy
   `basic_auth`; `/webhook/*` stays open because it carries its own `x-verify-key`), `factory` 401,
-  `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 200, `watch` **401**
+  `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 200, `watch` **401**
   (Caddy `basic_auth`), `chat` 200 (open-webui, locally built).
 - Spending is locked (2026-11-22): every external/paid provider key was removed from the plaintext
   `.env` files into the encrypted secrets archive; local lanes (kokoro, ace_step, comfyui) stay up.
 - Publishing is **live** (2026-11-23): Buffer (free; LinkedIn, X, Instagram), `PUBLISH_DRY_RUN=0`,
-  human approval at `/review` still required; auto-scheduler picks 09:00/18:00. Postiz parked.
+  human approval at `/review` still required; auto-scheduler picks 09:00/18:00. Postiz and Temporal were removed 2026-11-23.
   Metricool MCP (OAuth, free) is read-only analytics for TikTok, YouTube, Pinterest.
 - ComfyUI is **on demand** (stopped since 2026-11-22, isolated pending migration); `stack.ps1 up heavy`
   starts it. Its Kuma health monitor is expected to read DOWN while it is off.
@@ -28,16 +28,16 @@ this host.
   `lab-worker-watchdog`, `lab-kuma-watchdog`, `lab-dns`, and `lab-canary` (15 min heartbeat to
   healthchecks.io outside this host — the only way a dead PC gets noticed).
 - CVEs: **145 CRITICAL (107 fixable) / 4056 HIGH** over 23 images (refresh 2026-11-16 17:50). Rounds:
-  umami 13→0 (v3.5.0), postiz/open-webui already newest upstream (0 change), pgvector has no newer
+  umami 13→0 (v3.5.0), open-webui already newest upstream (0 change; postiz was too, removed 2026-11-23), pgvector has no newer
   PG17 build. Remaining fixable owners: ComfyUI 90 (local rebuild blocked by Docker VM memory, see
-  `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), postiz 3, open-webui 4,
+  `compose/heavy/comfyui-build/README.md`), uptime-kuma 9 (1.23 EOL), open-webui 4,
   postgres 1.
 - n8n 2.48.7, three active workflows (`error-handler`, `verify-live`, `rag-daily`),
   publish-based sync. **Owner claimed 2026-11-22** (`isInstanceOwnerSetUp=true`, 1 enabled user with a
   password; MFA off — enable it in Settings → Personal). The vhost stays Caddy `basic_auth` gated as
   defence in depth. `n8n audit` 2026-11-22: only findings are "1 update available" plus default
   security settings; `executeCommand`/`localFileTrigger` are excluded.
-- Hosts file: 13 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
+- Hosts file: 12 exact entries; stale `ask.lab.internal` pruned by the fixed `scripts/hosts-admin.ps1`.
 - RDP scoped to the tailnet (`100.64.0.0/10`); WARP must stay off.
 
 ## Two roots
@@ -61,7 +61,7 @@ this host.
 | `docs` | five topic docs: architecture+rebuild, operations+proof+CVE ledger, content, media, agent tooling |
 
 `docker ps` also lists project `turbostarter` (2 containers) from `C:\Users\basem\Desktop\Dev\sway`:
-a dev project outside this repo, not managed by `stack.ps1`. The lab owns the other 23.
+a dev project outside this repo, not managed by `stack.ps1`. The lab owns the other 21.
 Stack map and the rules each stack follows: [`compose/README.md`](compose/README.md).
 
 ## Services and URLs
@@ -78,7 +78,6 @@ by container name. Expected codes are the live baseline (see `docs/OPERATIONS.md
 | ComfyUI | https://comfy.lab.internal | 401 (HTTP basic auth) |
 | n8n | https://n8n.lab.internal | 200 |
 | content-factory | https://factory.lab.internal | 401 (API token; see endpoints) |
-| Postiz | https://postiz.lab.internal | 307 |
 | Twenty (CRM) | https://twenty.lab.internal | 200 (`twenty` + `twenty-worker`, DB `twenty`) |
 | SearXNG | https://search.lab.internal | 200 (private metasearch) |
 | Umami | https://stats.lab.internal | 307 (DB `umami`) |
@@ -89,7 +88,7 @@ by container name. Expected codes are the live baseline (see `docs/OPERATIONS.md
 | tts | internal `http://tts:8880` | no vhost; Kokoro TTS (CPU), OpenAI-compatible `/v1/audio/speech`, `/health` |
 
 Stacks: `core` (caddy, postgres, redis, uptime-kuma, vaultwarden, garage) · `work` (n8n, litellm,
-ollama, browserless) · `heavy` (comfyui) · `apps/content-factory` · `apps/postiz` (postiz + temporal) ·
+ollama, browserless) · `heavy` (comfyui) · `apps/content-factory` ·
 `apps/twenty` (twenty + twenty-worker) · `apps/searxng` · `apps/umami` · `apps/changedetection` ·
 `apps/whisper` · `apps/phoenix` · `apps/open-webui` (local build, `open-webui:local`) · `apps/tts`
 (Kokoro TTS, CPU).
@@ -138,9 +137,9 @@ Do **not** install that CA on phones (the CA has no Name Constraints; see `AGENT
 accept the browser warning or use `tailscale cert`. On this host, import it into
 `Cert:\CurrentUser\Root` (per-user, as above), not as a machine-wide anchor.
 
-Hostname resolution: `scripts/hosts-admin.ps1` (admin) carries 13 names for this host. The script
+Hostname resolution: `scripts/hosts-admin.ps1` (admin) carries 12 names for this host. The script
 matches names exactly, adds the bare `lab.internal` and removes stale entries; the live file now holds
-all 13 exact entries, including `127.0.0.1 lab.internal` and no `ask.lab.internal`.
+all 12 exact entries, including `127.0.0.1 lab.internal` and no `ask.lab.internal`.
 `curl --resolve` and the tailnet DNS server work regardless.
 
 ## Tenant apps
@@ -174,7 +173,7 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 4. **Product delivery lane** — nothing in the repo renders hosting, payments, auth or a sending
    domain; each is a user decision (see `AGENTS.md` → Blockers) and must not be stood in for locally.
 5. **Remaining hardening** (each re-measured 2026-11-22): pgvector Go-stdlib critical (no fix),
-   Postiz 12 fixable — but already at upstream `:latest`, so no fix exists; uptime-kuma 6 fixable on
+   uptime-kuma 6 fixable on
    2.5.12; open-webui 4 fixable (needs a local rebuild); ComfyUI 100 fixable (migration decision is
    yours).
 6. **Budgets + sandbox wrapper** — the sandbox shipped: `scripts/sandbox-run.ps1` (`docker run --rm
@@ -217,7 +216,7 @@ no cloud keys, so there is nothing to cap yet.
 **Disk + repo housekeeping (2026-11-18):** three superseded images (litellm v1.74.9, uptime-kuma
 1.23.16, temporalio/server) and the unused `trivy-cache` volume removed, 6.4 GB; 3.7 GB images + 0.45 GB
 build cache left on purpose. `scripts/compact-docker-disk.ps1` shrank `docker_data.vhdx` 90.74 → 47.8 GB
-and `powercfg /h off` removed `hiberfil.sys` (12.8 GB) — C: free 67.7 → 139 GB; all 25 containers came
+and `powercfg /h off` removed `hiberfil.sys` (12.8 GB) — C: free 67.7 → 139 GB; all 25 containers (then) came
 back by themselves. Pre-push gate active (`.githooks`), stale `feat/service-expansion` branch deleted.
 `D:\lab-data\whisper` is no longer backed up (465 MB model, re-downloadable). Do not blind-prune (Traps).
 

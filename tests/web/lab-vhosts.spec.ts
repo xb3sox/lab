@@ -13,7 +13,6 @@ const vhosts: { host: string; code: number }[] = [
   { host: 'vault.lab.internal', code: 200 },
   { host: 'n8n.lab.internal', code: 200 },
   { host: 'factory.lab.internal', code: 401 },
-  { host: 'postiz.lab.internal', code: 307 },
   { host: 'llm.lab.internal', code: 401 },
   { host: 'comfy.lab.internal', code: 401 },
   { host: 'twenty.lab.internal', code: 200 },

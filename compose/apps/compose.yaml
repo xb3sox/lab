@@ -14,7 +14,6 @@ include:
   - content-factory/compose.yaml
   - open-webui/compose.yaml
   - phoenix/compose.yaml
-  - postiz/compose.yaml
   - searxng/compose.yaml
   - tts/compose.yaml
   - twenty/compose.yaml

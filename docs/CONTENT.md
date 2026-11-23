@@ -22,8 +22,8 @@ greyed "not connected" block and no `<script>`; unauthenticated → 401; job smo
 `done`, failing handler → retried with backoff and stored error; `lint.ps1` clean; `selftest.ps1`
 8/8 PASS.
 
-Next: week 2 — approval page with snapshot hash, outbox, publication state machine, Buffer/Postiz
-publish adapter.
+Next: week 2 — approval page with snapshot hash, outbox, publication state machine, Buffer
+publish adapter (Postiz was later dropped).
 
 ### Shipped — week 2 (2026-11-16)
 
@@ -42,7 +42,7 @@ approval row `approved` with snapshot `497c4242…`; `is_valid` true, then **fal
 UI; unit tests 122/122 PASS (`python -m unittest test_approval test_publisher`); `lint.ps1` clean;
 `selftest.ps1` 8/8 PASS.
 
-Next: week 3 — real publishing path (Buffer key or Postiz), content creation routes, provenance
+Next: week 3 — real publishing path (Buffer key; Postiz was later dropped), content creation routes, provenance
 columns written by the render pipeline.
 
 ### Shipped — week 3 (2026-11-16)
@@ -297,7 +297,7 @@ test post must be removed in the Buffer UI. Lane status: buffer **READY** (go-li
 | Jobs | `jobs` table + one Python poll worker (FOR UPDATE SKIP LOCKED) | No Temporal, no Redis | same worker on ECS |
 | DB | Postgres + FTS (pgvector only when needed) | One store | RDS, same schema |
 | Auth | Caddy basic auth (existing `auth.caddyfile`) | Single user | OIDC adapter (Cognito or Keycloak) |
-| Publish | Buffer free + MCP (3 ch × 10) → Postiz MCP | No developer apps needed | same adapters |
+| Publish | Buffer free + MCP (3 ch × 10); more channels need a paid Buffer plan | No developer apps needed | same adapters |
 | AI | LiteLLM → Ollama, Groq/OpenRouter `:free` fallbacks | $0 | same adapter, paid snapshot |
 | Media | ffmpeg/Remotion local; SDXL/Kokoro/ACE-Step local; Wan on Modal $30 + Kaggle | $0 | media worker container |
 | Storage | `D:\lab-data` + Garage S3 (signed URLs) | Owned | S3 |
@@ -388,7 +388,7 @@ the SaaS target architecture; build the vertical slice in `C:\lab` first.
 3. **Multi-tenant RLS in alpha.** Keep `workspace_id` columns from day one; switch on `FORCE ROW
    LEVEL SECURITY` at tenant #2, behind negative tests. Doing it in the first slice adds SQL
    complexity with zero security benefit at one user.
-4. **Temporal Cloud in alpha.** You already run Temporal locally (Postiz stack). Use the outbox +
+4. **Temporal Cloud in alpha.** The lab no longer runs Temporal (it existed only for Postiz, removed 2026-11-23). Use the outbox +
    a poll worker for the first slice; adopt managed Temporal when approval signals and retries are
    proven, not before.
 5. **YouTube-only alpha vs a 5-network mock.** The doc is disciplined; the mock is not. Align the
@@ -410,7 +410,7 @@ the SaaS target architecture; build the vertical slice in `C:\lab` first.
 | Workflow | n8n + outbox + poll | Temporal Cloud |
 | Data | existing Postgres | RDS + pgvector |
 | Media | local ffmpeg/Remotion workers | sandboxed media worker |
-| Publish | Buffer MCP → Postiz, YouTube | provider adapters |
+| Publish | Buffer MCP, YouTube | provider adapters |
 | AI | Ollama local + adapter interface | OpenAI adapter, pinned snapshot |
 | Money | manual/CSV | same ledger schema |
 
@@ -461,9 +461,9 @@ without human approval.
 | Captions | Whisper (local; Groq Whisper for speed) | $0 |
 | Assembly | ffmpeg; Remotion once templates exist | $0 |
 | Stock | Pexels (200/h) → Pixabay | $0 |
-| Publish | **Buffer free + official MCP** (3 channels, 10 queued each) now; Postiz MCP at scale | $0 |
+| Publish | **Buffer free + official MCP** (3 channels, 10 queued each); more channels need a paid Buffer plan | $0 |
 | Engagement | Echoia free trial → build inbox routes into content-factory | $0 |
-| Analytics | Umami + Postiz → weekly n8n report to Telegram | $0 |
+| Analytics | Umami + Metricool (read-only) → weekly n8n report to Telegram | $0 |
 
 Deliberately absent: second workflow engine (Activepieces), second vector DB, extra chat UI,
 Higgsfield subscription (buy one month to extract Marketing Studio templates, then cancel),
@@ -481,7 +481,7 @@ relay except the optional Kling adapter in `docs/ARCHITECTURE.md`.
 6. Music — ACE-Step; SFX from Freesound.
 7. Assembly — ffmpeg/Remotion, RIFE + SeedVR2 upscale, Whisper captions.
 8. Approval — content-factory `/review`; human approves every post.
-9. Publish — Buffer MCP (now) / Postiz MCP (at scale). Never watermarked or non-commercial output.
+9. Publish — Buffer MCP (more channels need a paid Buffer plan). Never watermarked or non-commercial output.
 10. Report — weekly Telegram; monthly licence/provenance audit.
 
 #### Build order
@@ -518,7 +518,7 @@ Kuma monitor · `lint.ps1` + `selftest.ps1` + compose `config --quiet` green bef
 
 #### Blocked on the owner
 
-1. Platform developer apps (Meta, TikTok, LinkedIn, YouTube) → required for Postiz scale-out.
+1. TikTok/YouTube/Pinterest posting → needs a paid Buffer plan or a free-channel swap.
 2. Buffer account + API key/MCP connection → unblocks publishing today.
 3. Modal, Kaggle, kie, Pexels, Fish accounts; $25/mo cap approval.
 4. Approval policy: every post human-approved, or auto-publish low-risk formats only.

@@ -57,7 +57,6 @@ EXPECTED_ENV: dict[str, list[str]] = {
     "fish_tts": ["FISH_API_KEY"],
     "pexels": ["PEXELS_API_KEY"],
     "pixabay": ["PIXABAY_API_KEY"],
-    "postiz": ["POSTIZ_API_KEY"],
     "buffer": ["BUFFER_TOKEN"],
 }
 
@@ -78,7 +77,6 @@ EXPECTED_JOB = {
     "fish_tts": "tts",
     "pexels": "stock_image",
     "pixabay": "stock_image",
-    "postiz": "publish",
     "buffer": "publish",
 }
 
@@ -141,7 +139,7 @@ class ProvidersTest(unittest.TestCase):
                 "lipsync": ("hedra_lipsync",),
                 "stock_image": ("pexels", "pixabay"),
                 "stock_video": ("pexels", "pixabay"),
-                "publish": ("buffer", "postiz"),
+                "publish": ("buffer",),
             },
         )
 
@@ -427,7 +425,6 @@ class ProvidersTest(unittest.TestCase):
         # Credentials exist in the environment, but publish is still unconfigured.
         self._set_full_env()
         os.environ["BUFFER_TOKEN"] = ""
-        os.environ["POSTIZ_API_KEY"] = ""
         with self.assertRaises(providers.NoProvider) as caught:
             providers.pick("publish")
         message = str(caught.exception)

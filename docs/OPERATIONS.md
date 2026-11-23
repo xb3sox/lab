@@ -20,12 +20,12 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 ### Stack and routing
 | Phase | Command | Expected |
 |---|---|---|
-| 23 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `23`, `open-webui` and `tts` included (locally built `open-webui:local`, v0.13.3 — ghcr layers never fetch here) |
+| 21 containers up | `docker ps --format '{{.Names}}' \| Measure-Object` | `21`, `open-webui` and `tts` included (locally built `open-webui:local`, v0.13.3 — ghcr layers never fetch here) |
 | No unhealthy | `docker ps --filter health=unhealthy -q` | empty |
 | Only Caddy publishes | `docker ps --format '{{.Names}} {{.Ports}}'` | only `caddy` has `127.0.0.1:80/443` + `100.83.176.115:443` |
 | Landing page | `curl -sk -o NUL -w "%{http_code}" --resolve lab.internal:443:127.0.0.1 https://lab.internal/` | `200` |
-| Services (8 original) | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `postiz` 307, `llm`/`comfy` 401 (basic auth) | as listed |
-| Services (6 app vhosts) | same for `twenty` 200, `search` 200, `stats` 307, `watch` 200, `chat` 200 (`open-webui`) | as listed; 13 live vhosts (all 13 Caddy sites) |
+| Services (7 original) | same for `kuma` 302, `vault` 200, `n8n` 200, `factory` 401, `llm`/`comfy` 401 (basic auth) | as listed |
+| Services (6 app vhosts) | same for `twenty` 200, `search` 200, `stats` 307, `watch` 200, `chat` 200 (`open-webui`) | as listed; 12 live vhosts (all 12 Caddy sites) |
 | New services, internal smoke | `docker exec caddy wget -qS -O /dev/null <url>` (internal names; Kuma's rule — containers cannot resolve `*.lab.internal`) | `http://searxng:8080/search?q=test&format=json` -> 200 JSON (`"query": "test"`, results); `http://umami:3000` -> 307 (follows to 200); `http://changedetection:5000` -> 200; `http://twenty:3000/healthz` -> 200; `http://whisper-asr:9000/health` -> 200 (`/docs` is 404 — whisper.cpp has no docs endpoint); `http://phoenix:6006` -> 200 |
 | LiteLLM -> Phoenix trace | `POST http://litellm:4000/v1/chat/completions` (`local-fast`) then GraphQL `{ projects { edges { node { traceCount } } } }` on `http://phoenix:6006/graphql` | chat 200 and `traceCount` increments (measured 4 -> 5); `litellm_settings.callbacks: ["otel"]` + `OTEL_EXPORTER_OTLP_ENDPOINT: http://phoenix:6006` |
 | Vault admin gated | `GET /admin` on `vault.lab.internal` without vs with basic auth (creds `comfy`/`llm` from `exports\app-basic-auth.txt`) | `401` / `200`; `/` and `/alive` stay `200` |
@@ -57,11 +57,8 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Auth is on by default | `GET /rag/stats` with/without `x-api-key`; then `docker exec content-factory python -c "import os;os.environ['API_TOKEN']='';import main"` | `401` / `200`; blank token raises `RuntimeError: API_TOKEN must be set` (container refuses to start, auth can never silently disable) |
 | Media containment | `GET /media/..%2F..%2Fetc%2Fpasswd` | `404` |
 | Garage | `docker exec garage /garage status` + `/garage bucket list` | node healthy, `186.3 GiB`, bucket `apps`, key `app-key`. Anonymous `GET http://garage:3900/` → `403 AccessDenied` (listener alive). **S3 write/read/delete proven** by `scripts/s3-selftest.py` (stdlib SigV4: PUT 200, GET body match, DELETE 204, bucket re-create 409 BucketAlreadyOwnedByYou = owned). No application uses S3 yet |
-| Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | 13 live leaves, one per vhost (13/13: lab, kuma, vault, llm, n8n, comfy, factory, postiz, twenty, search, chat, stats, watch), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically. A stale `ask` directory (old `ask.lab.internal`, removed with Vane) may also exist in `/data/caddy/certificates/local` — ignore it, do not delete live leaves |
-| Postiz ↔ Temporal | `docker exec postiz printenv TEMPORAL_ADDRESS` + TCP `temporal:7233` from the postiz container | `temporal:7233`, `tcp ok`; `temporal operator namespace list` → namespace `default` `Registered` |
+| Caddy certs | `docker cp caddy:/data/caddy/certificates/local <tmp>` then read `.crt` with .NET `X509Certificate2` | 12 live leaves, one per vhost (12/12: lab, kuma, vault, llm, n8n, comfy, factory, twenty, search, chat, stats, watch), issuer `Caddy Local Authority - ECC Intermediate`, ~12 h lifetime, renewed automatically. A stale `ask` directory (old `ask.lab.internal`, removed with Vane) may also exist in `/data/caddy/certificates/local` — ignore it, do not delete live leaves |
 | ComfyUI GPU | `docker exec comfyui nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader` | `NVIDIA GeForce GTX 1060 6GB, …` |
-| Postiz DB | `docker exec postgres psql -U postgres -d postiz -tAc "select count(*) from information_schema.tables where table_schema='public'"` | `88` |
-| Temporal | `docker exec temporal temporal operator cluster health` | `SERVING` |
 | CreatorOS system selftest (one command) | `pwsh -File C:\lab\scripts\system-selftest.ps1` | `system-selftest: all 8 checks PASS`, exit 0 (measured ~20–30 s): containers (content-factory + tts healthy, comfyui up), `lint: clean`, `selftest: all steps PASS`, 26 E2E checks and `CREATOROS SELFTEST PASSED`, provider registry (kokoro/ace_step/comfyui/caption configured; stock and paid lanes only INFO), exactly 11 CreatorOS tables, newest backup inside its own < 26 h / > 1 KB gate (point-in-time age varies), report job queued (next run 2026-11-23 01:02 UTC). `-SkipLabGate` skips lint + change gate; `-Verbose` echoes commands; the first failed check stops the run with exit 1 (verified: copy pointed at a bad database -> FAIL at check 6/8, exit 1) |
 | Burned-in subtitles | `POST /creator/render/{id}` with a short script, then `GET /creator/render/{id}` | `rendered: true`, `subtitles: {file, segments, chars, language}`; `MEDIA/renders/<cid>.srt` exists and matches the spoken text (local Whisper at `/v1/audio/transcriptions`); MP4 rc 0 with `concat=…,subtitles='<abs srt>':force_style=…[outv]`; a frame at a cue shows text pixels in the subtitle band (live: 2.96% band pixels vs 0% without); ASR/filter failure falls back to an unsubtitled MP4 and records `meta.render_meta.subtitles.error`, never a failed job |
 | Lipsync lane (provisional) | `POST /creator/lipsync/{asset_id}` form `audio_asset_id=<id>` | without `HEDRA_API_KEY`: `503` `{"detail":"lipsync lane not configured: HEDRA_API_KEY"}`; missing audio id → `400`; `/creator/providers.lipsync` reports `provisional: true`, `configured: false`; the live API shape is **unverified** — first call must follow `docs/MEDIA.md` |
@@ -73,8 +70,8 @@ Last full pass: 2026-11-16 (open-webui local build) — all rows green; only the
 | Phase | Command | Expected |
 |---|---|---|
 | Monitors (15 http, script) | `node C:\lab\scripts\kuma-monitors.cjs` (KUMA_URL/USER/PASS + `NODE_EXTRA_CA_CERTS=exports\root.crt`) | idempotent add/remove; 8 old + 7 app monitors (twenty, searxng, open-webui, umami, changedetection, whisper, phoenix); prints `beat <name>: UP` for all 15, `open-webui` included (`msg=200 - OK`). The 2 host-side push monitors (next rows) are created by `kuma-push.cjs`, total live 18 |
-| Live monitor list | sqlite snapshot of the Kuma DB: `docker cp uptime-kuma:/app/data/kuma.db` (+ `kuma.db-wal`, `kuma.db-shm` — WAL holds the newest rows) then `select name from monitor` | **18 rows (2026-11-16)**: changedetection, comfyui-health, factory, garage, litellm, n8n, ollama, open-webui, phoenix, postiz, searxng, twenty, umami, vaultwarden, whisper, `tts` (16 before round 10) + the push monitors `factory-worker` (id 22) and `backup-freshness` (id 23), type `push`, linked to the single `telegram` channel. The 16 pre-existing monitors kept their ids/type/link (count before/after measured through the Kuma socket API, no monitor was edited or removed) |
-| Not monitored on purpose | — | `browserless` (isolated on `core_render`, no DNS from Kuma) and `temporal` (internal to the Postiz stack): a monitor there would be a permanent false DOWN. Renderer health is covered by `/verify` + the rag-daily workflow. |
+| Live monitor list | sqlite snapshot of the Kuma DB: `docker cp uptime-kuma:/app/data/kuma.db` (+ `kuma.db-wal`, `kuma.db-shm` — WAL holds the newest rows) then `select name from monitor` | **18 rows (2026-11-16)**: changedetection, comfyui-health, factory, garage, litellm, n8n, ollama, open-webui, phoenix, postiz (monitor removed with the service 2026-11-23), searxng, twenty, umami, vaultwarden, whisper, `tts` (16 before round 10) + the push monitors `factory-worker` (id 22) and `backup-freshness` (id 23), type `push`, linked to the single `telegram` channel. The 16 pre-existing monitors kept their ids/type/link (count before/after measured through the Kuma socket API, no monitor was edited or removed) |
+| Not monitored on purpose | — | `browserless` (isolated on `core_render`, no DNS from Kuma): a monitor there would be a permanent false DOWN. Renderer health is covered by `/verify` + the rag-daily workflow. |
 | Telegram channel | `node C:\lab\scripts\kuma-alert.cjs` (env in script header) | updates channel in place, never duplicates |
 | Self-watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1 -SimulateFail` then without `-SimulateFail` | one alert per episode, then `recovered` |
 | Scheduled | `Get-ScheduledTask lab-kuma-watchdog,lab-dns,lab-worker-watchdog,lab-backup-monitor \| Select TaskName,State` | `Ready`/`Running` |
@@ -104,7 +101,7 @@ Capability URLs live in `D:\lab-data\exports\kuma-push.json` (ACL-locked, never 
 | RAG schema | `docker exec postgres psql -U postgres -d factory -c "\d rag_chunks"` | vector(1024) + HNSW index |
 | Nightly dump | newest `D:\lab-data\backups\staging\pg-*.sql.gz` | contains `CREATE EXTENSION IF NOT EXISTS vector` |
 | Backup freshness + task | `Get-ChildItem D:\lab-data\backups\staging\pg-*.sql.gz \| Sort LastWriteTime -Desc \| Select -First 1` and `Get-ScheduledTaskInfo lab-backup` | dump `< 26 h` old and `> 1 KB`; task `LastTaskResult = 0x0`, `StartWhenAvailable=True`, `WakeToRun=True`, battery conditions `False` |
-| Backup coverage | `Get-ChildItem D:\lab-data\backups\staging -Filter '*-<stamp>*'` | one generation per stamp: `pg-`, `counts-`, `sqlite-`, `vol-*`, `dir-*`, `secrets-`, `repo-*.bundle`. `dir-` tars cover temporal, postiz, data, meta, content-factory, comfyui, changedetection, phoenix, perplexica, open-webui, twenty, searxng. Models (`whisper`, ollama, comfyui weights) are excluded on purpose: re-downloadable, and they define recovery time, not integrity |
+| Backup coverage | `Get-ChildItem D:\lab-data\backups\staging -Filter '*-<stamp>*'` | one generation per stamp: `pg-`, `counts-`, `sqlite-`, `vol-*`, `dir-*`, `secrets-`, `repo-*.bundle`. `dir-` tars cover data, meta, content-factory, comfyui, changedetection, phoenix, perplexica, open-webui, twenty, searxng. Models (`whisper`, ollama, comfyui weights) are excluded on purpose: re-downloadable, and they define recovery time, not integrity |
 | Secrets artifact | `Get-ChildItem D:\lab-data\backups\staging\secrets-*.tar.gz.aes` | encrypted with `D:\lab-data\exports\restic-pass.txt`; decrypt with `pwsh -File scripts\lab-secrets.ps1 -Mode Decrypt -In <file> -Dest <dir>`; contains 22 allowlisted files and **must not** contain `restic-pass.txt` |
 | Consistent SQLite | `tar -tzf sqlite-<stamp>.tar.gz` | `kuma.db`, `vaultwarden-db.sqlite3`, `open-webui.db`, each a `VACUUM INTO` copy whose `integrity_check` printed `ok` during the backup |
 | Tenant DBs (new) | `docker exec postgres psql -U postgres -tAc "select datname from pg_database where datname in ('twenty','umami')"` | `twenty`, `umami` (created by `scripts/new-tenant.ps1`) |
@@ -135,7 +132,7 @@ Capability URLs live in `D:\lab-data\exports\kuma-push.json` (ACL-locked, never 
 | CLI failure | same with `-Expect "nope"` | `FAIL`, exit 1 |
 | Webhook | `POST https://n8n.lab.internal/webhook/verify` + `x-verify-key` | `200 ok:true`; no header → `401` from the workflow itself (`{"ok":false,"reason":"unauthorized"}`, **no** `WWW-Authenticate` header). Since 2026-11-22 the n8n vhost is Caddy `basic_auth` gated but `/webhook/*` is exempt by matcher — keep it that way or the contract breaks |
 | Workflow drift | `pwsh -File C:\lab\scripts\n8n-sync.ps1` | `n8n workflows match the repo`; 3 active rows (error-handler, rag-daily, verify-live) and both workers' `settings->>'errorWorkflow'` equal the error-handler row's id |
-| Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 13 live vhosts through Caddy (8 original + twenty, search, stats, watch, chat; state `kuma-watchdog.edge.state`) |
+| Edge watchdog | `pwsh -File C:\lab\scripts\kuma-watchdog.ps1` | `kuma healthy`, no Telegram; probes all 12 live vhosts through Caddy (7 original + twenty, search, stats, watch, chat; state `kuma-watchdog.edge.state`) |
 
 ### UI app (`apps/ui`)
 
@@ -180,7 +177,7 @@ Host-side only: Vite dev server, no container, no published port, mock data.
   DONE 2026-11-15: `-Mode TailnetOnly` applied, RDP scoped to the tailnet (see the RDP scope row).
 - Tailscale console: Access controls ACLs (`tcp:3389` only to `tag:win`) + device approval, IdP MFA.
 - Offsite backup: rotated USB drives for restic (currently local-only = one disk failure loses everything).
-- Postiz channel connect (needs platform developer apps) and DeepSeek/Gemini keys in `compose/work/.env`.
+- TikTok/YouTube/Pinterest posting (needs a paid Buffer plan or a free-channel swap) and DeepSeek/Gemini keys in `compose/work/.env`.
 
 ---
 
@@ -194,14 +191,14 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 
 | Service | State | Evidence |
 |---|---|---|
-| Caddy, Postgres+pgvector, Redis, Garage, Kuma, Vaultwarden | Deployed | 23 containers healthy, 13 vhosts, 18 monitors |
+| Caddy, Postgres+pgvector, Redis, Garage, Kuma, Vaultwarden | Deployed | 21 containers healthy, 12 vhosts, 17 monitors |
 | n8n (+3 workflows as code) | Deployed | drift check PASS in selftest |
 | LiteLLM + Ollama | Deployed | local-fast through `/v1` |
 | ComfyUI (SDXL, Z-Image) | Deployed | `/generate-image` 42 s warm |
 | **Kokoro TTS** | Deployed (round 2) | `tts` healthy, 5.85 s WAV in 2.17 s, Kuma #16 |
 | **ffmpeg render** | Deployed (round 2) | MP4 h264 1080×1920 + aac, thumbnail, served 200 |
 | Whisper ASR | Deployed | `/health` 200, local `whisper-cpp:local` |
-| open-webui, Postiz, Twenty, Umami, changedetection, SearXNG | Deployed | 13 live vhosts, Kuma UP |
+| open-webui, Twenty, Umami, changedetection, SearXNG | Deployed | 12 live vhosts, Kuma UP |
 | Phoenix (LLM traces) | Deployed | OTel from LiteLLM |
 | **ACE-Step music** | **Deployed (round 3) — through ComfyUI** | native ACE-Step v1 nodes, 7.17 GiB all-in-one checkpoint in `models/comfyui/checkpoints`, workflow as code `compose/heavy/workflows/ace-step-music.json`; 10 s audio in 32 s warm / 106 s cold, 5.4–5.7 GB VRAM; live `POST /creator/music` → FLAC + provenance + usage, idempotent |
 | **Worker + backup push alerting** | **Deployed (round 10)** | Kuma push monitors `factory-worker` (id 22) + `backup-freshness` (id 23), both linked to the existing `telegram` channel; fed by scheduled tasks `lab-worker-watchdog` (every 5 min) + `lab-backup-monitor` (every 15 min); `scripts/alerting-setup.ps1` rebuilds/enables the whole path in one command; beats + task runs proven in `docs/OPERATIONS.md` ("Push alerting") |
@@ -245,7 +242,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 | Service | State | Flip it with |
 |---|---|---|
 | Buffer GraphQL + MCP | **VERIFIED LIVE** (2026-11-16) — real schema, real publish: `confirmed` with `provider_id` + LinkedIn `external_url`; channel resolved by service or `BUFFER_CHANNEL_ID` / `BUFFER_CHANNEL_<PLATFORM>` | `BUFFER_TOKEN` + `PUBLISH_DRY_RUN=0` |
-| Postiz (unlimited when platform apps exist) | Deployed; channels blocked | Meta/TikTok/LinkedIn/YouTube developer apps |
+| Postiz | Removed 2026-11-23 (Buffer is the only publisher) | — |
 | Echoia (free inbox/MCP trial) | Not wired | account, then MCP config |
 
 ### CreatorOS modules (built here)
@@ -285,7 +282,7 @@ verified in this lab; "Keyed" means the code path exists and fails closed until 
 1. `BUFFER_TOKEN` — real publishing.
 2. Any one video lane: Modal **or** Kaggle (free) **or** kie (paid).
 3. `PEXELS_API_KEY` — free stock; `PIXABAY_API_KEY` optional second choice.
-4. Platform developer apps — Postiz scale-out; Buffer covers 3 channels meanwhile.
+4. More channels — Buffer free covers 3 (LinkedIn, X, Instagram); TikTok/YouTube/Pinterest need a paid Buffer plan or a free-channel swap.
 5. Optional: `FISH_API_KEY` (hero voice), `WAVESPEED_API_KEY` (hero video), Telegram bot vars
    (weekly report delivery). Phone alerting is already wired: the Kuma push monitors
    `factory-worker`/`backup-freshness` notify through the existing `telegram` channel. If the bot
@@ -305,7 +302,7 @@ Earlier rounds pulled Docker Hub/mcr images remotely and scanned `ghcr.io/*` or 
 Docker socket (see Current state). Raw JSON per image:
 `D:\lab-data\reports\trivy\<stamp>\`; rolled-up current state: `D:\lab-data\reports\trivy\summary-current.json`.
 Tar scans need `--timeout 30m` for multi-GB images (the Trivy default 5 min aborts a 4.9 GB archive with
-`context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt — always
+`context deadline exceeded`, which silently produced an empty JSON on the first postiz attempt (postiz since removed) — always
 check the JSON is non-empty before trusting a "0 findings").
 
 ### Current state (21 images: the 2026-11-15 set of 20 + `open-webui:local`)
@@ -326,16 +323,16 @@ documented signal ("a CRITICAL has a fix available"), not a script failure.
 | image | CRITICAL | fixable | HIGH |
 |---|---|---|---|
 | comfyui (stopped, isolated) | 117 | 100 | 2108 |
-| postiz | 15 | 12 | 399 |
+| postiz (removed 2026-11-23) | 15 | 12 | 399 |
 | open-webui | 13 | 4 | 459 |
 | uptime-kuma 1.23 (EOL) | 9 | 9 | 122 |
 | postgres (pgvector pg17) | 4 | 1 | 139 |
 | changedetection | 4 | 0 | 126 |
 | whisper-asr / tts / content-factory | 1 each | 0 | 104 / 353 / 344 |
 | phoenix / twenty (+worker) / n8n / umami / litellm / ollama / caddy | 0 | 0 | 89 / 76 / 18 / 5 / 3 / 3 / 2 |
-| browserless, garage, redis, searxng, temporal, vaultwarden | 0 | 0 | 0 |
+| browserless, garage, redis, searxng, temporal (removed 2026-11-23), vaultwarden | 0 | 0 | 0 |
 
-Fixable owners in order: **comfyui 100, postiz 12, uptime-kuma 9, open-webui 4, postgres 1**.
+Fixable owners in order: **comfyui 100, postiz 12 (removed 2026-11-23), uptime-kuma 9, open-webui 4, postgres 1**.
 ComfyUI is stopped and `basic_auth`-gated pending migration, so its 100 fixable criticals are not
 reachable through any listener right now. `changedetection`'s 4 are unfixable in 0.70.3 and its admin
 UI is now behind Caddy `basic_auth`.
@@ -365,7 +362,7 @@ ffmpeg 7.1.5, libass9, fonts-dejavu-core from Debian 13; the single CRITICAL is 
 `tts` (Kokoro, `hwdsl2/kokoro-server@sha256:f4d8160c…`) **1 / 0 / 291** (same no-fix
 `CVE-2026-6653` in libxml2). `twenty`/`twenty-worker` now count as two image rows (76 HIGH each,
 0 critical). Fixable-critical owners at that scan: comfyui 90, umami 13 (round-10 bump -> **0**, see below),
-uptime-kuma 9, postiz 3, open-webui 4, postgres 1. Raw JSON: `D:\lab-data\reports\trivy\20261116-0853\`; the
+uptime-kuma 9, postiz 3 (removed 2026-11-23), open-webui 4, postgres 1. Raw JSON: `D:\lab-data\reports\trivy\20261116-0853\`; the
 `summary-current.json` roll-up now holds all 23 rows. Neither new CRITICAL is fixable, and the
 ffmpeg/libass HIGHs are the price of rendering on the box — a deliberate trade documented in
 `docs/MEDIA.md` / round-2 notes, not an accidental drift.
@@ -387,11 +384,11 @@ fixable critical, and no new image row** — the platform roll-up in the paragra
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | **106** | 90 | 1972 | ai-dock has no newer base (all 48 tags = CUDA 12.1.1 / Ubuntu 22.04); dominates the total |
 | `n8nio/n8n:2.47.7` | 0 | 0 | 18 | stable channel; the 10 fixable criticals were 1.x-only |
 | `louislam/uptime-kuma:1.23.17-alpine` | 9 | 9 | 122 | 1.23 is EOL; 2.5.11 measured worse (15/652) |
-| `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | scanned by image id; the 4.9 GB tar scan aborts |
+| `ghcr.io/gitroomhq/postiz-app` | 6 | 3 | 366 | removed 2026-11-23; was scanned by image id (the 4.9 GB tar scan aborts) |
 | `pgvector/pgvector` (PG 17.12) | 4 | 1 | 140 | 3 OS criticals have no Debian 12 fix; 1 is Go stdlib in the image |
 | `content-factory:0.1.0` | 1 | 0 | **344** | re-scanned 2026-11-21 01:14 by image id (`sha256:417e551d…`) after the sfx/beat rebuild; was 1 / 0 / 281 at the 08:53 scan — the +63 HIGH is the beat lane's numpy/scipy/sklearn/numba chain plus a 5-day-newer DB; the 1 CRITICAL is no-fix `CVE-2026-6653` (libxml2). Rebuilt again 2026-11-21 02:12 for the dashboard surface (`sha256:7b7e6da0…`, app code only — **same dependency set, not re-scanned**), so these numbers still describe the image |
 | `litellm v1.109.1` / `caddy 2.11.9` / `ollama 0.40.16` | 0 | 0 | 3 / 2 / 3 | |
-| `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean |
+| `vaultwarden-alpine`, `browserless`, `garage`, `redis`, `temporal` | 0 | 0 | 0 | clean; `temporal` removed 2026-11-23 |
 | `itzcrazykns1337/vane:full-v1.12.2-amd64` | **137** | 128 | 2110 | removed 2026-11-15 (137 CRITICAL): unmaintained, 8 GB image, worst per-GB of the new set. Row kept for history — not in the totals below |
 | `whisper-cpp:local` (whisper.cpp v1.9.5, debian bookworm) | 1 | 0 | 105 | local build, scanned by image id 2026-11-15; the 1 CRITICAL is zlib `CVE-2023-45853` with no Debian fix; rebuild = `docker compose --project-directory compose/apps/whisper build`; internal-only, no vhost; model `ggml-small.bin` from `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin` (487,601,967 B, sha256 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) at `D:\lab-data\whisper\`; the model is covered since `dir-whisper-20261116-0012.tar.gz` (446.8 MB, verified to contain `whisper/ggml-small.bin`); earlier dumps were empty |
 | `open-webui:local` (open-webui v0.13.3, node 22 build + python 3.12 slim/trixie) | 13 | 4 | 381 | local build, scanned by image id 2026-11-16 (`sha256:8be40432…`; the compose-built tag `a8494b0b` has the same 21 layers, so this row covers the running container); the project's own Dockerfile from the v0.13.3 release tarball (ghcr layers never fetch here), bases pinned `node:22-alpine3.20@sha256:2289fb1f…` + `python:3.12-slim-trixie@sha256:5e2bdb1b…`; no registry digest — the documented `build:` exception, same as `content-factory:0.1.0` and `whisper-cpp:local`; the 4 fixable criticals are upstream Python pins (Authlib 1.9.0, PyJWT 2.14.0, sentence-transformers 5.6.0, unstructured 0.24.0), the other 9 are Debian 13.7 packages with no trixie fix yet (libmariadb, libxml2, chromadb); rebuild = `docker compose --project-directory compose/apps/open-webui build`; vhost `chat.lab.internal` (200), passes through Caddy only |
@@ -456,6 +453,8 @@ above intentionally keeps the current 106/90/1972 row — no candidate measureme
 | `open-webui` 13 crit (4 fixable) | Upstream Python pins (Authlib, PyJWT, sentence-transformers, unstructured) — patching them means differencing the app image, and the Debian 13 criticals are no-fix. Tracked in the ledger, rebuilt from the release tarball on a base bump. |
 
 ### Round-10 (2026-11-16): postiz + open-webui already at the newest upstream release
+
+(Postiz was removed from the lab on 2026-11-23; its paragraph below is kept as history.)
 
 Round-10 measured whether a bump would help here. Both images are already at their newest upstream
 release, so the rows and totals above are unchanged by measurement, not by omission. Both rows were
@@ -539,7 +538,7 @@ libxml2 remains and — decisively — the single fixable CRITICAL `CVE-2025-681
 `/usr/local/bin/gosu`) is identical in both images because both embed the same upstream gosu build. It
 would also add 9 HIGH and move the DB to a different Debian release, so it was not deployed; PG 18
 (`pg18*`) is a major-version migration, out of scope. Control evidence: `select version()` returns
-`PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1)` in every database (`factory`, `n8n`, `postgres`, `postiz`,
+`PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1)` in every database (`factory`, `n8n`, `postgres`, `postiz` (kept, unused since 2026-11-23),
 `twenty`, `umami`) and `extversion = 0.8.7` for `vector` in `factory` (`<not installed>` elsewhere, as
 before).
 
@@ -555,10 +554,10 @@ before).
 | `content-factory:0.1.0` (our build) | 0 | 0 | 55 → **47** | rebuilt round 13: pinned base digest + `apt-get upgrade` in the image + deps bumped (fastapi 0.163, uvicorn 0.54, psycopg 3.3.9, python-multipart 0.0.33). All remaining 47 HIGH have **no fix available** from Debian yet |
 | `ghcr.io/browserless/chromium:v2.63.1` | 0 | 0 | 0 | clean |
 | `ollama/ollama:0.40.16` | 0 | 0 | 3 | clean |
-| `dxflrs/garage:v2.5.0`, `redis:7.4-alpine`, `temporalio/temporal` | 0 | 0 | 0 | clean |
+| `dxflrs/garage:v2.5.0`, `redis:7.4-alpine`, `temporalio/temporal` | 0 | 0 | 0 | clean (`temporalio/temporal` removed 2026-11-23) |
 | `ghcr.io/ai-dock/comfyui:v2-cuda-12.1.1-base-22.04` | not scanned | — | — | 8.9 GB image; `docker save` scan took >20 min, abandoned. Revisit with a registry-based scan or a CI runner |
 | `pgvector/pgvector` (tar scan) | 4 | 0 | 140 (25 fixable) | 3 OS criticals have no Debian 12 fix (libsqlite3, libxml2, zlib); 1 is Go `stdlib` 1.24.6 → fixed in 1.24.13+ (inside the image, not user-replaceable) |
-| `ghcr.io/gitroomhq/postiz-app` (tar scan) | unscanned | — | — | layer post-analysis aborts on the 4.9 GB archive (see current state) |
+| `ghcr.io/gitroomhq/postiz-app` (tar scan) | unscanned | — | — | removed 2026-11-23; layer post-analysis aborted on the 4.9 GB archive |
 
 ### Triage plan (one image per change, verify after each)
 
