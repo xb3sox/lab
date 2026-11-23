@@ -187,6 +187,7 @@ foreach ($p in $Tc.servers.PSObject.Properties) {
     $e.env = $envH
   }
   if ($s.url) { $e.url = $s.url }
+  if ($s.deny_tools) { $e.deny_tools = @($s.deny_tools) }
   if ($s.codex) {
     # Per-agent override: an stdio bridge for a client that cannot send custom HTTP headers.
     $co = [ordered]@{}
@@ -408,6 +409,14 @@ if ($Verify) {
     if ($vsc -contains $n) { Ok "vscode:$n" } else { Fail-Sync "vscode:$n not registered" }
   }
 
+  $setPath = Join-Path $HOME '.claude\settings.json'
+  $denied = @(); try { $denied = @((Get-Content $setPath -Raw | ConvertFrom-Json).permissions.deny) } catch { }
+  foreach ($n in $enabledNames) {
+    foreach ($t in @($servers[$n].deny_tools)) {
+      if (-not $t) { continue }
+      if ($denied -contains "mcp__$($n)__$t") { Ok "deny:$n/$t" } else { Fail-Sync "deny: mcp__$($n)__$t missing from ~/.claude/settings.json permissions.deny" }
+    }
+  }
   foreach ($n in $disabledNames) {
     if ($claude.ContainsKey($n)) { Fail-Sync "claude:$n declared disabled but registered — run without -Verify" }
     if ($codex.ContainsKey($n)) { Fail-Sync "codex:$n declared disabled but registered — run without -Verify" }

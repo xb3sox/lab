@@ -17,8 +17,10 @@ this host.
   `postiz` 307, `llm` 401, `comfy` 401, `twenty` 200, `search` 200, `stats` 200, `watch` **401**
   (Caddy `basic_auth`), `chat` 200 (open-webui, locally built).
 - Spending is locked (2026-11-22): every external/paid provider key was removed from the plaintext
-  `.env` files into the encrypted secrets archive, `PUBLISH_DRY_RUN=1`, and `/creator/providers`
-  reports `configured:false` for all 13 api lanes; local lanes (kokoro, ace_step, comfyui) stay up.
+  `.env` files into the encrypted secrets archive; local lanes (kokoro, ace_step, comfyui) stay up.
+- Publishing is **live** (2026-11-23): Buffer (free; LinkedIn, X, Instagram), `PUBLISH_DRY_RUN=0`,
+  human approval at `/review` still required; auto-scheduler picks 09:00/18:00. Postiz parked.
+  Metricool MCP (OAuth, free) is read-only analytics for TikTok, YouTube, Pinterest.
 - ComfyUI is **on demand** (stopped since 2026-11-22, isolated pending migration); `stack.ps1 up heavy`
   starts it. Its Kuma health monitor is expected to read DOWN while it is off.
 - 18 Uptime Kuma monitors, all UP including `open-webui`, `tts`, `factory-worker` (worker liveness,

@@ -36,6 +36,11 @@
         "MAESTRO_CLI_NO_ANALYTICS": "1"
       }
     },
+    "metricool": {
+      "type": "http",
+      "url": "https://ai.metricool.com/mcp",
+      "headers": {}
+    },
     "openosint": {
       "type": "stdio",
       "command": "uvx",

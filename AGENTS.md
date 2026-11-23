@@ -98,8 +98,12 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 ## Spend, approvals and emergency stop
 
 - **Nothing spends or publishes without an explicit human "yes" in the conversation.** Publishing is
-  `PUBLISH_DRY_RUN=1`; every paid/external provider key is out of the plaintext `.env` (encrypted
-  archive only) so the lanes fail closed.
+  **LIVE since 2026-11-23** (owner said "go live"): `PUBLISH_DRY_RUN=0`, `PUBLISH_PROVIDER=buffer`
+  (free plan: LinkedIn, X, Instagram). The only plaintext external key is `BUFFER_TOKEN` (free,
+  cannot spend). Every post still needs a human approval at `/review`; the auto-scheduler only picks
+  the slot. Stop: set `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env` and recreate
+  content-factory. Metricool MCP = analytics only (`createScheduledPost`/`updateScheduledPost` denied).
+  Postiz is parked (adapter kept, `PUBLISH_PROVIDER=postiz`). Every paid key stays out of `.env`.
 - **Budget enforcement does not exist yet** (LiteLLM has no `DATABASE_URL`, so no spend store). Before
   any paid lane is re-enabled: decrypt the archive, add ONE key, add a `litellm` DB + `DATABASE_URL`,
   restart litellm, set `max_budget`. Order matters; the key goes last.
@@ -138,7 +142,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   packaged (encrypted) by `scripts/lab-secrets.ps1` into `secrets-<stamp>.tar.gz.aes` in the nightly
   staging, using this file as the passphrase.
 - Cloud and paid provider keys are DISABLED as of 2026-11-22 (spending lock): the values were removed
-  from the plaintext `.env` files and exist only in the encrypted secrets archive. `PUBLISH_DRY_RUN=1`.
+  from the plaintext `.env` files and exist only in the encrypted secrets archive. Publishing is live via Buffer (see Spend, above).
   Re-enabling any lane is a deliberate act: decrypt the archive, restore one key, and enforce a budget
   first. `N8N_BLOCK_ENV_ACCESS_IN_NODE` stays `false` because both workflows read `$env.*` through
   expressions; migrating them to n8n credentials is the documented follow-up.
@@ -194,7 +198,7 @@ the old `lab-dns-run.ps1` wrapper is gone.
 
 ## Blockers — user-owned, do not attempt
 
-- Platform developer apps (Meta, X, LinkedIn, TikTok, YouTube) -> Postiz channel connect.
+- TikTok/YouTube/Pinterest posting: needs a paid Buffer plan or a free-channel swap (Metricool posting needs its paid plan).
 - DeepSeek + Gemini API keys.
 - **Product delivery decisions**: hosting/deploy target, payments, auth provider, sending domain for
   real email. None exists yet; nothing in this repo renders them, and adding a local stand-in would

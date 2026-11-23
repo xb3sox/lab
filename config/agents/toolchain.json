@@ -66,6 +66,7 @@
       "url": "https://ai.metricool.com/mcp",
       "roles": ["analytics"],
       "enabled": true,
+      "deny_tools": ["createScheduledPost", "updateScheduledPost"],
       "_why": "Official Metricool MCP (help.metricool.com, 2026-11-23): OAuth in the browser, no token stored here, works on the Free plan (20 scheduled posts/month, 30 days analytics). Agents use it READ-ONLY (brands, analytics, best times); posting stays content-factory -> Buffer so the human approval gate holds. Its planner write tools (create/edit/publish posts) are denied by policy."
     },
     "postiz": {

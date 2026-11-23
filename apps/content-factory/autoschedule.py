@@ -38,9 +38,10 @@ SELECT cv.id, cv.channel
    AND (SELECT a.status FROM approval a
          WHERE a.workspace_id = cv.workspace_id AND a.content_version_id = cv.id
          ORDER BY a.created_at DESC, a.id DESC LIMIT 1) = 'approved'
+   -- Never scheduled before: a failed publication is NOT re-picked (that would loop every slot
+   -- on a permanent error such as a missing channel); jobs.py already retries retryable ones.
    AND NOT EXISTS (SELECT 1 FROM publication p
-                    WHERE p.workspace_id = cv.workspace_id AND p.content_version_id = cv.id
-                      AND p.state <> 'failed')
+                    WHERE p.workspace_id = cv.workspace_id AND p.content_version_id = cv.id)
  ORDER BY cv.created_at
  LIMIT %s
 """
