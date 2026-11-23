@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSON
 from pydantic import BaseModel, Field
 import httpx
 import datetime as dt
+import asyncio
 import creator_schema
 import creator_ui
 import creator_api
@@ -786,7 +787,7 @@ async def login_submit(request: Request):
     nxt = _safe_next(f.get("next"))
     key = str(f.get("key") or "")
     if not TOKEN or not hmac.compare_digest(key, TOKEN):
-        time.sleep(1)  # slow down guessing
+        await asyncio.sleep(1)  # slow down guessing without blocking other requests
         return RedirectResponse("/login?" + urlencode({"next": nxt, "e": "1"}), status_code=303)
     resp = RedirectResponse(nxt, status_code=303)
     resp.set_cookie("cf_token", TOKEN, max_age=30 * 86400, httponly=True, secure=True, samesite="strict")
@@ -1079,7 +1080,7 @@ def _ref_bytes(asset_id: int | None) -> tuple[bytes, str]:
         cur.execute("select file from asset where id=%s", (asset_id,))
         row = cur.fetchone()
     p = (MEDIA / str(row[0])).resolve() if row else None
-    if not p or not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+    if not p or not creator_design_mod.is_within(p, MEDIA) or not p.is_file():
         raise HTTPException(404, f"ref asset {asset_id} not found")
     return p.read_bytes(), f"cf_ref_{asset_id}{p.suffix.lower()}"
 
@@ -1119,7 +1120,7 @@ def _upload_ref(asset_id: int | None) -> str | None:
     if not row:
         raise HTTPException(404, f"ref asset {asset_id} not found")
     p = (MEDIA / str(row[0])).resolve()
-    if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+    if not creator_design_mod.is_within(p, MEDIA) or not p.is_file():
         raise HTTPException(400, f"ref asset {asset_id} has no file")
     if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
         raise HTTPException(400, f"ref asset {asset_id} is not an image")
@@ -1168,7 +1169,7 @@ def media(name: str):
         p = (MEDIA / name).resolve()
     except (ValueError, OSError):
         raise HTTPException(404)  # e.g. an embedded NUL byte in the path
-    if not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+    if not creator_design_mod.is_within(p, MEDIA) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)
 
@@ -1183,7 +1184,7 @@ def media_render(name: str):
         p = (renders / name).resolve()
     except (ValueError, OSError):
         raise HTTPException(404)
-    if not str(p).startswith(str(renders)) or not p.is_file():
+    if not creator_design_mod.is_within(p, renders) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)
 
@@ -1331,7 +1332,7 @@ def design_page(request: Request):
 <p class="note" id="hl-hint">Wrap a word in *stars* to colour it with the brand accent.</p></div>
 <div class="field wide"><label for="body">Supporting line (optional)</label><input type="text" id="body" name="body" maxlength="280"></div>
 <div class="field"><label for="cta">Button text (optional)</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="From the brand kit"></div>
-<div class="field"><label for="photo">Background photo asset # (optional)</label><input type="number" id="photo" name="photo_asset_id" min="1" placeholder="None: clean dark style"></div>
+<div class="field"><label for="photo">Background photo asset # (optional)</label><input type="number" id="photo" name="photo_asset_id" min="1" placeholder="None: clean dark style"><p class="note">Find an image ID on the <a href="/creator/assets">Assets</a> page.</p></div>
 </div>
 <div class="formactions"><button class="btn ok">Make design</button><span class="note">Takes about 3 seconds.</span></div>
 </form>"""
@@ -1727,7 +1728,7 @@ def _asset_path(asset_id: int):
         cur.execute("select file from asset where id=%s", (asset_id,))
         r = cur.fetchone()
     p = (MEDIA / str(r[0])).resolve() if r else None
-    return p if p and str(p).startswith(str(MEDIA.resolve())) and p.is_file() else None
+    return p if p and creator_design_mod.is_within(p, MEDIA) and p.is_file() else None
 
 
 class DesignIn(BaseModel):

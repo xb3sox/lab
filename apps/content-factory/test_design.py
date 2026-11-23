@@ -1,4 +1,6 @@
 import unittest
+import pathlib
+import tempfile
 
 import httpx
 
@@ -6,6 +8,17 @@ import design
 
 
 class BuildHtml(unittest.TestCase):
+    def test_path_containment_rejects_sibling_with_shared_prefix(self):
+        with tempfile.TemporaryDirectory() as parent:
+            root = pathlib.Path(parent) / "media"
+            sibling = pathlib.Path(parent) / "media-private"
+            root.mkdir()
+            sibling.mkdir()
+            target = sibling / "secret.png"
+            target.write_bytes(b"x")
+            self.assertFalse(design.is_within(target, root))
+            self.assertTrue(design.is_within(root / "image.png", root))
+
     def test_escapes_text_and_marks_accent(self):
         doc = design.build_html("bold", headline="Hi *<b>you</b>*", body="<script>x</script>")
         self.assertIn("<em>&lt;b&gt;you&lt;/b&gt;</em>", doc)
