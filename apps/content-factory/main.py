@@ -1,4 +1,4 @@
-import os, time, json, uuid, pathlib, re, threading, html
+import os, time, json, uuid, pathlib, re, threading, html, hmac
 from html.parser import HTMLParser
 from typing import Literal
 import psycopg
@@ -749,13 +749,55 @@ def health_comfy():
 @app.middleware("http")
 async def auth(request: Request, call_next):
     p = request.url.path
-    if p == "/health" or p.startswith("/health/"):
+    if p == "/health" or p.startswith("/health/") or p == "/login":
         return await call_next(request)
     if TOKEN:
         supplied = request.headers.get("x-api-key") or request.cookies.get("cf_token")
-        if supplied != TOKEN:
+        if not supplied or not hmac.compare_digest(str(supplied), TOKEN):
+            # A browser page view goes to the sign-in form; API callers keep the JSON 401.
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse("/login?" + urlencode({"next": p}), status_code=303)
             return JSONResponse({"detail": "unauthorized"}, status_code=401)
     return await call_next(request)
+
+
+def _safe_next(value) -> str:
+    v = str(value or "")
+    return v if v.startswith("/") and not v.startswith("//") and "\\" not in v else "/creator"
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    nxt = html.escape(_safe_next(request.query_params.get("next")), quote=True)
+    bad = request.query_params.get("e") == "1"
+    err = '<div class="banner err" role="alert"><strong>Wrong key.</strong> Try again.</div>' if bad else ""
+    body = f"""<h1>Sign in</h1><p class="lede">Paste your factory key once. This browser remembers it for 30 days.</p>{err}
+<form class="formpanel newcontent" method="post" action="/login">
+<input type="hidden" name="next" value="{nxt}">
+<div class="field"><label for="key">Factory key</label>
+<input type="password" id="key" name="key" required autocomplete="current-password" autofocus></div>
+<div class="formactions"><button class="btn ok">Sign in</button></div></form>"""
+    return HTMLResponse(creator_ui._page("Sign in", "/login", body, None))
+
+
+@app.post("/login")
+async def login_submit(request: Request):
+    f = dict(await request.form())
+    nxt = _safe_next(f.get("next"))
+    key = str(f.get("key") or "")
+    if not TOKEN or not hmac.compare_digest(key, TOKEN):
+        time.sleep(1)  # slow down guessing
+        return RedirectResponse("/login?" + urlencode({"next": nxt, "e": "1"}), status_code=303)
+    resp = RedirectResponse(nxt, status_code=303)
+    resp.set_cookie("cf_token", TOKEN, max_age=30 * 86400, httponly=True, secure=True, samesite="strict")
+    return resp
+
+
+@app.get("/logout")
+def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie("cf_token")
+    return resp
 
 
 def db():
