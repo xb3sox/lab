@@ -61,6 +61,15 @@
       "enabled": false,
       "_why": "21st (ex-Magic MCP): 12k React/Tailwind components, search free, 2 code installs/day. Off until a key exists: add an x-api-key header to this server in the DSH MCP console, set enabled true, sync. Disabled = removed from the CLI agents, so it can never register unauthenticated."
     },
+    "postiz": {
+      "transport": "streamable-http",
+      "url": "https://postiz.lab.internal/api/mcp",
+      "headerSource": "dsh:postiz.headers",
+      "headerEnv": { "Authorization": "Bearer ${env:POSTIZ_API_KEY}" },
+      "roles": ["publish"],
+      "enabled": false,
+      "_why": "Self-hosted Postiz's built-in MCP (no new server). Key in the Authorization header, never the /mcp/<key> URL form (Caddy logs paths). Agents use it READ-ONLY (channels, analytics, post status); posting goes only through content-factory -> PostizPublisher so the human approval gate holds. Off until the owner creates a Postiz Public API key: set POSTIZ_API_KEY (User env), enabled true, sync. Needs NODE_EXTRA_CA_CERTS for the Caddy CA."
+    },
     "openosint": {
       "transport": "stdio",
       "command": "uvx",
