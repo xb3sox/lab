@@ -178,5 +178,36 @@ class Writer(unittest.TestCase):
                 ap.parse_post(text)
 
 
+class ClaimAndTimezone(unittest.TestCase):
+    def test_claim_true_only_when_row_returned(self):
+        ran = []
+        self.assertTrue(ap.claim(lambda sql, p: [{"last_run": 1}], lambda sql, p: ran.append(sql), 3570))
+        self.assertFalse(ap.claim(lambda sql, p: [], lambda sql, p: None, 3570))
+        self.assertIn("autopilot_state", ran[0])
+
+    def test_daily_count_uses_local_zone(self):
+        from zoneinfo import ZoneInfo
+        seen = {}
+
+        def query(sql, params):
+            if "FROM brand b" in sql:
+                return [{"id": 1, "name": "a", "plan": {**PLAN, "autopilot": False}}]
+            if "made_today" in sql:
+                seen["params"] = params
+                return [{"made_today": 0, "waiting": 0}]
+            return []
+        # 22:30 UTC on the 23rd is already the 24th in Riyadh (UTC+3)
+        ap.run(query=query, execute=lambda *a: None, write=None, create=None, decorate=None,
+               now=dt.datetime(2026, 11, 23, 22, 30, tzinfo=dt.timezone.utc), tz=ZoneInfo("Asia/Riyadh"))
+        self.assertEqual(seen["params"][:2], ("Asia/Riyadh", dt.date(2026, 11, 24)))
+
+    def test_visual_failure_is_reported(self):
+        def boom(*a):
+            raise RuntimeError("x")
+        out = ap.make_post({"name": "b"}, PLAN, {}, write=lambda *a, **k: {"title": "t", "script": "s"},
+                           create=lambda *a: "cid", decorate=boom)
+        self.assertEqual(out["decorate_error"], "RuntimeError")
+
+
 if __name__ == "__main__":
     unittest.main()

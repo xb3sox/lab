@@ -746,6 +746,11 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     global _autopilot_last
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
+    q = lambda sql, p: creator_db.query(creator_db.WS, sql, p)
+    x = lambda sql, p: creator_db.execute(creator_db.WS, sql, p)
+    # Postgres claim: one run per window across restarts/workers; manual runs at most once a minute.
+    if not creator_autopilot.claim(q, x, 60 if force else AUTOPILOT_EVERY_S - 30):
+        return {"skipped": "another run started recently"}
     _autopilot_last = time.time()
     try:  # old autopilot drafts nobody reviewed -> archived (never deleted)
         creator_autoclean.sweep(query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
@@ -756,7 +761,15 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
         query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
         write=creator_autopilot.llm_writer(_autopilot_chat),
-        create=_autopilot_create, decorate=_autopilot_decorate)
+        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz())
+
+
+def _autopilot_tz():
+    from zoneinfo import ZoneInfo
+    try:
+        return ZoneInfo(os.environ.get("SCHEDULE_TZ") or "Asia/Riyadh")  # same default as autoschedule
+    except Exception:
+        return ZoneInfo("UTC")
 
 
 @app.post("/creator/autopilot/run")

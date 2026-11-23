@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import Callable, Iterable, MutableMapping
 
 import cloudgen
@@ -139,7 +140,7 @@ def _lane_cloudflare(query: str, brand_id: int, now: float,
         return None
     media = stock.media_dir()
     media.mkdir(parents=True, exist_ok=True)
-    name = f"photo_cf_{brand_id}_{seed}{ext}"
+    name = f"photo_cf_{brand_id}_{seed}_{uuid.uuid4().hex[:8]}{ext}"  # never overwrite
     (media / name).write_bytes(data)
     with tx(WS) as cur:
         cur.execute(_INSERT_ASSET_SQL, (brand_id, query, name, None, None))

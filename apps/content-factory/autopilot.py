@@ -40,6 +40,21 @@ CREATE TABLE IF NOT EXISTS autopilot_run (
 )"""
 
 
+STATE_SQL = "CREATE TABLE IF NOT EXISTS autopilot_state (id int PRIMARY KEY, last_run timestamptz NOT NULL)"
+CLAIM_SQL = """
+INSERT INTO autopilot_state (id, last_run) VALUES (1, now())
+ON CONFLICT (id) DO UPDATE SET last_run = now()
+ WHERE autopilot_state.last_run < now() - make_interval(secs => %s)
+RETURNING last_run"""
+
+
+def claim(query, execute, every_s: int) -> bool:
+    """Atomically claim this run in Postgres, so restarts, extra workers or double clicks
+    cannot start two runs inside ``every_s`` seconds."""
+    execute(STATE_SQL, ())
+    return bool(query(CLAIM_SQL, (int(every_s),)))
+
+
 class SkipBrand(Exception):
     """Not an error: the brand has nothing to do this run (reason in the message)."""
 
@@ -122,7 +137,7 @@ def make_post(brand: dict, plan: dict, history: dict, *, write: Callable[..., di
         log.warning("autopilot: decorate failed for %s: %s", cid, type(exc).__name__)
         meta["decorate_error"] = type(exc).__name__
     return {"content_version_id": cid, "format": fmt, "pillar": pillar, "network": network,
-            "status": status}
+            "status": status, "decorate_error": meta.get("decorate_error")}
 
 
 # ------------------------------------------------------------------ default writer (LLM)
@@ -249,6 +264,7 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
     if report["paused"]:
         return report
     now = now or datetime.now(timezone.utc)
+    tzname = str(getattr(tz, "key", "") or "UTC")   # zoneinfo name, used by Postgres too
     today = now.astimezone(tz).date() if tz else now.date()
     execute(SCHEMA_SQL, ())
     brands = query("""
@@ -263,9 +279,9 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
         try:
             stats = query("""
                 SELECT count(*) FILTER (WHERE (meta->>'autopilot')::boolean
-                                          AND (created_at AT TIME ZONE 'UTC')::date = %s) AS made_today,
+                                          AND (created_at AT TIME ZONE %s)::date = %s) AS made_today,
                        count(*) FILTER (WHERE status IN ('review', 'ideation')) AS waiting
-                  FROM content_version WHERE brand_id = %s""", (today, b["id"]))[0]
+                  FROM content_version WHERE brand_id = %s""", (tzname, today, b["id"]))[0]
             check_brand(plan, today=today, made_today=int(stats["made_today"] or 0),
                         waiting=int(stats["waiting"] or 0))
             recent = query("""
@@ -282,7 +298,8 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
                 if f:
                     history["formats"][f] = history["formats"].get(f, 0) + 1
             out = make_post(b, plan, history, write=write, create=create, decorate=decorate)
-            entry.update(outcome="made", detail=f"{out['format']} for {out['network']} ({out['pillar']})",
+            note = f"; visual failed: {out['decorate_error']}" if out.get("decorate_error") else ""
+            entry.update(outcome="made", detail=f"{out['format']} for {out['network']} ({out['pillar']}){note}",
                          content_version_id=out["content_version_id"])
         except SkipBrand as s:
             entry["detail"] = str(s)
