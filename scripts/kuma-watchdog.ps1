@@ -107,6 +107,22 @@ function Get-EdgeProblems {
   return $bad
 }
 
+# Self-heal (2026-11-23): at boot Docker can start caddy before Tailscale owns 100.83.176.115;
+# the tailnet bind fails and Docker Desktop publishes NO ports (loopback included), so every
+# vhost is down while caddy reports Up. Narrow fix: only when caddy runs with zero published
+# ports AND the tailnet IP now exists, restart caddy once. Anything else is only alerted.
+try {
+  $caddyUp = (& docker inspect caddy --format '{{.State.Running}}' 2>$null) -eq 'true'
+  $ports = @(& docker port caddy 2>$null | Where-Object { $_ })
+  $tsIp = @(& tailscale ip -4 2>$null) -contains '100.83.176.115'
+  if ($caddyUp -and $ports.Count -eq 0 -and $tsIp) {
+    & docker restart caddy *> $null
+    Start-Sleep -Seconds 5
+    Send-Telegram ("lab: caddy had no published ports (boot race with Tailscale); restarted at " +
+      (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Ports now: " + ((@(& docker port caddy 2>$null)) -join ', '))
+  }
+} catch { Write-Host "kuma-watchdog: caddy port self-heal skipped: $($_.Exception.Message)" }
+
 # One message per episode, same state-file pattern as the branches above.
 $estate = if (Test-Path $edgeStateFile) { (Get-Content $edgeStateFile -Raw).Trim() } else { 'ok' }
 $edgeBad = @()
