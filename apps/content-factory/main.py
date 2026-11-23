@@ -40,6 +40,8 @@ import autopilot as creator_autopilot
 import autoclean as creator_autoclean
 import photos as creator_photos
 import tgapprove as creator_tg
+import webapi as creator_webapi
+import spa as creator_spa
 from brandplan import BrandPlan, NETWORKS as PLAN_NETWORKS, MIX_KEYS as PLAN_MIX_KEYS
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
@@ -93,6 +95,9 @@ app = FastAPI(title="content-factory", version="0.6.0")
 # CreatorOS Lite dashboard (server-rendered, real rows only). Same API_TOKEN gate as every route.
 app.include_router(creator_ui.router)
 app.include_router(creator_api.router)
+# New web app (apps/factory-web): read-only JSON for its pages + the built SPA at /app/.
+app.include_router(creator_webapi.router)
+app.include_router(creator_spa.router)
 
 
 @app.get("/creator/providers")
@@ -892,17 +897,57 @@ def _safe_next(value) -> str:
 def login_page(request: Request):
     nxt = html.escape(_safe_next(request.query_params.get("next")), quote=True)
     bad = request.query_params.get("e") == "1"
-    err = ('<div class="alert alert-destructive" role="alert"><strong>Wrong key.</strong> Try again.</div>'
-           if bad else "")
-    body = f"""<div class="auth"><section class="card" aria-labelledby="signin">
-<div class="card-header"><h1 id="signin" class="card-title">Sign in</h1>
-<p class="card-description">Paste your factory key once. This browser remembers it for 30 days.</p></div>
-{err}<form class="stack" method="post" action="/login">
-<input type="hidden" name="next" value="{nxt}">
-<div class="field"><label for="key">Factory key</label>
-<input type="password" id="key" name="key" required autocomplete="current-password" autofocus></div>
-<button class="btn btn-default" type="submit">Sign in</button></form></section></div>"""
-    return HTMLResponse(creator_ui._page("Sign in", "/login", body, None))
+    err = ('<p class="err" role="alert"><strong>Wrong key.</strong> Try again.</p>' if bad else "")
+    return HTMLResponse(_LOGIN_HTML.format(next=nxt, err=err))
+
+
+# Standalone sign-in (no nav: nothing behind it is reachable yet). Same tokens as apps/factory-web:
+# zinc neutrals, olive #4b6b00 in light, lime #d9ff3f in dark. Inline CSS, no external asset.
+_LOGIN_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="referrer" content="same-origin">
+<title>Sign in · Factory</title>
+<style>
+:root{{--bg:#fcfcfd;--fg:#18181b;--card:#fff;--muted:#5d5d68;--border:#e4e4e7;--input:#d4d4d8;
+--primary:#4b6b00;--primary-fg:#fff;--ring:#4b6b00;--danger:#b91c1c;--danger-bg:#fef2f2}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0e0e11;--fg:#f4f4f5;--card:#16161a;--muted:#a1a1aa;
+--border:rgba(255,255,255,.09);--input:rgba(255,255,255,.16);--primary:#d9ff3f;--primary-fg:#18200a;
+--ring:#d9ff3f;--danger:#fca5a5;--danger-bg:rgba(248,113,113,.1)}}}}
+*{{box-sizing:border-box}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);
+color:var(--fg);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+-webkit-font-smoothing:antialiased}}
+main{{width:100%;max-width:380px}}
+.mark{{display:flex;align-items:center;gap:10px;margin:0 0 24px;font-weight:650;font-size:15px;letter-spacing:-.01em}}
+.mark i{{width:28px;height:28px;border-radius:8px;background:#d9ff3f;display:grid;place-items:center;
+font-style:normal;color:#18200a;font-size:15px;font-weight:800}}
+.card{{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:28px;
+box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -12px rgba(0,0,0,.12)}}
+h1{{font-size:20px;letter-spacing:-.02em;margin:0 0 6px}}
+p{{margin:0}}.lede{{color:var(--muted);margin-bottom:20px}}
+label{{display:block;font-weight:550;margin:0 0 6px}}
+input{{width:100%;height:40px;padding:0 12px;border:1px solid var(--input);border-radius:8px;background:transparent;
+color:inherit;font:inherit}}
+input:focus-visible,button:focus-visible{{outline:2px solid var(--ring);outline-offset:2px}}
+button{{margin-top:16px;width:100%;height:40px;border:0;border-radius:8px;background:var(--primary);
+color:var(--primary-fg);font:inherit;font-weight:600;cursor:pointer}}
+button:hover{{filter:brightness(1.08)}}
+.err{{background:var(--danger-bg);color:var(--danger);border-radius:8px;padding:10px 12px;margin-bottom:16px}}
+.foot{{color:var(--muted);font-size:12px;margin-top:16px;text-align:center}}
+</style></head>
+<body><main>
+<p class="mark"><i aria-hidden="true">F</i>Factory</p>
+<section class="card" aria-labelledby="signin">
+<h1 id="signin">Sign in</h1>
+<p class="lede">Paste your factory key once. This browser remembers it for 30 days.</p>
+{err}<form method="post" action="/login">
+<input type="hidden" name="next" value="{next}">
+<label for="key">Factory key</label>
+<input type="password" id="key" name="key" required autocomplete="current-password" autofocus>
+<button type="submit">Sign in</button></form></section>
+<p class="foot">Nothing posts without your approval.</p>
+</main></body></html>"""
 
 
 @app.post("/login")

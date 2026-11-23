@@ -1,0 +1,107 @@
+import type {
+  AssetRow, AutopilotReport, Brand, BrandIn, ContentRow, DesignIn, DesignOut, HomeData,
+  ReviewItem, ReviewQueue,
+} from './types'
+
+/** Field path -> message, from FastAPI/pydantic 422 bodies (e.g. "plan.mix"). */
+export type FieldErrors = Record<string, string>
+
+export class ApiError extends Error {
+  status: number
+  fields: FieldErrors
+  constructor(message: string, status: number, fields: FieldErrors = {}) {
+    super(message)
+    this.status = status
+    this.fields = fields
+  }
+}
+
+type Transport = (input: string, init?: RequestInit) => Promise<Response>
+let transport: Transport = (input, init) => fetch(input, init)
+
+/** Mock mode swaps the network for fake data (src/mock); production never calls this. */
+export function setTransport(t: Transport) {
+  transport = t
+}
+
+function cleanMsg(msg: string): string {
+  return msg.replace(/^Value error,\s*/i, '').replace(/^Assertion failed,\s*/i, '')
+}
+
+/** Turn any error body into one plain sentence plus per-field messages. */
+export function parseErrorBody(body: unknown, status: number): ApiError {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return new ApiError(cleanMsg(detail), status)
+  if (Array.isArray(detail)) {
+    const fields: FieldErrors = {}
+    for (const d of detail as { loc?: unknown[]; msg?: string }[]) {
+      const loc = (d.loc ?? []).filter((x) => x !== 'body').map(String)
+      const key = loc.join('.') || '_'
+      if (!fields[key]) fields[key] = cleanMsg(String(d.msg ?? 'Invalid value'))
+    }
+    const first = Object.entries(fields)[0]
+    return new ApiError(first ? first[1] : 'Some values are not valid.', status, fields)
+  }
+  if (status >= 500) return new ApiError('The factory is not answering right now. Try again in a minute.', status)
+  return new ApiError('That did not work. Try again.', status)
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('Accept', 'application/json')
+  let res: Response
+  try {
+    res = await transport(path, { credentials: 'same-origin', ...init, headers })
+  } catch {
+    throw new ApiError('Cannot reach the factory. Check your connection.', 0)
+  }
+  if (res.status === 401) {
+    const next = window.location.pathname + window.location.search
+    window.location.assign('/login?' + new URLSearchParams({ next }).toString())
+    throw new ApiError('Your sign-in expired.', 401)
+  }
+  const text = await res.text()
+  let body: unknown
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {
+    body = null
+  }
+  if (!res.ok) throw parseErrorBody(body, res.status)
+  return body as T
+}
+
+const json = (data: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(data),
+})
+
+const form = (data: Record<string, string>): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams(data).toString(),
+})
+
+export const api = {
+  home: () => request<HomeData>('/api/home'),
+  review: () => request<ReviewQueue>('/api/review'),
+  brands: () => request<Brand[]>('/brands'),
+  saveBrand: (b: BrandIn) => request<{ id: number; name: string }>('/brands', json(b)),
+  assets: (status: 'pending' | 'approved' | 'rejected') =>
+    request<AssetRow[]>('/assets?' + new URLSearchParams({ status }).toString()),
+  content: () => request<ContentRow[]>('/creator/content'),
+  design: (d: DesignIn) => request<DesignOut>('/creator/design', json(d)),
+  runAutopilot: () => request<AutopilotReport | null>('/creator/autopilot/run', { method: 'POST' }),
+  decide: (item: Pick<ReviewItem, 'kind' | 'id'>, approve: boolean, note = '') => {
+    const id = encodeURIComponent(item.id)
+    if (item.kind === 'content') {
+      return request<{ status: string }>(`/creator/${approve ? 'approve' : 'reject'}/${id}`, form({ note }))
+    }
+    const table = item.kind === 'asset' ? 'assets' : 'drafts'
+    return request<{ status: string }>(`/${table}/${id}/review`, json({
+      status: approve ? 'approved' : 'rejected',
+      note,
+    }))
+  },
+}

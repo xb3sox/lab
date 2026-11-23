@@ -2152,6 +2152,7 @@ def command_center(request: Request):
             "Home",
             "What is in progress, what waits for you, and what has gone out. "
             "Numbers come from real records only.",
+            '<a class="btn btn-outline" href="/app/">Try the new app</a>'
             '<a class="btn btn-default" href="#new-content">New content</a>',
         )
         + _banner(src)
@@ -2329,14 +2330,29 @@ def _approval_id_for(content_version_id: str, approved: bool) -> str:
     return approval_id
 
 
+def _wants_json(request: Request) -> bool:
+    """The new web app asks for JSON; a browser form post keeps the 303 + flash."""
+    try:
+        return "application/json" in str(request.headers.get("accept") or "")
+    except Exception:
+        return False
+
+
 async def _decide_route(content_version_id: str, approved: bool, request: Request):
-    """Shared body of the approve/reject routes: never 500, always a flash."""
+    """Shared body of the approve/reject routes: never 500, always a flash (or JSON)."""
+    as_json = _wants_json(request)
+
+    def fail(detail: str, code: int = 422):
+        if as_json:
+            return JSONResponse({"detail": _clip(detail, 200)}, status_code=code)
+        return _redirect_creator("error", detail)
+
     if approval is None:
-        return _redirect_creator("error", "approval module not installed")
+        return fail("approval module not installed", 503)
     try:
         UUID(content_version_id)
     except (ValueError, AttributeError):
-        return _redirect_creator("error", "invalid content version id")
+        return fail("invalid content version id", 400)
     note = ""
     try:
         form = await request.form()
@@ -2348,11 +2364,14 @@ async def _decide_route(content_version_id: str, approved: bool, request: Reques
         if approval_id:
             approval.decide(approval_id, approved, note=note)
     except ValueError as exc:  # e.g. expired approval: surface it in the banner
-        return _redirect_creator("error", str(exc) or "invalid approval state")
+        return fail(str(exc) or "invalid approval state")
     except psycopg.Error as exc:
-        return _redirect_creator("error", _failure(exc))
+        return fail(_failure(exc), 503)
     except Exception as exc:  # never 500 an action route
-        return _redirect_creator("error", type(exc).__name__)
+        return fail(type(exc).__name__, 503)
+    if as_json:
+        return JSONResponse({"content_version_id": content_version_id,
+                             "status": "approved" if approved else "rejected"})
     return _redirect_creator("approved" if approved else "rejected")
 
 

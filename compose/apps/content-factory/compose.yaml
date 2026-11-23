@@ -17,7 +17,9 @@ services:
   content-factory:
     image: content-factory:0.1.0
     build:
-      context: ../../../apps/content-factory
+      # apps/ so the Dockerfile's web stage can build apps/factory-web (served at /app/).
+      context: ../../../apps
+      dockerfile: content-factory/Dockerfile
     container_name: content-factory
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
