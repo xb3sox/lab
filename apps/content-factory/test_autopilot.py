@@ -1,0 +1,135 @@
+import datetime as dt
+import os
+import unittest
+
+import autopilot as ap
+
+PLAN = {"autopilot": True, "per_day": 2, "max_queue": 5, "pillars": ["tips", "news"],
+        "networks": ["linkedin", "x"], "mix": {"design": 70, "reel": 20, "text": 10}, "dry_run": False}
+TODAY = dt.date(2026, 11, 23)
+
+
+class CheckBrand(unittest.TestCase):
+    def ok(self, **kw):
+        args = dict(today=TODAY, made_today=0, waiting=0)
+        args.update(kw)
+        return args
+
+    def test_runs_when_room(self):
+        ap.check_brand(PLAN, **self.ok())
+
+    def test_skips(self):
+        cases = [({**PLAN, "autopilot": False}, {}, "off"),
+                 ({**PLAN, "blackout": ["2026-11-23"]}, {}, "blackout"),
+                 ({**PLAN, "per_day": 0}, {}, "0 posts"),
+                 (PLAN, {"made_today": 2}, "daily target"),
+                 (PLAN, {"waiting": 5}, "queue full"),
+                 ({**PLAN, "pillars": []}, {}, "pillars"),
+                 ({**PLAN, "networks": []}, {}, "networks")]
+        for plan, kw, why in cases:
+            with self.subTest(why=why), self.assertRaises(ap.SkipBrand) as c:
+                ap.check_brand(plan, **self.ok(**kw))
+            self.assertIn(why, str(c.exception))
+
+
+class Choices(unittest.TestCase):
+    def test_format_follows_mix(self):
+        self.assertEqual(ap.pick_format(PLAN["mix"], {}), "design")
+        self.assertEqual(ap.pick_format(PLAN["mix"], {"design": 7}), "reel")
+        self.assertEqual(ap.pick_format({"design": 0, "reel": 0, "text": 100}, {"text": 9}), "text")
+
+    def test_least_used_rotates(self):
+        self.assertEqual(ap.least_used(["a", "b"], ["a", "a", "b"]), "b")
+        self.assertEqual(ap.least_used(["a", "b"], []), "a")
+
+    def test_repeat_detection(self):
+        self.assertTrue(ap.is_repeat("5 tips for better sleep", ["5 Tips for Better Sleep!"]))
+        self.assertFalse(ap.is_repeat("How we price our plans", ["5 tips for better sleep"]))
+
+
+class MakePost(unittest.TestCase):
+    def test_dry_run_creates_ideation_and_retries_repeat(self):
+        calls = {"write": 0}
+        made = {}
+
+        def write(brand, pillar, network, fmt, avoid):
+            calls["write"] += 1
+            return {"title": "old title" if calls["write"] == 1 else "fresh angle", "script": "s"}
+
+        def create(brand, title, script, network, meta, status):
+            made.update(title=title, status=status, meta=meta)
+            return "cid-1"
+
+        out = ap.make_post({"name": "b"}, {**PLAN, "dry_run": True}, {"titles": ["old title"]},
+                           write=write, create=create, decorate=lambda *a: None)
+        self.assertEqual(calls["write"], 2)
+        self.assertEqual(made["title"], "fresh angle")
+        self.assertEqual(made["status"], "ideation")
+        self.assertEqual(out["content_version_id"], "cid-1")
+
+    def test_two_repeats_skip(self):
+        with self.assertRaises(ap.SkipBrand):
+            ap.make_post({"name": "b"}, PLAN, {"titles": ["same"]},
+                         write=lambda *a, **k: {"title": "same"},
+                         create=lambda *a: self.fail("must not create"), decorate=lambda *a: None)
+
+    def test_decorate_failure_keeps_post(self):
+        def boom(*a):
+            raise RuntimeError("render down")
+        out = ap.make_post({"name": "b"}, PLAN, {}, write=lambda *a, **k: {"title": "t", "script": "s"},
+                           create=lambda *a: "cid", decorate=boom)
+        self.assertEqual(out["status"], "review")
+
+
+class Run(unittest.TestCase):
+    def test_pause_switch(self):
+        os.environ[ap.PAUSE_ENV] = "1"
+        try:
+            rep = ap.run(query=lambda *a: self.fail("no db"), execute=lambda *a: None,
+                         write=None, create=None, decorate=None)
+        finally:
+            os.environ.pop(ap.PAUSE_ENV, None)
+        self.assertTrue(rep["paused"])
+
+    def test_one_brand_failing_does_not_stop_others(self):
+        brands = [{"id": 1, "name": "a", "plan": PLAN}, {"id": 2, "name": "b", "plan": PLAN}]
+        logged = []
+
+        def query(sql, params):
+            if "FROM brand b" in sql:
+                return brands
+            if "made_today" in sql:
+                return [{"made_today": 0, "waiting": 0}]
+            return []
+
+        def write(brand, *a, **k):
+            if brand["id"] == 1:
+                raise RuntimeError("llm down")
+            return {"title": "ok", "script": "s"}
+
+        rep = ap.run(query=query, execute=lambda sql, p: logged.append(p), write=write,
+                     create=lambda *a: "cid", decorate=lambda *a: None,
+                     now=dt.datetime(2026, 11, 23, 9, tzinfo=dt.timezone.utc))
+        self.assertEqual([b["outcome"] for b in rep["brands"]], ["failed", "made"])
+        self.assertEqual(len([p for p in logged if p]), 2)
+
+
+class Writer(unittest.TestCase):
+    def test_parses_json_inside_chatter(self):
+        w = ap.llm_writer(lambda m: 'Sure! {"title": "Ship  faster", "headline": "Ship *faster*", "script": "x"}')
+        self.assertEqual(w({"name": "b"}, "tips", "x", "design", avoid=["old"]),
+                         {"title": "Ship faster", "headline": "Ship *faster*", "script": "x"})
+
+    def test_prompt_lists_avoid_and_rules(self):
+        msgs = ap.build_prompt({"name": "b", "tone": "dry"}, "tips", "linkedin", "text", ["old one"])
+        self.assertIn("old one", msgs[1]["content"])
+        self.assertIn("no made-up numbers", msgs[0]["content"])
+
+    def test_bad_output_raises(self):
+        for text in ("no json here", '{"title": ""}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                ap.parse_post(text)
+
+
+if __name__ == "__main__":
+    unittest.main()

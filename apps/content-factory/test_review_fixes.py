@@ -87,5 +87,33 @@ class TelegramHandoffTests(unittest.TestCase):
         self.assertIsInstance(publisher.get_publisher(), publisher.BufferPublisher)
 
 
+class BufferChannelPerBrand(unittest.TestCase):
+    def setUp(self):
+        import os
+        os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None)
+        self.b = publisher.BufferPublisher(token="t")
+        self.b._discover_channel_id = lambda name: self.fail("must not guess a channel")
+
+    def test_brand_mapping_wins(self):
+        p = {"channel": "x", "brand_channels": {"twitter": "chanA"}, "brand_count": 2}
+        self.assertEqual(self.b._channel_id(p), "chanA")
+
+    def test_multi_brand_without_mapping_fails_closed(self):
+        import os
+        os.environ[publisher.BUFFER_CHANNEL_ENV] = "global"
+        try:
+            with self.assertRaises(publisher.PublishError) as c:
+                self.b._channel_id({"channel": "instagram", "brand_channels": {}, "brand_count": 2, "brand_id": 7})
+        finally:
+            os.environ.pop(publisher.BUFFER_CHANNEL_ENV, None)
+        self.assertFalse(c.exception.retryable)
+        self.assertIn("Brands page", str(c.exception))
+
+    def test_single_brand_keeps_old_fallback(self):
+        b = publisher.BufferPublisher(token="t")
+        b._discover_channel_id = lambda name: "found-" + name
+        self.assertEqual(b._channel_id({"channel": "linkedin", "brand_count": 1}), "found-linkedin")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -205,6 +205,9 @@ def _adapter_payload(row: dict) -> dict:
         "meta": row.get("meta") if isinstance(row.get("meta"), dict) else {},
         "due_at": _iso(row.get("due_at")),
         "snapshot_sha256": row.get("snapshot_sha256"),
+        "brand_id": row.get("brand_id"),
+        "brand_channels": row.get("brand_channels") if isinstance(row.get("brand_channels"), dict) else {},
+        "brand_count": int(row.get("brand_count") or 0),
     }
 
 
@@ -230,7 +233,12 @@ SELECT p.id,
        c.meta,
        ARRAY(SELECT a.file FROM asset AS a
               WHERE a.id = ANY(c.asset_ids) AND a.status = 'approved'
-              ORDER BY array_position(c.asset_ids, a.id)) AS media_files
+              ORDER BY array_position(c.asset_ids, a.id)) AS media_files,
+       c.brand_id,
+       -- to_jsonb(b) so a database without brand.plan yet still loads (column added at startup)
+       (SELECT to_jsonb(b) -> 'plan' -> 'buffer_channels' FROM brand AS b WHERE b.id = c.brand_id)
+         AS brand_channels,
+       (SELECT count(*) FROM brand) AS brand_count
 FROM publication AS p
 JOIN content_version AS c
   ON c.id = p.content_version_id
@@ -581,14 +589,24 @@ class BufferPublisher:
         """
         meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
         channel_name = str(payload.get("channel") or "").strip().lower()
-        for candidate in (
-            payload.get("buffer_channel_id"),
-            meta.get("buffer_channel_id"),
-            os.environ.get(BUFFER_CHANNEL_ENV),
-        ):
+        for candidate in (payload.get("buffer_channel_id"), meta.get("buffer_channel_id")):
             value = str(candidate or "").strip()
             if value:
                 return value
+        # Per brand: the brand's own channel for this network (set on the Brands page).
+        mapped = str((payload.get("brand_channels") or {}).get(SERVICE_ALIASES.get(channel_name, channel_name)) or
+                     (payload.get("brand_channels") or {}).get(channel_name) or "").strip()
+        if mapped:
+            return mapped
+        # With more than one brand, a network-wide fallback could post to another brand's
+        # account: refuse instead of guessing (never retried; fix the brand's channel ids).
+        if int(payload.get("brand_count") or 0) > 1:
+            raise PublishError(
+                f"brand {payload.get('brand_id') or '?'} has no Buffer channel for "
+                f"{channel_name or 'this network'}; set it on the Brands page", retryable=False)
+        value = str(os.environ.get(BUFFER_CHANNEL_ENV) or "").strip()
+        if value:
+            return value
         if channel_name:
             override = os.environ.get("BUFFER_CHANNEL_" + channel_name.upper().replace("-", "_"))
             if str(override or "").strip():

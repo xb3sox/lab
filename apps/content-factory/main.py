@@ -4,7 +4,7 @@ from typing import Literal
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 import httpx
 import datetime as dt
 import asyncio
@@ -36,6 +36,8 @@ import qc as creator_qc
 import cloudgen as creator_cloud
 import autoschedule as creator_autoschedule
 import design as creator_design_mod
+import autopilot as creator_autopilot
+from brandplan import BrandPlan, NETWORKS as PLAN_NETWORKS, MIX_KEYS as PLAN_MIX_KEYS
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
 
@@ -650,6 +652,10 @@ def _maintenance_tick(payload: dict) -> None:
     except Exception:
         pass
     try:
+        _autopilot_maybe_run()
+    except Exception:
+        pass
+    try:
         # Self-heal: a stray enqueue must not become a permanent extra chain.
         creator_jobs.prune_duplicate_chains()
     except Exception:
@@ -666,6 +672,69 @@ def _maintenance_tick(payload: dict) -> None:
         },
         run_after=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
     )
+
+
+# ---- Autopilot: brands with plan.autopilot fill their own review queue (see autopilot.py) ----
+
+AUTOPILOT_EVERY_S = int(os.environ.get("AUTOPILOT_EVERY_S", "3600"))
+AUTOPILOT_MODEL = os.environ.get("AUTOPILOT_MODEL", "local-fast")
+_autopilot_last = 0.0
+
+
+def _autopilot_chat(messages: list[dict]) -> str:
+    r = LLM_CLIENT.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"},
+                        json={"model": AUTOPILOT_MODEL, "messages": messages, "max_tokens": 500})
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
+
+
+def _autopilot_create(brand, title, script, network, meta, status) -> str:
+    rows = creator_db.query(
+        creator_db.WS,
+        "insert into content_version (workspace_id, brand_id, title, script, channel, status, meta) "
+        "values (%s::uuid, %s, %s, %s, %s, %s, %s::jsonb) returning id::text",
+        (creator_db.WS, brand["id"], title[:200], script, network, status, json.dumps(meta)))
+    return rows[0]["id"]
+
+
+def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
+    if fmt == "design":
+        creator_design(DesignIn(brand=brand["name"], template="bold", size="feed",
+                                headline=post.get("headline") or post["title"], content_version_id=cid))
+    try:
+        creator_caption.generate_for_content(cid)
+    except Exception:
+        pass  # caption can be made later from Review
+
+
+def _autopilot_maybe_run(force: bool = False) -> dict | None:
+    """Run at most once per AUTOPILOT_EVERY_S; never starts ComfyUI (designs are HTML)."""
+    global _autopilot_last
+    if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
+        return None
+    _autopilot_last = time.time()
+    return creator_autopilot.run(
+        query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
+        execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
+        write=creator_autopilot.llm_writer(_autopilot_chat),
+        create=_autopilot_create, decorate=_autopilot_decorate)
+
+
+@app.post("/creator/autopilot/run")
+def autopilot_run_now():
+    """Run the autopilot once now (still respects each brand's plan and caps)."""
+    return _autopilot_maybe_run(force=True)
+
+
+@app.get("/creator/autopilot/log")
+def autopilot_log(limit: int = 50):
+    try:
+        return creator_db.query(creator_db.WS,
+            "select r.at, b.name as brand, r.outcome, r.detail, r.content_version_id::text "
+            "from autopilot_run r join brand b on b.id = r.brand_id order by r.at desc limit %s",
+            (max(1, min(limit, 200)),))
+    except Exception:
+        return []
 
 
 def _ensure_weekly_cleanup() -> None:
@@ -818,6 +887,8 @@ def init_db():
                     created_at timestamptz default now())""")
                 # Brand kit: design defaults (accent, footer, tag, cta, logo_asset_id), see design.py.
                 cur.execute("alter table brand add column if not exists kit jsonb not null default '{}'::jsonb")
+                # Brand content plan (autopilot settings), see brandplan.py.
+                cur.execute("alter table brand add column if not exists plan jsonb not null default '{}'::jsonb")
                 cur.execute("""create table if not exists draft (
                     id serial primary key,
                     brand_id int references brand(id) on delete cascade,
@@ -870,6 +941,7 @@ class BrandIn(BaseModel):
     name: str
     tone: str = ""
     kit: BrandKit | None = None
+    plan: BrandPlan | None = None
 
 
 class GenIn(BaseModel):
@@ -915,9 +987,11 @@ def health():
 def add_brand(b: BrandIn):
     with db() as c, c.cursor() as cur:
         cur.execute(
-            "insert into brand(name,tone,kit) values(%s,%s,%s::jsonb) on conflict (name) do update set "
-            "tone=excluded.tone, kit=case when %s then excluded.kit else brand.kit end returning id",
-            (b.name, b.tone, json.dumps(b.kit.model_dump(exclude_none=True) if b.kit else {}), b.kit is not None))
+            "insert into brand(name,tone,kit,plan) values(%s,%s,%s::jsonb,%s::jsonb) on conflict (name) do update set "
+            "tone=excluded.tone, kit=case when %s then excluded.kit else brand.kit end, "
+            "plan=case when %s then excluded.plan else brand.plan end returning id",
+            (b.name, b.tone, json.dumps(b.kit.model_dump(exclude_none=True) if b.kit else {}),
+             json.dumps(b.plan.model_dump() if b.plan else {}), b.kit is not None, b.plan is not None))
         bid = cur.fetchone()[0]
         c.commit()
     return {"id": bid, "name": b.name}
@@ -926,8 +1000,9 @@ def add_brand(b: BrandIn):
 @app.get("/brands")
 def list_brands():
     with db() as c, c.cursor() as cur:
-        cur.execute("select id,name,tone,kit from brand order by id")
-        return [{"id": r[0], "name": r[1], "tone": r[2], "kit": r[3] or {}} for r in cur.fetchall()]
+        cur.execute("select id,name,tone,kit,plan from brand order by id")
+        return [{"id": r[0], "name": r[1], "tone": r[2], "kit": r[3] or {}, "plan": r[4] or {}}
+                for r in cur.fetchall()]
 
 
 @app.post("/generate")
@@ -1295,7 +1370,7 @@ def review_page(request: Request):
 
 def _brand_rows():
     with db() as c, c.cursor() as cur:
-        cur.execute("select id, name, tone, kit from brand order by name")
+        cur.execute("select id, name, tone, kit, plan from brand order by name")
         return cur.fetchall()
 
 
@@ -1362,16 +1437,23 @@ async def design_form(request: Request):
 def brands_page(request: Request):
     esc = html.escape
     rows = []
-    for _bid, name, tone, kit in _brand_rows():
+    for _bid, name, tone, kit, plan in _brand_rows():
         kit = kit or {}
+        plan = plan or {}
+        auto = "On" if plan.get("autopilot") else "Off"
+        if plan.get("autopilot") and plan.get("dry_run", True):
+            auto = "On (dry run)"
+        nets = ", ".join(str(n) for n in (plan.get("networks") or [])) or "—"
         acc = str(kit.get("accent") or "")
         sw = f'<span class="swatch" style="background:{esc(acc)}"></span>' if creator_design_mod.is_hex(acc) else ""
         rows.append(f"<tr><td>{esc(str(name))}</td><td>{esc(str(tone or ''))}</td><td>{sw}{esc(acc or '—')}</td>"
                     f"<td>{esc(str(kit.get('tag') or '—'))}</td><td>{esc(str(kit.get('cta') or '—'))}</td>"
-                    f"<td>{esc(str(kit.get('footer') or '—'))}</td><td>{esc(str(kit.get('logo_asset_id') or '—'))}</td></tr>")
+                    f"<td>{esc(str(kit.get('footer') or '—'))}</td><td>{esc(str(kit.get('logo_asset_id') or '—'))}</td>"
+                    f"<td>{esc(auto)}</td><td>{esc(str(plan.get('per_day', 0)))}</td><td>{esc(nets)}</td></tr>")
     table = creator_ui._table("Brands and their kits",
                               [("Brand", ""), ("Voice", ""), ("Colour", ""), ("Tag", ""), ("Button", ""),
-                               ("Footer", ""), ("Logo #", "")], "".join(rows), "No brands yet.")
+                               ("Footer", ""), ("Logo #", ""), ("Autopilot", ""), ("Posts/day", ""), ("Networks", "")],
+                              "".join(rows), "No brands yet.")
     msg = ""
     if request.query_params.get("msg") == "saved":
         msg = '<div class="banner ok" role="status"><strong>Saved.</strong> New designs use this kit.</div>'
@@ -1388,6 +1470,29 @@ def brands_page(request: Request):
 <div class="field"><label for="cta">Button text</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="Shop now →"></div>
 <div class="field"><label for="footer">Footer</label><input type="text" id="footer" name="footer" maxlength="60" placeholder="yourbrand.com"></div>
 <div class="field"><label for="logo">Logo asset #</label><input type="number" id="logo" name="logo_asset_id" min="1"></div>
+</div>
+<h2>Content plan</h2>
+<p class="note">Used by the autopilot. Saving this form replaces the brand's current plan.</p>
+<div class="formgrid">
+<div class="field wide"><label for="pillars">Topics to post about (one per line, up to 5)</label><textarea id="pillars" name="pillars" rows="4" maxlength="400"></textarea></div>
+<fieldset class="field wide"><legend>Where to post</legend>
+<label><input type="checkbox" name="net_linkedin" value="1"> Linkedin</label> <input type="text" name="chan_linkedin" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for linkedin"><br>
+<label><input type="checkbox" name="net_twitter" value="1"> Twitter</label> <input type="text" name="chan_twitter" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for twitter"><br>
+<label><input type="checkbox" name="net_instagram" value="1"> Instagram</label> <input type="text" name="chan_instagram" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for instagram"><br>
+<label><input type="checkbox" name="net_tiktok" value="1"> Tiktok</label> <input type="text" name="chan_tiktok" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for tiktok"><br>
+<label><input type="checkbox" name="net_youtube" value="1"> Youtube</label> <input type="text" name="chan_youtube" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for youtube"><br>
+<label><input type="checkbox" name="net_pinterest" value="1"> Pinterest</label> <input type="text" name="chan_pinterest" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for pinterest"><br>
+</fieldset>
+<div class="field"><label for="per_day">Posts per day (0 = none)</label><input type="number" id="per_day" name="per_day" min="0" max="5" value="0"></div>
+<div class="field"><label for="max_queue">Stop when this many wait for review</label><input type="number" id="max_queue" name="max_queue" min="1" max="50" value="10"></div>
+<div class="field"><label for="mix_design">Mix: designs %</label><input type="number" id="mix_design" name="mix_design" min="0" max="100" value="70"></div>
+<div class="field"><label for="mix_reel">Mix: reels %</label><input type="number" id="mix_reel" name="mix_reel" min="0" max="100" value="20"></div>
+<div class="field"><label for="mix_text">Mix: text posts %</label><input type="number" id="mix_text" name="mix_text" min="0" max="100" value="10"><p class="note">The three mix numbers must add up to 100.</p></div>
+<div class="field"><label for="tier">Spend level</label><select id="tier" name="tier"><option value="local">Local only</option><option value="free" selected>Free services</option><option value="paid">Paid services</option></select></div>
+<div class="field"><label for="budget">Monthly budget (USD)</label><input type="number" id="budget" name="monthly_budget_usd" min="0" max="1000" step="0.01" value="0"></div>
+<div class="field wide"><label for="blackout">Days to skip (YYYY-MM-DD, comma separated)</label><input type="text" id="blackout" name="blackout" placeholder="2026-12-25, 2026-12-31"></div>
+<div class="field wide"><label><input type="checkbox" name="autopilot" value="1"> Turn autopilot on</label>
+<label><input type="checkbox" name="dry_run" value="1" checked> Dry run (plan only, never publish)</label></div>
 </div>
 <div class="formactions"><button class="btn ok">Save brand</button><span class="note">Same name updates the existing brand.</span></div>
 </form>"""
@@ -1407,7 +1512,27 @@ async def brands_form(request: Request):
         kit = BrandKit(accent=f.get("accent") or None, tag=f.get("tag") or None, cta=f.get("cta") or None,
                        footer=f.get("footer") or None,
                        logo_asset_id=int(f["logo_asset_id"]) if f.get("logo_asset_id") else None)
-        add_brand(BrandIn(name=f["name"], tone=f.get("tone", ""), kit=kit))
+        nets = [n for n in PLAN_NETWORKS if f.get(f"net_{n}")]
+        mix = {}
+        for k in PLAN_MIX_KEYS:
+            try:
+                mix[k] = int(f.get(f"mix_{k}") or 0)
+            except ValueError:
+                raise ValueError(f"mix {k} must be a whole number")
+        try:
+            plan = BrandPlan(
+                pillars=[ln.strip() for ln in f.get("pillars", "").splitlines() if ln.strip()],
+                networks=nets,
+                buffer_channels={n: f[f"chan_{n}"] for n in nets if f.get(f"chan_{n}")},
+                per_day=int(f.get("per_day") or 0), mix=mix, max_queue=int(f.get("max_queue") or 10),
+                autopilot=bool(f.get("autopilot")), dry_run=bool(f.get("dry_run")),
+                blackout=[d.strip() for d in f.get("blackout", "").replace("
+", ",").split(",") if d.strip()],
+                tier=f.get("tier") or "free", monthly_budget_usd=float(f.get("monthly_budget_usd") or 0))
+        except ValidationError as e:
+            er = e.errors()[0]
+            raise ValueError(f"plan: {'.'.join(str(x) for x in er['loc'])}: {er['msg']}")
+        add_brand(BrandIn(name=f["name"], tone=f.get("tone", ""), kit=kit, plan=plan))
     except (ValueError, TypeError) as e:
         return RedirectResponse("/creator/brands?" + urlencode({"error": str(e)[:200]}), status_code=303)
     return RedirectResponse("/creator/brands?msg=saved", status_code=303)
