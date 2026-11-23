@@ -27,6 +27,12 @@ class BuildHtml(unittest.TestCase):
             with self.assertRaises(design.DesignError):
                 design.build_html(args.pop("template"), args.pop("size"), headline="x", **args)
 
+    def test_logo_only_accepts_png_data_uri(self):
+        ok = design.build_html("bold", headline="x", logo="data:image/png;base64,AAAA")
+        self.assertIn("class='logo'", ok)
+        bad = design.build_html("bold", headline="x", logo="javascript:alert(1)")
+        self.assertNotIn("class='logo'", bad)
+
     def test_render_requires_png(self):
         ok = httpx.Client(base_url="http://b", transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"\x89PNGx")))
         self.assertTrue(design.render_png(ok, "<p>", "feed").startswith(b"\x89PNG"))

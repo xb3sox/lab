@@ -63,6 +63,8 @@ the nearest multiple of 64 (832x1216, 896x1152, 1024x1024), then upscale or crop
   `size` feed|story|square, `headline` (`*word*` = accent), `body`, `tag`, `cta`, `stats`, `accent`.
   For a photo background, first make the photo (`photo-zimage` + 4x upscale, stock, or the
   owner's product shot), then pass it as `photo_asset_id`. No text in image prompts.
+  Set each brand's kit once (`POST /brands` with `kit`: accent, footer, tag, cta,
+  logo_asset_id); designs then only need `brand` + `headline`.
 - **Animation:** consistent character means a fixed seed plus an identical character block in
   every prompt. Motion comes from Blender (keyframes) or FFmpeg (Ken Burns `zoompan`, parallax
   layers).

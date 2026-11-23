@@ -64,6 +64,9 @@ same input = same `workflow_sha256`. Body: `brand, template, size, headline` (`*
 `content_version_id` attaches the PNG to that draft (empty `headline` = the draft's title, `body` =
 its first sentence). Photos are cover-cropped to the canvas by ffmpeg before inlining.
 Reel twin: `apps/reels/ad-bold/` (HyperFrames, 1080×1920, 8 s; `npm run render`).
+**Brand kit:** `POST /brands {name, tone, kit:{accent, footer, tag, cta, logo_asset_id}}` stores
+design defaults on the brand (`brand.kit` jsonb); `/creator/design` uses them for any field the
+request leaves empty, and puts the logo (from `logo_asset_id`) top-right.
 SDXL is no longer used for designs (its `ad-still` tag was dropped); it stays for photos/characters.
 
 Evidence (live container): create → approve → schedule → `dispatch_due` enqueued 1 → worker

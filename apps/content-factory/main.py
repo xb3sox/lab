@@ -752,6 +752,8 @@ def init_db():
                     name text unique not null,
                     tone text not null default '',
                     created_at timestamptz default now())""")
+                # Brand kit: design defaults (accent, footer, tag, cta, logo_asset_id), see design.py.
+                cur.execute("alter table brand add column if not exists kit jsonb not null default '{}'::jsonb")
                 cur.execute("""create table if not exists draft (
                     id serial primary key,
                     brand_id int references brand(id) on delete cascade,
@@ -792,9 +794,18 @@ def init_db():
     raise RuntimeError("database unavailable")
 
 
+class BrandKit(BaseModel):
+    accent: str | None = None          # hex, e.g. #ff5a36
+    footer: str | None = Field(None, max_length=60)
+    tag: str | None = Field(None, max_length=40)
+    cta: str | None = Field(None, max_length=40)
+    logo_asset_id: int | None = None   # PNG/SVG-free raster asset shown top-right
+
+
 class BrandIn(BaseModel):
     name: str
     tone: str = ""
+    kit: BrandKit | None = None
 
 
 class GenIn(BaseModel):
@@ -840,8 +851,9 @@ def health():
 def add_brand(b: BrandIn):
     with db() as c, c.cursor() as cur:
         cur.execute(
-            "insert into brand(name,tone) values(%s,%s) on conflict (name) do update set tone=excluded.tone returning id",
-            (b.name, b.tone))
+            "insert into brand(name,tone,kit) values(%s,%s,%s::jsonb) on conflict (name) do update set "
+            "tone=excluded.tone, kit=case when %s then excluded.kit else brand.kit end returning id",
+            (b.name, b.tone, json.dumps(b.kit.model_dump(exclude_none=True) if b.kit else {}), b.kit is not None))
         bid = cur.fetchone()[0]
         c.commit()
     return {"id": bid, "name": b.name}
@@ -850,8 +862,8 @@ def add_brand(b: BrandIn):
 @app.get("/brands")
 def list_brands():
     with db() as c, c.cursor() as cur:
-        cur.execute("select id,name,tone from brand order by id")
-        return [{"id": r[0], "name": r[1], "tone": r[2]} for r in cur.fetchall()]
+        cur.execute("select id,name,tone,kit from brand order by id")
+        return [{"id": r[0], "name": r[1], "tone": r[2], "kit": r[3] or {}} for r in cur.fetchall()]
 
 
 @app.post("/generate")
@@ -1525,6 +1537,15 @@ def screenshot(body: ShotIn):
     return Response(content=r.content, media_type="image/png")
 
 
+def _asset_path(asset_id: int):
+    """The asset's file inside MEDIA, or None (unknown id, missing file, path escape)."""
+    with db() as c, c.cursor() as cur:
+        cur.execute("select file from asset where id=%s", (asset_id,))
+        r = cur.fetchone()
+    p = (MEDIA / str(r[0])).resolve() if r else None
+    return p if p and str(p).startswith(str(MEDIA.resolve())) and p.is_file() else None
+
+
 class DesignIn(BaseModel):
     brand: str
     template: Literal["bold", "photo"] = "bold"
@@ -1536,7 +1557,7 @@ class DesignIn(BaseModel):
     cta: str = Field("", max_length=40)
     footer: str = Field("", max_length=60)
     stats: list[list[str]] = Field(default_factory=list, max_length=3)
-    accent: str = "#d9ff3f"
+    accent: str = ""                                # empty -> brand kit -> #d9ff3f
     photo_asset_id: int | None = None
 
 
@@ -1544,11 +1565,21 @@ class DesignIn(BaseModel):
 def creator_design(d: DesignIn):
     """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
     with db() as c, c.cursor() as cur:
-        cur.execute("select id from brand where name=%s", (d.brand,))
+        cur.execute("select id, kit from brand where name=%s", (d.brand,))
         row = cur.fetchone()
     if not row:
         raise HTTPException(404, "unknown brand")
-    bid = row[0]
+    bid, kit = row[0], (row[1] or {})
+    # Request wins; the brand kit fills what the request left empty.
+    d.accent = d.accent or kit.get("accent") or "#d9ff3f"
+    for k in ("footer", "tag", "cta"):
+        if not getattr(d, k):
+            setattr(d, k, str(kit.get(k) or ""))
+    logo = None
+    if kit.get("logo_asset_id"):
+        lp = _asset_path(int(kit["logo_asset_id"]))
+        if lp:
+            logo = creator_design_mod.logo_data(str(lp))
     if d.content_version_id and not d.headline.strip():
         cv = creator_db.query(creator_db.WS, "select title, script from content_version "
                               "where workspace_id = %s::uuid and id = %s::uuid",
@@ -1561,11 +1592,8 @@ def creator_design(d: DesignIn):
             d.body = first[:280]
     photo, mime = None, "image/png"
     if d.photo_asset_id:
-        with db() as c, c.cursor() as cur:
-            cur.execute("select file from asset where id=%s", (d.photo_asset_id,))
-            prow = cur.fetchone()
-        p = (MEDIA / str(prow[0])).resolve() if prow else None
-        if not p or not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+        p = _asset_path(d.photo_asset_id)
+        if not p:
             raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
         mime = "image/jpeg"
     t0 = time.time()
@@ -1574,7 +1602,7 @@ def creator_design(d: DesignIn):
             photo = creator_design_mod.fit_photo(str(p), d.size)
         doc = creator_design_mod.build_html(
             d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
-            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime)
+            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo)
         png = creator_design_mod.render_png(BROWSERLESS_CLIENT, doc, d.size)
     except creator_design_mod.DesignError as e:
         raise HTTPException(400 if "render" not in str(e) else 502, str(e))

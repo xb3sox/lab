@@ -20,6 +20,7 @@ FONTS = pathlib.Path(__file__).with_name("fonts")
 SIZES = {"feed": (1080, 1350), "story": (1080, 1920), "square": (1080, 1080)}
 TEMPLATES = ("bold", "photo")
 VERSION = 1
+PNG_MAGIC = bytes([0x89]) + b"PNG"
 
 
 class DesignError(ValueError):
@@ -67,6 +68,7 @@ p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px}
 .cta{display:flex;justify-content:space-between;align-items:center}
 .btn{background:var(--a);color:#0d0f0e;font-weight:800;font-size:32px;padding:28px 48px;border-radius:999px}
 .url{font-size:26px;color:#9a978e}
+.logo{position:absolute;top:88px;right:88px;max-width:240px;max-height:96px;z-index:2}
 """
 
 BOLD_CSS = """
@@ -87,7 +89,8 @@ h1{margin-top:auto;font-size:132px} p{margin-top:36px}
 
 def build_html(template: str, size: str = "feed", *, headline: str, body: str = "", tag: str = "",
                cta: str = "", footer: str = "", stats: list[list[str]] | None = None,
-               accent: str = "#d9ff3f", photo: bytes | None = None, photo_mime: str = "image/png") -> str:
+               accent: str = "#d9ff3f", photo: bytes | None = None, photo_mime: str = "image/png",
+               logo: str | None = None) -> str:
     if template not in TEMPLATES:
         raise DesignError(f"unknown template {template!r}; one of {', '.join(TEMPLATES)}")
     if size not in SIZES:
@@ -112,7 +115,9 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
         deco, css = f"<div class='bg' style=\"background-image:url('{src}')\"></div><div class='shade'></div>", PHOTO_CSS
     return ("<!doctype html><html><head><meta charset='utf-8'><style>" + _font_css()
             + (BASE_CSS % {"w": w, "h": h}) + css + f"</style></head><body style='--a:{accent}'>"
-            + deco + "<div class='wrap'>"
+            + deco
+            + (f"<img class='logo' alt='' src='{logo}'>" if logo and logo.startswith("data:image/png;base64,") else "")
+            + "<div class='wrap'>"
             + (f"<div class='tag'><i></i>{_e(tag)}</div>" if tag else "")
             + f"<h1>{_headline(headline)}</h1>"
             + (f"<p>{_e(body)}</p>" if body else "")
@@ -131,6 +136,19 @@ def fit_photo(path: str, size: str) -> bytes:
     if out.returncode or not out.stdout.startswith(b"\xff\xd8"):
         raise DesignError("photo could not be read")
     return out.stdout
+
+
+def logo_data(path: str) -> str:
+    """Logo as a small PNG data URI (max 360x160, aspect kept, transparency kept)."""
+    import subprocess
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-vf",
+         "scale=360:160:force_original_aspect_ratio=decrease:flags=lanczos",
+         "-frames:v", "1", "-f", "image2", "-c:v", "png", "pipe:1"],
+        capture_output=True, timeout=60)
+    if out.returncode or not out.stdout.startswith(PNG_MAGIC):
+        raise DesignError("logo could not be read")
+    return "data:image/png;base64," + base64.b64encode(out.stdout).decode()
 
 
 def html_sha256(doc: str) -> str:
