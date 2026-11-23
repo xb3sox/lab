@@ -15,16 +15,16 @@ WEBM = b"\x1aE\xdf\xa3" + b"0" * 16
 
 @pytest.fixture
 def cf_env(monkeypatch):
-    monkeypatch.setenv("CF_ACCOUNT_ID", "acct123")
-    monkeypatch.setenv("CF_API_TOKEN", "decoy-token")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
+    monkeypatch.setenv("CLOUDFLARE_AI_TOKEN", "decoy-token")
 
 
 def test_unconfigured_names_env_vars_never_values(monkeypatch):
-    monkeypatch.delenv("CF_API_TOKEN", raising=False)
-    monkeypatch.setenv("CF_ACCOUNT_ID", "acct123")
+    monkeypatch.delenv("CLOUDFLARE_AI_TOKEN", raising=False)
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
     with pytest.raises(cloudgen.CloudUnavailable) as e:
         cloudgen.cloudflare_image("x", seed=1)
-    assert "CF_API_TOKEN" in str(e.value) and "acct123" not in str(e.value)
+    assert "CLOUDFLARE_AI_TOKEN" in str(e.value) and "acct123" not in str(e.value)
 
 
 def test_cloudflare_request_and_decode(cf_env):

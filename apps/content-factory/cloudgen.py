@@ -5,7 +5,7 @@ Both are official, documented APIs whose free tier errors out instead of billing
 * **Cloudflare Workers AI** -- ``@cf/black-forest-labs/flux-1-schnell`` (Apache-2.0 weights).
   Free plan: 10,000 Neurons/day, reset 00:00 UTC; "further operations will fail with an error"
   (no card on the account = no bill). ~4.8 Neurons per 512x512 tile + 9.6 per step.
-  Env: ``CF_ACCOUNT_ID`` + ``CF_API_TOKEN`` (a Workers-AI-scoped token).
+  Env: ``CLOUDFLARE_ACCOUNT_ID`` + ``CLOUDFLARE_AI_TOKEN`` (a Workers-AI-scoped token).
 * **Hugging Face ZeroGPU Space** -- ``Lightricks/ltx-video-distilled`` ``/image_to_video``
   (LTX-Video 0.9.8 13B distilled). Free account: 5 GPU-minutes/day. Env: ``HF_TOKEN``.
   Called over the plain Gradio HTTP API (upload -> call -> SSE result), no extra dependency.
@@ -34,7 +34,7 @@ TIMEOUT = httpx.Timeout(300.0, connect=15.0)
 MAX_DOWNLOAD = 200 * 1024 * 1024  # bytes; a 2 s clip is a few MB
 
 LANES: dict[str, tuple[str, ...]] = {
-    "cloudflare": ("CF_ACCOUNT_ID", "CF_API_TOKEN"),
+    "cloudflare": ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN"),
     "hf-zerogpu": ("HF_TOKEN",),
 }
 
@@ -79,12 +79,12 @@ def cloudflare_image(prompt: str, *, seed: int, steps: int = 4,
                      client: httpx.Client | None = None) -> tuple[bytes, str]:
     """FLUX.1-schnell on Workers AI -> (bytes, extension)."""
     require("cloudflare")
-    url = CF_URL.format(account=_env("CF_ACCOUNT_ID"))
+    url = CF_URL.format(account=_env("CLOUDFLARE_ACCOUNT_ID"))
     body = {"prompt": prompt[:2048], "steps": max(1, min(int(steps), CF_MAX_STEPS)),
             "seed": int(seed)}
     c = client or httpx.Client(timeout=TIMEOUT)
     try:
-        r = c.post(url, json=body, headers={"Authorization": f"Bearer {_env('CF_API_TOKEN')}"})
+        r = c.post(url, json=body, headers={"Authorization": f"Bearer {_env('CLOUDFLARE_AI_TOKEN')}"})
     except httpx.HTTPError as e:
         raise CloudError(f"cloudflare: {type(e).__name__}") from None
     if r.status_code != 200:

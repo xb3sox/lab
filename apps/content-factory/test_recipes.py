@@ -235,9 +235,9 @@ def test_hash_ignores_the_webm_prefix_too():
 
 
 # ------------------------------------------------------------------ cloud lanes
-@pytest.mark.parametrize("rid,env", [("photo-flux-cf", "CF_API_TOKEN"), ("motion-ltxv13b-hf", "allowlist")])
+@pytest.mark.parametrize("rid,env", [("photo-flux-cf", "CLOUDFLARE_AI_TOKEN"), ("motion-ltxv13b-hf", "allowlist")])
 def test_cloud_recipes_fail_closed_without_a_token(monkeypatch, rid, env):
-    for n in ("CF_ACCOUNT_ID", "CF_API_TOKEN", "HF_TOKEN"):
+    for n in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN", "HF_TOKEN"):
         monkeypatch.delenv(n, raising=False)
     with pytest.raises(recipes.RecipeError, match=env):
         recipes.require_runnable(rid)
@@ -250,6 +250,6 @@ def test_unreviewed_ltxv_licence_is_refused_even_with_a_token(monkeypatch):
 
 
 def test_flux_cf_runnable_once_configured(monkeypatch):
-    monkeypatch.setenv("CF_ACCOUNT_ID", "acct")
-    monkeypatch.setenv("CF_API_TOKEN", "decoy")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CLOUDFLARE_AI_TOKEN", "decoy")
     assert recipes.require_runnable("photo-flux-cf")["provider"] == "cloudflare"

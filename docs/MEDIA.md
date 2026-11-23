@@ -1876,7 +1876,7 @@ FLUX.1-schnell (free plan 10,000 Neurons/day, "further operations will fail with
 Neurons/512px tile + 9.6/step). `motion-ltxv13b-hf` = HF ZeroGPU Space `Lightricks/ltx-video-distilled`
 `/image_to_video` over the plain Gradio HTTP API (free account 5 GPU-min/day); its licence
 (`ltxv-owl-0.9.8`) is not on the allowlist yet, so it is refused until reviewed. Both are unconfigured
-by default (`CF_ACCOUNT_ID`, `CF_API_TOKEN`, `HF_TOKEN` empty in compose) and report it in
+by default (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`, `HF_TOKEN` empty in compose) and report it in
 `/creator/providers.cloud`. Rejected: `mir-ashiq/VibesAI-api` (reverse-engineered Meta Vibes, session
 cookies, likely ToS breach); Gemini Veo/Imagen (paid only).
 
