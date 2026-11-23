@@ -79,7 +79,7 @@ h1{margin-top:80px;font-size:148px} p{margin-top:48px}
 
 PHOTO_CSS = """
 .bg{position:absolute;inset:0;background-size:cover;background-position:center}
-.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.55) 0%,rgba(13,15,14,0) 30%,rgba(13,15,14,.2) 50%,rgba(13,15,14,.94) 82%)}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.55) 0%,rgba(13,15,14,0) 30%,rgba(13,15,14,.35) 45%,rgba(13,15,14,.92) 68%)}
 h1{margin-top:auto;font-size:132px} p{margin-top:36px}
 .cards{margin-top:48px}.cta{margin-top:48px}
 """
@@ -117,6 +117,20 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
             + f"<h1>{_headline(headline)}</h1>"
             + (f"<p>{_e(body)}</p>" if body else "")
             + cards + cta_html + "</div></body></html>")
+
+
+def fit_photo(path: str, size: str) -> bytes:
+    """Cover-crop a photo to the canvas as JPEG (a 4x upscale is ~10 MB: too big to inline)."""
+    import subprocess
+    w, h = SIZES[size]
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-vf",
+         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
+         "-frames:v", "1", "-q:v", "2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+        capture_output=True, timeout=60)
+    if out.returncode or not out.stdout.startswith(b"\xff\xd8"):
+        raise DesignError("photo could not be read")
+    return out.stdout
 
 
 def html_sha256(doc: str) -> str:

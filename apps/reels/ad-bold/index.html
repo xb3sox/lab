@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+@font-face{font-family:'Instrument Serif';src:url('assets/fonts/InstrumentSerif-Regular.ttf');font-style:normal}
+@font-face{font-family:'Instrument Serif';src:url('assets/fonts/InstrumentSerif-Italic.ttf');font-style:italic}
+@font-face{font-family:'Inter Tight';src:url('assets/fonts/InterTight.ttf');font-weight:100 900}
+:root{--ground:#0d0f0e;--ink:#f2efe8;--accent:#d9ff3f;--muted:#9a978e}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ground)}
+#root{width:100%;height:100%;position:relative;font-family:'Inter Tight',sans-serif;color:var(--ink)}
+.glow{position:absolute;width:1100px;height:1100px;border-radius:50%;filter:blur(140px)}
+#g1{background:var(--accent);top:-420px;right:-420px;opacity:.5}
+#g2{background:#2f6bff;bottom:-560px;left:-420px;opacity:.3}
+.wrap{position:absolute;inset:0;padding:300px 96px 380px;display:flex;flex-direction:column}
+#tag{display:flex;gap:14px;align-items:center;font-size:30px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+#tag i{width:14px;height:14px;border-radius:50%;background:var(--accent)}
+h1{font-family:'Instrument Serif',serif;font-weight:400;font-size:160px;line-height:.92;letter-spacing:-.02em;margin-top:90px}
+h1 span{display:block}
+h1 em{color:var(--accent)}
+#body{margin-top:64px;font-size:44px;line-height:1.35;color:#c9c6bd}
+#cards{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.c{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:32px;padding:36px}
+.c b{display:block;font-size:72px;font-weight:800;letter-spacing:-.03em}
+.c span{font-size:30px;color:var(--muted)}
+#cta{margin-top:72px;align-self:flex-start;background:var(--accent);color:var(--ground);font-weight:800;font-size:40px;padding:34px 60px;border-radius:999px}
+</style>
+</head>
+<body>
+<div id="root" data-composition-variables='[{"id":"tag","type":"string","label":"Tag","default":"Local AI studio"},{"id":"body","type":"string","label":"Body","default":"Ideas, designs and reels made on your own machine. You approve, it publishes."},{"id":"cta","type":"string","label":"CTA","default":"Start creating →"}]' data-composition-id="main" data-start="0" data-duration="8" data-width="1080" data-height="1920">
+  <div id="bg" class="clip" data-start="0" data-duration="8" data-track-index="0" data-track-kind="graphics">
+    <div class="glow" id="g1"></div><div class="glow" id="g2"></div>
+  </div>
+  <div id="content" class="clip" data-start="0" data-duration="8" data-track-index="1" data-track-kind="graphics">
+    <div class="wrap">
+      <div id="tag"><i></i><span data-var-text="tag">Local AI studio</span></div>
+      <h1><span id="l1">Create once.</span><span id="l2"><em>Post</em> everywhere.</span></h1>
+      <p id="body" data-var-text="body">Ideas, designs and reels made on your own machine. You approve, it publishes.</p>
+      <div id="cards">
+        <div class="c" id="c1"><b>$0</b><span>cloud spend</span></div>
+        <div class="c" id="c2"><b>3</b><span>channels live</span></div>
+        <div class="c" id="c3"><b>1 tap</b><span>to approve</span></div>
+      </div>
+      <div id="cta" data-var-text="cta">Start creating →</div>
+    </div>
+  </div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#g1", { x: 120, y: -80, scale: .9 }, { x: -60, y: 60, scale: 1.08, duration: 8, ease: "sine.inOut" }, 0)
+  .fromTo("#g2", { x: -80, scale: 1 }, { x: 80, scale: 1.12, duration: 8, ease: "sine.inOut" }, 0)
+  .fromTo("#tag", { y: 12 }, { y: 0, duration: .5, ease: "power3.out" }, 0)
+  .fromTo("#l1", { y: 20 }, { y: 0, duration: .8, ease: "expo.out" }, 0)
+  .fromTo("#l2", { opacity: 0, y: 80 }, { opacity: 1, y: 0, duration: .8, ease: "expo.out" }, .6)
+  .fromTo("#body", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: .6, ease: "power3.out" }, 1.9)
+  .fromTo(["#c1", "#c2", "#c3"], { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: .6, ease: "back.out(1.6)", stagger: .18 }, 2.8)
+  .fromTo("#cta", { opacity: 0, scale: .85 }, { opacity: 1, scale: 1, duration: .6, ease: "back.out(2)" }, 4.0)
+  .to("#cta", { scale: 1.05, duration: .4, yoyo: true, repeat: 3, ease: "sine.inOut" }, 5.2);
+window.__timelines["main"] = tl;
+tl.seek(0);
+</script>
+</body>
+</html>

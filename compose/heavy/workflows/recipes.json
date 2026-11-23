@@ -7,8 +7,7 @@
       "character",
       "consistent-person",
       "story",
-      "series",
-      "ad-still"
+      "series"
     ],
     "summary": "RealVisXL + IP-Adapter Plus: same person/look as a reference asset (ref_asset_id).",
     "workflow": "character-sdxl.json",
@@ -131,7 +130,6 @@
     "tags": [
       "photo",
       "product",
-      "ad-still",
       "portrait",
       "fast"
     ],

@@ -1529,8 +1529,9 @@ class DesignIn(BaseModel):
     brand: str
     template: Literal["bold", "photo"] = "bold"
     size: Literal["feed", "story", "square"] = "feed"
-    headline: str = Field(max_length=120)
+    headline: str = Field("", max_length=120)    # empty + content_version_id -> the draft's title
     body: str = Field("", max_length=280)
+    content_version_id: str | None = None           # attach the design to this draft
     tag: str = Field("", max_length=40)
     cta: str = Field("", max_length=40)
     footer: str = Field("", max_length=60)
@@ -1548,13 +1549,29 @@ def creator_design(d: DesignIn):
     if not row:
         raise HTTPException(404, "unknown brand")
     bid = row[0]
+    if d.content_version_id and not d.headline.strip():
+        cv = creator_db.query(creator_db.WS, "select title, script from content_version "
+                              "where workspace_id = %s::uuid and id = %s::uuid",
+                              (creator_db.WS, d.content_version_id))
+        if not cv:
+            raise HTTPException(404, "content version not found")
+        d.headline = str(cv[0].get("title") or "")[:120]
+        if not d.body:
+            first = re.split(r"(?<=[.!?])\s", str(cv[0].get("script") or "").strip(), maxsplit=1)[0]
+            d.body = first[:280]
     photo, mime = None, "image/png"
     if d.photo_asset_id:
-        photo, name = _ref_bytes(d.photo_asset_id)
-        mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(
-            pathlib.Path(name).suffix, "image/png")
+        with db() as c, c.cursor() as cur:
+            cur.execute("select file from asset where id=%s", (d.photo_asset_id,))
+            prow = cur.fetchone()
+        p = (MEDIA / str(prow[0])).resolve() if prow else None
+        if not p or not str(p).startswith(str(MEDIA.resolve())) or not p.is_file():
+            raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
+        mime = "image/jpeg"
     t0 = time.time()
     try:
+        if d.photo_asset_id:
+            photo = creator_design_mod.fit_photo(str(p), d.size)
         doc = creator_design_mod.build_html(
             d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
             stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime)
@@ -1578,8 +1595,13 @@ def creator_design(d: DesignIn):
         creator_provenance.record_run(cur, aid, recipe=run, seed=0,
                                       workflow_sha256=creator_design_mod.html_sha256(doc), qc=qc)
         c.commit()
+    if d.content_version_id:
+        try:
+            _attach_asset(d.content_version_id, aid)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run,
-            "qc": qc, "seconds": round(time.time() - t0, 1)}
+            "content_version_id": d.content_version_id, "qc": qc, "seconds": round(time.time() - t0, 1)}
 
 
 class AskIn(BaseModel):
