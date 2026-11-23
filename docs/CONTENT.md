@@ -366,7 +366,9 @@ has a valid human approval and no live publication gets the next free slot (`AUT
 default `09:00,18:00`; `AUTO_SCHEDULE_DAYS` default `1-7`; zone `SCHEDULE_TZ`), one post per channel
 per slot, at least 30 min ahead so it can be cancelled. `dispatch.create_publication` re-checks the
 approval, so a draft edited after approval is never scheduled. `GET /creator/autoschedule` shows the
-config. Posting itself stays `PUBLISH_DRY_RUN=1` until the owner connects Buffer and flips it.
+config. Publishing is live since 2026-11-23 (`PUBLISH_DRY_RUN=0`, Buffer); every post still needs the
+human approval above. Emergency stop: `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env`, then
+recreate content-factory.
 
 ## Decisions
 

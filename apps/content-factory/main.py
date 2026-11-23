@@ -1981,6 +1981,10 @@ def creator_design(d: DesignIn):
         lp = _asset_path(int(kit["logo_asset_id"]))
         if lp:
             logo = creator_design_mod.logo_data(str(lp))
+    if d.content_version_id and not creator_db.query(
+            creator_db.WS, "select 1 from content_version where workspace_id = %s::uuid and id = %s::uuid",
+            (creator_db.WS, d.content_version_id)):
+        raise HTTPException(404, "content version not found")   # check before rendering: no orphan asset
     if d.content_version_id and not d.headline.strip():
         cv = creator_db.query(creator_db.WS, "select title, script from content_version "
                               "where workspace_id = %s::uuid and id = %s::uuid",
