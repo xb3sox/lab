@@ -56,7 +56,7 @@ jobs:
             }
             if (/AQ\.Ab|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}/.test(JSON.stringify(s))) throw new Error(n + " credential-like value");
           }
-          if (!c.skills || !Array.isArray(c.skills.targets) || c.skills.targets.length < 4) throw new Error("skills targets missing");
+          if (!c.skills || !Array.isArray(c.skills.targets) || c.skills.targets.length < 3) throw new Error("skills targets missing"); // agents, claude, cursor (codex reads ~/.agents)
           if (!Array.isArray(c.cli) || c.cli.length < 10) throw new Error("cli manifest missing");
           if (!JSON.stringify(c).includes("headerSource")) throw new Error("authenticated server must declare headerSource, not a literal header");
           const allowed = ["{{LAB}}", "{{LAB_TOOLS}}", "{{ANDROID_SDK}}", "{{USERPROFILE}}"];
@@ -76,12 +76,20 @@ jobs:
           set -e
           files=$(grep -Rl --include='*.yaml' -E '^[[:space:]]+ports:' compose/ || true)
           echo "files with ports: ${files:-none}"
-          if [ -n "$files" ] && [ "$files" != "compose/core/compose.yaml" ]; then
-            echo 'ports: declared outside compose/core/compose.yaml'; exit 1
-          fi
+          # One documented exception (AGENTS.md, mirrors scripts/lint.ps1): ollama on loopback 11434.
+          for f in $files; do
+            case "$f" in compose/core/compose.yaml|compose/work/compose.yaml) ;; *)
+              echo "ports: declared in $f"; exit 1;; esac
+          done
           owners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/core/compose.yaml | sort -u)
-          echo "services with ports: $owners"
-          [ "$owners" = "caddy:" ] || { echo 'ports: only caddy may publish'; exit 1; }
+          echo "core services with ports: $owners"
+          [ "$owners" = "caddy:" ] || { echo 'ports: only caddy may publish in core'; exit 1; }
+          if grep -qE '^[[:space:]]+ports:' compose/work/compose.yaml; then
+            wowners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/work/compose.yaml | sort -u)
+            [ "$wowners" = "ollama:" ] || { echo "ports: only ollama may publish in work (got $wowners)"; exit 1; }
+            binds=$(grep -E '^[[:space:]]+ports:' compose/work/compose.yaml)
+            echo "$binds" | grep -qE '\["127\.0\.0\.1:11434:11434"\]' || { echo "ports: ollama must bind 127.0.0.1:11434 only ($binds)"; exit 1; }
+          fi
 
   # apps/ui is host-side only (no container, no published port). It still has to compile and
   # pass its own smoke test, otherwise the dashboard rots between frontend rounds.
