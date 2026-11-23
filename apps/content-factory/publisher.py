@@ -143,9 +143,10 @@ def get_publisher() -> Publisher:
 
 def _scrub(text: str) -> str:
     """Remove the configured Buffer token from ``text`` in case an error echoes it."""
-    token = (os.environ.get(BUFFER_TOKEN_ENV) or "").strip()
-    if token and token in text:
-        text = text.replace(token, "***")
+    for name in (BUFFER_TOKEN_ENV, "TELEGRAM_BOT_TOKEN"):
+        token = (os.environ.get(name) or "").strip()
+        if token and token in text:
+            text = text.replace(token, "***")
     return text
 
 
@@ -752,6 +753,91 @@ class BufferPublisher:
         return "unknown"
 
 
+# --------------------------------------------------------------------------------------------
+# Telegram handoff - posts with media (Buffer only accepts public URLs; the lab has none)
+# --------------------------------------------------------------------------------------------
+
+TELEGRAM_API = "https://api.telegram.org"
+MAX_TELEGRAM_BYTES = 50 * 1024 * 1024  # Bot API upload limit
+_TG_PHOTO = (".png", ".jpg", ".jpeg", ".webp")
+_TG_VIDEO = (".mp4",)
+
+
+class TelegramHandoff:
+    """Send an approved media post to the owner's Telegram; the owner taps Share to post it.
+
+    The lab keeps no public URL, so this is the honest last automated step: ``provider_id`` is
+    ``telegram:<message_id>`` and the row is stored as ``confirmed`` = delivered to the owner,
+    ready to share (not "live on the platform"). One send per call, never retried blindly;
+    the bot token is only in Telegram's own API path (outbound), never logged or stored.
+    """
+
+    def __init__(self, token: str | None = None, chat_id: str | None = None,
+                 timeout: float | None = None):
+        self._token = str(token if token is not None else os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+        self._chat = str(chat_id if chat_id is not None else os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+        self._timeout = float(timeout or 60)
+
+    def _send(self, method: str, field: str, path, caption: str) -> dict:
+        boundary = uuid.uuid4().hex
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{self._chat}\r\n',
+                 f'--{boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n{caption}\r\n']
+        head = (f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+                f'filename="{path.name}"\r\nContent-Type: application/octet-stream\r\n\r\n')
+        body = "".join(parts).encode() + head.encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        request = urllib.request.Request(
+            f"{TELEGRAM_API}/bot{self._token}/{method}", data=body, method="POST",
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+                out = json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            code = int(getattr(e, "code", 0) or 0)
+            raise PublishError(f"Telegram rejected the handoff (HTTP {code}).",
+                               retryable=code == 429 or code >= 500) from None
+        except (urllib.error.URLError, OSError):
+            raise PublishError("Telegram handoff failed in transit; outcome not determined.",
+                               unknown=True) from None
+        except ValueError:
+            raise PublishError("Telegram returned a non-JSON response.", unknown=True) from None
+        if not isinstance(out, dict) or out.get("ok") is not True:
+            raise PublishError("Telegram did not accept the handoff.", retryable=False)
+        return out.get("result") or {}
+
+    def create_post(self, payload: dict) -> dict:
+        import pathlib
+        if not self._token or not self._chat:
+            raise PublishError("TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not configured; media "
+                               "handoff disabled (fail closed).", retryable=False)
+        root = pathlib.Path(os.environ.get("MEDIA_DIR") or "/media").resolve()
+        files = []
+        for name in payload.get("media_files") or []:
+            f = (root / str(name)).resolve()
+            if root not in f.parents or not f.is_file():
+                raise PublishError(f"media file {name!r} is missing or outside MEDIA_DIR.", retryable=False)
+            if f.stat().st_size > MAX_TELEGRAM_BYTES:
+                raise PublishError(f"media file {f.name!r} is over Telegram's 50 MB limit.", retryable=False)
+            files.append(f)
+        if not files:
+            raise PublishError("Telegram handoff needs at least one media file.", retryable=False)
+        text = str(payload.get("text") or payload.get("title") or "").strip()
+        channel = str(payload.get("channel") or "any").strip()
+        message_id = ""
+        for i, f in enumerate(files):
+            caption = (f"Ready to post on {channel} - tap Share.\n\n{text}" if i == 0 else "")[:1024]
+            ext = f.suffix.lower()
+            method, field = (("sendPhoto", "photo") if ext in _TG_PHOTO else
+                             ("sendVideo", "video") if ext in _TG_VIDEO else ("sendDocument", "document"))
+            result = self._send(method, field, f, caption)
+            message_id = message_id or str(result.get("message_id") or "")
+        if not message_id:
+            raise PublishError("Telegram accepted the handoff but returned no message id.", unknown=True)
+        return {"provider_id": f"telegram:{message_id}", "url": None, "state": "published"}
+
+    def get_status(self, provider_id: str) -> str:  # noqa: ARG002 - handoff is final
+        return "published"
+
+
 def _parse_iso(value) -> datetime | None:
     """Parse an ISO-8601 timestamp; ``None``/blank means "no due date" (publish now)."""
     if value is None:
@@ -866,6 +952,10 @@ def handle_publish(payload: dict) -> dict | None:
 
     adapter = get_publisher()
     adapter_payload = _adapter_payload(row)
+    if adapter_payload.get("media_files") and not dry_run_enabled() \
+            and isinstance(adapter, BufferPublisher):
+        # Buffer needs public media URLs the lab does not have: hand the post to the owner.
+        adapter = TelegramHandoff()
     try:
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
@@ -981,6 +1071,7 @@ __all__ = [
     "Publisher",
     "DryRunPublisher",
     "BufferPublisher",
+    "TelegramHandoff",
     "get_publisher",
     "dry_run_enabled",
     "handle_publish",

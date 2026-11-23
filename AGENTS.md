@@ -100,7 +100,7 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
 - **Nothing spends or publishes without an explicit human "yes" in the conversation.** Publishing is
   **LIVE since 2026-11-23** (owner said "go live"): `PUBLISH_DRY_RUN=0`, `PUBLISH_PROVIDER=buffer`
   (free plan: LinkedIn, X, Instagram). The only plaintext external key is `BUFFER_TOKEN` (free,
-  cannot spend). Every post still needs a human approval at `/review`; the auto-scheduler only picks
+  cannot spend). Posts WITH media go to the owner's Telegram (`publisher.TelegramHandoff`, row `confirmed`, provider `telegram:<id>` = delivered, owner taps Share) because Buffer only takes public URLs and the lab has none. Every post still needs a human approval at `/review`; the auto-scheduler only picks
   the slot. Stop: set `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env` and recreate
   content-factory. Metricool MCP = analytics only (`createScheduledPost`/`updateScheduledPost` denied).
   Postiz and Temporal were removed 2026-11-23; Buffer is the only publisher. Every paid key stays out of `.env`.

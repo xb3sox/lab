@@ -18,7 +18,7 @@ this host.
   (Caddy `basic_auth`), `chat` 200 (open-webui, locally built).
 - Spending is locked (2026-11-22): every external/paid provider key was removed from the plaintext
   `.env` files into the encrypted secrets archive; local lanes (kokoro, ace_step, comfyui) stay up.
-- Publishing is **live** (2026-11-23): Buffer (free; LinkedIn, X, Instagram), `PUBLISH_DRY_RUN=0`,
+- Publishing is **live** (2026-11-23): text posts via Buffer (free; LinkedIn, X, Instagram); posts with media are handed to the owner's Telegram to share (any platform); `PUBLISH_DRY_RUN=0`,
   human approval at `/review` still required; auto-scheduler picks 09:00/18:00. Postiz and Temporal were removed 2026-11-23.
   Metricool MCP (OAuth, free) is read-only analytics for TikTok, YouTube, Pinterest.
 - ComfyUI is **on demand** (stopped since 2026-11-22, isolated pending migration); `stack.ps1 up heavy`
