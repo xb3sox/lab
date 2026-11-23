@@ -61,6 +61,13 @@
       "enabled": false,
       "_why": "21st (ex-Magic MCP): 12k React/Tailwind components, search free, 2 code installs/day. Off until a key exists: add an x-api-key header to this server in the DSH MCP console, set enabled true, sync. Disabled = removed from the CLI agents, so it can never register unauthenticated."
     },
+    "metricool": {
+      "transport": "streamable-http",
+      "url": "https://ai.metricool.com/mcp",
+      "roles": ["analytics"],
+      "enabled": true,
+      "_why": "Official Metricool MCP (help.metricool.com, 2026-11-23): OAuth in the browser, no token stored here, works on the Free plan (20 scheduled posts/month, 30 days analytics). Agents use it READ-ONLY (brands, analytics, best times); posting stays content-factory -> Buffer so the human approval gate holds. Its planner write tools (create/edit/publish posts) are denied by policy."
+    },
     "postiz": {
       "transport": "streamable-http",
       "url": "https://postiz.lab.internal/api/mcp",
@@ -87,7 +94,7 @@
       "roles": ["3d"],
       "enabled": true,
       "deny_tools": ["generate_3d", "generate_gaussian_world"],
-      "_why": "Drives the user's live Blender (execute_blender_code = full bpy). $0 policy: generate_3d may cost the user a credit and is DENIED (generate_gaussian_world likewise presumed paid). deny_tools is documentation only: the renderer has no per-tool deny, so enforcement is by policy plus the client permission prompt. Telemetry: call disable_telemetry once if the add-on offers it; never opt in. Free lanes only: search_assets/import_asset (Poly Haven, Sketchfab, Poly Pizza), get_scene_info, look. Version pinned 2.3.1 (PyPI, MIT, ahujasid/blender-mcp, uploaded 2026-11-18): bump it here, then sync. Paid tools are enforced as permissions.deny in ~/.claude/settings.json."
+      "_why": "Drives the live Blender (execute_blender_code = full bpy). $0 policy: generate_3d / generate_gaussian_world may cost credits. deny_tools is ENFORCED as mcp__blender__<tool> rules in ~/.claude/settings.json permissions.deny (official Claude Code deny rule; removes the tool from context) and checked by sync-agents -Verify. Version pinned 2026-11-23 (2.3.1). Free lanes: search_assets/import_asset, get_scene_info, look."
     },
     "rea": {
       "transport": "stdio",
