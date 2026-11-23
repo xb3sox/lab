@@ -257,35 +257,49 @@ _HEALTH_TABLES = (
 # --------------------------------------------------------------------------- #
 
 _CSS = """
-:root{color-scheme:dark;--bg:#0c120e;--panel:#131c16;--panel-2:#18231b;--line:#26362b;
---ink:#f1ead9;--muted:#9aa89e;--dim:#77857b;--accent:#8cc9a3;--warn:#e3b15f;
---danger:#e07a72;--off:#8a958d}
+:root{color-scheme:dark light;--bg:#0c0d0c;--panel:#151715;--panel-2:#1b1e1b;--line:#272a26;
+--ink:#f1efe9;--muted:#a3a198;--dim:#7d7b74;--accent:#d9ff3f;--accent-ink:#0c0d0c;--ok:#8fd0a0;
+--warn:#e3b15f;--danger:#ef8a80;--off:#8d8b83;--field:#101210;--sunk:#111311}
+@media (prefers-color-scheme:light){:root{--bg:#f6f5f1;--panel:#fff;--panel-2:#faf9f6;--line:#e3e1d9;
+--ink:#171816;--muted:#5c5b55;--dim:#77756e;--accent:#4b6b00;--accent-ink:#fff;--ok:#2f7a45;
+--warn:#8a5a00;--danger:#b3261e;--off:#77756e;--field:#fff;--sunk:#f1efe9}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,
-"Segoe UI",Roboto,Ubuntu,Cantarell,"Helvetica Neue",Arial,sans-serif;padding:20px 16px 64px}
+body{margin:0;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;font:15px/1.55 system-ui,-apple-system,
+"Segoe UI",Roboto,Ubuntu,Cantarell,"Helvetica Neue",Arial,sans-serif;padding:24px 16px 64px}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline;text-underline-offset:3px}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:#0c120e;
+.skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:var(--bg);
 padding:8px 14px;border-radius:0 0 8px 0;z-index:10;font-size:13px}
 .skip:focus{left:0}
 .wrap{max-width:1120px;margin:0 auto}
 header.site{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:baseline;
 justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px;
 margin-bottom:20px}
-.brand{font-size:18px;font-weight:700;letter-spacing:.01em}
+.brand{font:600 22px/1 ui-serif,Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.brand:hover{text-decoration:none}
 .brand span{color:var(--accent);font-weight:500}
 .sub{color:var(--muted);font-size:12.5px;margin:3px 0 0}
 nav{display:flex;flex-wrap:wrap;gap:4px}
+.more{position:relative}
+.more summary{list-style:none;cursor:pointer;padding:6px 10px;border-radius:8px;color:var(--muted);font-size:13px}
+.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:" ▾"}
+.more summary:hover,.more[open] summary{color:var(--ink);background:var(--panel)}
+.more summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.more .menu{position:absolute;right:0;top:calc(100% + 6px);z-index:5;display:flex;flex-direction:column;
+min-width:170px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+box-shadow:0 12px 32px rgba(0,0,0,.25)}
+nav{align-items:center}
 nav a{padding:6px 10px;border-radius:8px;color:var(--muted);font-size:13px;
 border:1px solid transparent}
 nav a:hover{color:var(--ink);background:var(--panel);text-decoration:none}
 nav a[aria-current="page"]{color:var(--ink);background:var(--panel-2);border-color:var(--line)}
-h1{font-size:22px;line-height:1.25;margin:0 0 5px;font-weight:650;letter-spacing:-.01em}
+h1{font:600 30px/1.15 ui-serif,Georgia,serif;margin:0 0 6px;letter-spacing:-.015em}
 h2{font-size:15px;margin:0 0 10px;font-weight:650}
 h3{font-size:13.5px;margin:0 0 4px;font-weight:600}
-.lede{color:var(--muted);font-size:13px;margin:0 0 22px;max-width:72ch}
+.lede{color:var(--muted);font-size:14px;margin:0 0 22px;max-width:72ch}
 section{margin:0 0 26px}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 26px;padding:0}
 @media(min-width:640px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -316,64 +330,64 @@ align-items:center;margin:0}
 .dim{color:var(--dim)}
 .badge{display:inline-block;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;
 padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);
-background:#0f1712;white-space:nowrap}
-.badge.ideation{color:#a9c3b2;border-color:#2f4a3a}
-.badge.producing{color:#9cc5e8;border-color:#2f4a5e}
-.badge.review,.badge.pending{color:var(--warn);border-color:#5a4a26}
+background:var(--sunk);white-space:nowrap}
+.badge.ideation{color:var(--muted);border-color:var(--line)}
+.badge.producing{color:var(--muted);border-color:var(--line)}
+.badge.review,.badge.pending{color:var(--warn);border-color:var(--warn)}
 .badge.approved,.badge.scheduled,.badge.dispatching,.badge.processing{color:var(--accent);
-border-color:#31543f}
-.badge.published,.badge.confirmed,.badge.done{color:#8fd0a0;border-color:#2d5c3c}
+border-color:var(--ok)}
+.badge.published,.badge.confirmed,.badge.done{color:var(--ok);border-color:var(--ok)}
 .badge.failed,.badge.rejected,.badge.expired,.badge.revoked{color:var(--danger);
-border-color:#5e302d}
+border-color:var(--danger)}
 .badge.unknown,.badge.archived,.badge.queued,.badge.running{color:var(--dim);
-border-color:#33413a}
+border-color:var(--line)}
 .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;
 background:var(--panel)}
 table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
 caption{text-align:left;color:var(--muted);font-size:12px;padding:10px 12px 0}
 th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 thead th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em;
-font-weight:600;background:#101812}
+font-weight:600;background:var(--sunk)}
 tbody tr:last-child td{border-bottom:0}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 font-size:11.5px}
-.total td{font-weight:600;border-top:1px solid var(--line);background:#0f1712}
+.total td{font-weight:600;border-top:1px solid var(--line);background:var(--sunk)}
 .empty{color:var(--dim);font-size:12.5px;margin:0;padding:6px 2px}
 .note{color:var(--dim);font-size:12px;margin:10px 0 0;max-width:78ch}
-.notconn{color:#9aa89e;font-size:12.5px;margin:0;padding:12px;border:1px dashed #3a4a40;
-border-radius:8px;background:#0f1712;text-align:center}
-.off{background:#101812;border:1px dashed #3a4a40;border-radius:12px;padding:16px;
+.notconn{color:var(--muted);font-size:12.5px;margin:0;padding:12px;border:1px dashed var(--line);
+border-radius:8px;background:var(--sunk);text-align:center}
+.off{background:var(--sunk);border:1px dashed var(--line);border-radius:12px;padding:16px;
 color:var(--off)}
-.off h2{color:#c3cec6}
+.off h2{color:var(--ink)}
 .off p{max-width:80ch}
 .off-grid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
 @media(min-width:640px){.off-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1000px){.off-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.off-tile{border:1px dashed #3a4a40;border-radius:10px;padding:10px 12px;background:#121b15}
-.off-state{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#9aa89e;
+.off-tile{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;background:var(--sunk)}
+.off-state{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
 margin:0 0 4px;font-weight:700}
-.off-why{font-size:12px;margin:0;color:#8b978f}
-.banner{border:1px solid #5a4a26;background:#1a1710;color:#e7cd98;border-radius:10px;
+.off-why{font-size:12px;margin:0;color:var(--dim)}
+.banner{border:1px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--panel));color:var(--ink);border-radius:10px;
 padding:10px 14px;margin:0 0 18px;font-size:13px;max-width:90ch}
-.banner strong{color:#f0dcae}
-.banner.err{border-color:#5e302d;background:#1b1211;color:#e9b3ad}
-.banner.err strong{color:#f3c4bf}
-.banner.ok{border-color:#31543f;background:#101c14;color:#bfe3ca}
-.banner.ok strong{color:#d9f3e2}
+.banner strong{color:var(--warn)}
+.banner.err{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,var(--panel));color:var(--ink)}
+.banner.err strong{color:var(--danger)}
+.banner.ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--panel));color:var(--ink)}
+.banner.ok strong{color:var(--ok)}
 .card form{display:inline;margin:0}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
-.btn{font:12.5px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:6px 12px;
-border-radius:8px;border:1px solid var(--line);background:#1d2a21;color:var(--ink);
+.btn{font:14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:9px 16px;
+border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
 cursor:pointer}
-.btn:hover{border-color:#3f7457;background:#22332a}
+.btn:hover{border-color:var(--accent);background:var(--panel)}
 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.btn.ok{background:#2e5b41;border-color:#3f7457;color:#eafff1}
-.btn.ok:hover{background:#356a4b}
-.btn.no{background:#3a2321;border-color:#5e302d;color:#f4d6d2}
-.btn.no:hover{background:#452a27}
+.btn.ok{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.ok:hover{filter:brightness(1.08)}
+.btn.no{background:transparent;border-color:var(--danger);color:var(--danger)}
+.btn.no:hover{background:color-mix(in srgb,var(--danger) 12%,transparent)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-.btn:disabled:hover{border-color:var(--line);background:#1d2a21}
+.btn:disabled:hover{border-color:var(--line);background:var(--panel-2)}
 .formpanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
 .newcontent{display:grid;gap:12px;max-width:720px}
 .formgrid{display:grid;gap:12px}
@@ -384,11 +398,11 @@ cursor:pointer}
 input[type="text"],input[type="search"],input[type="number"],input[type="datetime-local"],
 textarea,select{
 font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-background:#0c140f;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;
 width:100%;max-width:100%}
 textarea{resize:vertical;min-height:88px}
 input:focus-visible,textarea:focus-visible,select:focus-visible{
-outline:2px solid var(--accent);outline-offset:1px;border-color:#3f7457}
+outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 .schedule{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:10px 0 0}
 .schedule .field{flex:1 1 190px}
 .schedule .btn{flex:0 0 auto}
@@ -399,13 +413,13 @@ border:1px solid var(--line);border-radius:10px;padding:4px}
 .segmented a:hover{color:var(--ink);text-decoration:none}
 .segmented a[aria-current="page"]{background:var(--panel-2);border:1px solid var(--line);
 color:var(--ink)}
-.badge.configured{color:#8fd0a0;border-color:#2d5c3c}
-.badge.unconfigured{color:var(--dim);border-color:#33413a}
+.badge.configured{color:var(--ok);border-color:var(--ok)}
+.badge.unconfigured{color:var(--dim);border-color:var(--line)}
 .learnings{margin:0;padding-left:18px;color:var(--muted);font-size:13px;line-height:1.7}
 .itemhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 8px}
 .itemhead h1{margin:0}
 .itemmeta{color:var(--muted);font-size:12.5px;margin:0 0 18px}
-.script{background:#0c140f;border:1px solid var(--line);border-radius:10px;padding:14px;
+.script{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:14px;
 white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,
 Consolas,"Liberation Mono",monospace;color:var(--ink);margin:0 0 15px;max-height:420px;
 overflow:auto}
@@ -422,7 +436,7 @@ img.thumb{width:100%;max-width:320px;border-radius:10px;border:1px solid var(--l
 .stockcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
 padding:10px;min-width:0}
 .stockcard img{width:100%;height:160px;object-fit:cover;border-radius:8px;
-border:1px solid var(--line);background:#0c140f;display:block;margin-bottom:8px}
+border:1px solid var(--line);background:var(--field);display:block;margin-bottom:8px}
 .stockcard .photog{font-size:12.5px;color:var(--muted);margin:0 0 4px;
 overflow-wrap:anywhere}
 .stockcard form{margin-top:8px}
@@ -456,13 +470,27 @@ footer.site{border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
 color:var(--dim);font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px 18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
 clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.revgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.rev{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.rev img,.rev video{width:100%;display:block;background:var(--sunk);aspect-ratio:4/5;object-fit:cover}
+.rev .in{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
+.rev .txt{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rev .prompt{color:var(--dim);font-size:12px;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rev .actions{margin-top:auto}
+.rev .btn{padding:9px 18px;font-size:14px}
+.preview-img{width:100%;max-width:360px;border-radius:12px;border:1px solid var(--line);display:block}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid var(--line);vertical-align:-2px;margin-right:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 """
 
 _NAV = (
-    ("/creator", "Command Center"),
+    ("/creator", "Home"),
+    ("/review", "Review"),
+    ("/creator/design", "Design"),
+    ("/creator/brands", "Brands"),
     ("/creator/pipeline", "Pipeline"),
-    ("/creator/approvals", "Approvals"),
     ("/creator/assets", "Assets"),
+    ("/creator/approvals", "Approvals"),
     ("/creator/stock", "Stock"),
     ("/creator/sound", "Sound"),
     ("/creator/cost", "Cost"),
@@ -771,35 +799,39 @@ def _page(title: str, active: str, body: str, workspace) -> str:
         label = str(workspace.get("name") or "").strip()
         if label:
             name = " · " + _esc(label)
-    links = []
-    for href, label in _NAV:
+    def link(href, label):
         current = ' aria-current="page"' if href == active else ""
-        links.append(f'<a href="{href}"{current}>{label}</a>')
-    nav = '<nav aria-label="CreatorOS pages">' + "".join(links) + "</nav>"
+        return f'<a href="{href}"{current}>{label}</a>'
+    main_links = "".join(link(h, l) for h, l in _NAV[:6])
+    more = _NAV[6:]
+    is_more = " open" if any(h == active for h, _ in more) else ""
+    nav = ('<nav aria-label="Factory pages">' + main_links
+           + f'<details class="more"{is_more}><summary>More</summary><div class="menu">'
+           + "".join(link(h, l) for h, l in more) + "</div></details></nav>")
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>{_esc(title)} · CreatorOS Lite</title>
+<meta name="color-scheme" content="dark light">
+<title>{_esc(title)} · Factory</title>
 <style>{_CSS}</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
 <header class="site">
-<div><div class="brand">CreatorOS <span>Lite</span></div>
-<p class="sub">dashboard · single workspace{name}</p></div>
+<div><a class="brand" href="/creator">Factory<span>.</span></a>
+<p class="sub">Make it, review it, then it posts{name}</p></div>
 {nav}
 </header>
 <main id="main" tabindex="-1">
 {body}
 </main>
 <footer class="site">
-<span>Panels read-only · writes only through the approval and learning routes</span>
-<span>no external CSS, JS or fonts</span>
-<span>times shown in {_esc(_TZ_LABEL)}</span>
+<span>Nothing posts without your approval</span>
+<span>Times in {_esc(_TZ_LABEL)}</span>
+<a href="https://lab.internal">Lab home</a>
 <a href="/creator/health">health JSON</a>
 </footer>
 </div>
@@ -844,12 +876,12 @@ def _kpis(src: _Source) -> str:
     spend_rows = src.rows(_KPI_SPEND_SQL, (WS,), table="usage_entry")
     spend_value, spend_note, spend_off = _spend_kpi(spend_rows)
     cards = (
-        _kpi("Posts in pipeline", _num(pipeline), "content_version: ideation → scheduled",
+        _kpi("Posts in pipeline", _num(pipeline), "ideas to scheduled",
              pipeline is None),
-        _kpi("Awaiting approval", _num(awaiting), "approval: pending, unexpired",
+        _kpi("Awaiting approval", _num(awaiting), "waiting on you",
              awaiting is None),
-        _kpi("Scheduled", _num(scheduled), "publication: scheduled", scheduled is None),
-        _kpi("Published", _num(published), "publication: confirmed", published is None),
+        _kpi("Scheduled", _num(scheduled), "queued to post", scheduled is None),
+        _kpi("Published", _num(published), "already live", published is None),
         _kpi("Spend this month", spend_value, spend_note, spend_off),
     )
     return '<dl class="kpis">' + "".join(cards) + "</dl>"
@@ -1953,9 +1985,9 @@ def command_center(request: Request):
     rows = _pipeline_rows(src)
     body = (
         _heading(
-            "Command Center",
-            "Real rows only: content pipeline, approvals, publications and the usage ledger. "
-            "Panels without a source are explicitly not connected.",
+            "Home",
+            "What is in progress, what waits for you, and what has gone out. "
+            "Numbers come from real records only.",
         )
         + _banner(src)
         + _flash(request)
@@ -1967,7 +1999,7 @@ def command_center(request: Request):
         + '<p class="note"><a href="/creator/pipeline">Open the full pipeline →</a></p></section>'
         + _not_connected_section()
     )
-    return HTMLResponse(_page("Command Center", "/creator", body, workspace))
+    return HTMLResponse(_page("Home", "/creator", body, workspace))
 
 
 @router.get("/creator/pipeline", response_class=HTMLResponse)

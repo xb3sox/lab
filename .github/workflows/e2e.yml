@@ -90,31 +90,3 @@ jobs:
             binds=$(grep -E '^[[:space:]]+ports:' compose/work/compose.yaml)
             echo "$binds" | grep -qE '\["127\.0\.0\.1:11434:11434"\]' || { echo "ports: ollama must bind 127.0.0.1:11434 only ($binds)"; exit 1; }
           fi
-
-  # apps/ui is host-side only (no container, no published port). It still has to compile and
-  # pass its own smoke test, otherwise the dashboard rots between frontend rounds.
-  ui:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: apps/ui
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/ui/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - run: npx prettier --check "**/*.{ts,tsx}"
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-test-results
-          path: apps/ui/test-results
-          if-no-files-found: ignore

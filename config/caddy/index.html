@@ -1,35 +1,72 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>lab</title>
+<meta name="color-scheme" content="dark light">
+<title>Lab</title>
 <style>
-  :root { color-scheme: dark }
-  body { font: 15px/1.5 system-ui; background:#0d0d0f; color:#e8e8ea; margin:0; padding:40px 24px 60px; }
-  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
-  p.sub { color:#8a8a8f; margin: 0 0 28px; font-size: 13px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; max-width:1080px; }
-  a.card { display:block; text-decoration:none; color:inherit; background:#17171a; border:1px solid #26262b;
-           border-radius:12px; padding:16px; transition:border-color .12s, transform .12s; }
-  a.card:hover { border-color:#3a3a42; transform:translateY(-1px); }
-  .name { font-weight:600; margin-bottom:2px; }
-  .what { color:#8a8a8f; font-size:12.5px; }
-  footer { color:#5c5c62; font-size:12px; margin-top:32px; }
+  :root{--bg:#0c0d0c;--card:#151715;--line:#242724;--ink:#f1efe9;--muted:#9a9890;--dim:#66655f;--accent:#d9ff3f;--accent-ink:#0c0d0c}
+  @media (prefers-color-scheme:light){:root{--bg:#f6f5f1;--card:#fff;--line:#e4e2da;--ink:#171816;--muted:#5f5e58;--dim:#8d8b83;--accent:#4b6b00;--accent-ink:#fff}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:1040px;margin:0 auto;padding:56px 20px 64px}
+  header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;margin-bottom:40px}
+  h1{margin:0;font:600 clamp(32px,6vw,48px)/1 ui-serif,Georgia,serif;letter-spacing:-.02em}
+  h1 span{color:var(--accent)}
+  .sub{margin:8px 0 0;color:var(--muted)}
+  .status{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-weight:500}
+  .status:hover,.status:focus-visible{border-color:var(--accent)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  h2{margin:36px 0 12px;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:0;padding:0;list-style:none}
+  a.card{display:flex;flex-direction:column;gap:2px;height:100%;padding:18px 18px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+  a.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+  a.card:focus-visible,.status:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .name{font-weight:600;font-size:16px}
+  .what{color:var(--muted);font-size:13.5px}
+  .tag{align-self:flex-start;margin-top:10px;padding:2px 8px;border-radius:999px;font-size:11.5px;color:var(--dim);border:1px solid var(--line)}
+  .main-card{grid-column:span 2;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--card)),var(--card))}
+  .main-card .name{font-size:20px}
+  @media (max-width:520px){.main-card{grid-column:span 1}}
+  @media (prefers-reduced-motion:reduce){a.card{transition:none}a.card:hover{transform:none}}
+  footer{margin-top:48px;color:var(--dim);font-size:12.5px}
 </style>
-<h1>lab</h1>
-<p class="sub">self-hosted · tailscale only</p>
-<div class="grid">
-  <a class="card" href="https://n8n.lab.internal"><div class="name">n8n</div><div class="what">automation</div></a>
-  <a class="card" href="https://llm.lab.internal"><div class="name">LiteLLM</div><div class="what">model gateway</div></a>
-  <a class="card" href="https://comfy.lab.internal"><div class="name">ComfyUI</div><div class="what">image generation</div></a>
-  <a class="card" href="https://factory.lab.internal/review"><div class="name">Factory</div><div class="what">content review queue</div></a>
-  <a class="card" href="https://kuma.lab.internal"><div class="name">Uptime</div><div class="what">monitoring</div></a>
-  <a class="card" href="https://vault.lab.internal"><div class="name">Vault</div><div class="what">passwords</div></a>
-  <a class="card" href="https://twenty.lab.internal"><div class="name">Twenty</div><div class="what">CRM</div></a>
-  <a class="card" href="https://search.lab.internal"><div class="name">SearXNG</div><div class="what">private search</div></a>
-  <a class="card" href="https://chat.lab.internal"><div class="name">Open WebUI</div><div class="what">chat with local models</div></a>
-  <a class="card" href="https://stats.lab.internal"><div class="name">Umami</div><div class="what">web analytics</div></a>
-  <a class="card" href="https://watch.lab.internal"><div class="name">changedetection</div><div class="what">page change alerts</div></a>
-</div>
-<footer>13 vhosts · no vhost, container name only: tts, whisper-asr, phoenix · Postgres · Garage S3 · Ollama</footer>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Lab<span>.</span></h1>
+      <p class="sub">Your private studio. Reachable only on your Tailscale network.</p>
+    </div>
+    <a class="status" href="https://kuma.lab.internal"><span class="dot" aria-hidden="true"></span>Service status</a>
+  </header>
+
+  <h2 id="create">Create</h2>
+  <ul class="grid" aria-labelledby="create">
+    <li class="main-card-wrap" style="display:contents"><a class="card main-card" href="https://factory.lab.internal/creator"><span class="name">Content Factory</span><span class="what">Ideas, designs and reels. Review and approve before anything posts.</span></a></li>
+    <li><a class="card" href="https://chat.lab.internal"><span class="name">Chat</span><span class="what">Talk to the local AI models</span></a></li>
+    <li><a class="card" href="https://comfy.lab.internal"><span class="name">ComfyUI</span><span class="what">Photo generation (GPU)</span><span class="tag">Starts on demand</span></a></li>
+  </ul>
+
+  <h2 id="run">Automate &amp; research</h2>
+  <ul class="grid" aria-labelledby="run">
+    <li><a class="card" href="https://n8n.lab.internal"><span class="name">n8n</span><span class="what">Automations and schedules</span></a></li>
+    <li><a class="card" href="https://search.lab.internal"><span class="name">Search</span><span class="what">Private web search</span></a></li>
+    <li><a class="card" href="https://watch.lab.internal"><span class="name">Page watch</span><span class="what">Alerts when a web page changes</span></a></li>
+    <li><a class="card" href="https://twenty.lab.internal"><span class="name">CRM</span><span class="what">Contacts and deals (Twenty)</span><span class="tag">Parked</span></a></li>
+  </ul>
+
+  <h2 id="admin">Admin</h2>
+  <ul class="grid" aria-labelledby="admin">
+    <li><a class="card" href="https://kuma.lab.internal"><span class="name">Uptime</span><span class="what">Health checks and alerts</span></a></li>
+    <li><a class="card" href="https://stats.lab.internal"><span class="name">Analytics</span><span class="what">Website visits (Umami)</span></a></li>
+    <li><a class="card" href="https://vault.lab.internal"><span class="name">Vault</span><span class="what">Passwords</span></a></li>
+    <li><a class="card" href="https://llm.lab.internal"><span class="name">Model gateway</span><span class="what">LiteLLM: one API for every model</span></a></li>
+  </ul>
+
+  <footer>Also running without a page: voice (TTS), speech-to-text, Postgres, S3 storage, Ollama.</footer>
+</main>
+</body>
 </html>

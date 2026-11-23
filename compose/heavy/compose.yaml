@@ -36,13 +36,13 @@ services:
     # ai-dock hard-codes 4 Cloudflare quick tunnels; disable the binary before init runs.
     # The version check reads comfyui_version.py: `git describe` fails on a shallow clone and that made
     # every boot reinstall all requirements (15+ minutes). Keep the boot idempotent and fast.
-    entrypoint: ["/bin/bash", "-c", "chmod -x /usr/bin/cloudflared 2>/dev/null; cd /opt/ComfyUI; grep -q '0.3.77' comfyui_version.py 2>/dev/null || (git fetch -q --depth 1 origin tag v0.3.77 && git checkout -q v0.3.77 && /opt/environments/python/comfyui/bin/pip install -q -r requirements.txt); node() { d=custom_nodes/$$1; [ \"$$(git -C $$d rev-parse HEAD 2>/dev/null)\" = \"$$3\" ] && return 0; rm -rf $$d && git init -q $$d && git -C $$d fetch -q --depth 1 https://github.com/$$2 $$3 && git -C $$d checkout -q FETCH_HEAD || return 1; [ ! -f $$d/requirements.txt ] || /opt/environments/python/comfyui/bin/pip install -q -r $$d/requirements.txt; }; node ComfyUI-GGUF city96/ComfyUI-GGUF 6ea2651e7df66d7585f6ffee804b20e92fb38b8a && node ComfyUI_IPAdapter_plus cubiq/ComfyUI_IPAdapter_plus a0f451a5113cf9becb0847b92884cb10cbdec0ef || exit 1; exec init.sh"]
+    entrypoint: ["/bin/bash", "-c", "chmod -x /usr/bin/cloudflared 2>/dev/null; cd /opt/ComfyUI; grep -q '0.3.77' comfyui_version.py 2>/dev/null || (git fetch -q --depth 1 origin tag v0.3.77 && git checkout -q v0.3.77 && /opt/environments/python/comfyui/bin/pip install -q -r requirements.txt 'av>=14.2,<16' 'transformers>=4.50.3,<5'); node() { d=custom_nodes/$$1; [ \"$$(git -C $$d rev-parse HEAD 2>/dev/null)\" = \"$$3\" ] && return 0; rm -rf $$d && git init -q $$d && git -C $$d fetch -q --depth 1 https://github.com/$$2 $$3 && git -C $$d checkout -q FETCH_HEAD || return 1; [ ! -f $$d/requirements.txt ] || /opt/environments/python/comfyui/bin/pip install -q -r $$d/requirements.txt; }; node ComfyUI-GGUF city96/ComfyUI-GGUF 6ea2651e7df66d7585f6ffee804b20e92fb38b8a && node ComfyUI_IPAdapter_plus cubiq/ComfyUI_IPAdapter_plus a0f451a5113cf9becb0847b92884cb10cbdec0ef || exit 1; exec init.sh"]
     environment:
       AUTO_UPDATE: "false"
       SUPERVISOR_NO_AUTOSTART: "cloudflared,jupyter,syncthing,sshd,caddy,serviceportal"
       CF_QUICK_TUNNELS_COUNT: "0"
       DIRECTORY: /workspace
-      COMFYUI_ARGS: "--listen 0.0.0.0 --lowvram --preview-method none"
+      COMFYUI_ARGS: "--listen 0.0.0.0 --lowvram --disable-pinned-memory --preview-method none"
       TZ: Asia/Riyadh
     volumes:
       - D:/lab-data/models/comfyui:/opt/ComfyUI/models

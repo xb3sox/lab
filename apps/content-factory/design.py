@@ -27,6 +27,11 @@ class DesignError(ValueError):
     pass
 
 
+def is_hex(value) -> bool:
+    v = str(value or "")
+    return v.startswith("#") and len(v) in (4, 7) and all(ch in "0123456789abcdefABCDEF" for ch in v[1:])
+
+
 @functools.lru_cache(maxsize=1)
 def _font_css() -> str:
     def face(family, file, style="normal", weight="400"):

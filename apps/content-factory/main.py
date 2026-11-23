@@ -56,6 +56,27 @@ COMFY_CLIENT = httpx.Client(base_url=COMFY.rstrip("/"), timeout=httpx.Timeout(30
                             transport=httpx.HTTPTransport(retries=2))
 BROWSERLESS_CLIENT = httpx.Client(base_url=BROWSERLESS.rstrip("/"), timeout=httpx.Timeout(120.0, connect=10.0),
                                   transport=httpx.HTTPTransport(retries=2))
+OLLAMA = os.environ.get("OLLAMA_URL", "http://ollama:11434").rstrip("/")
+
+
+def _free_vram() -> list[str]:
+    """Unload Ollama's resident models before a ComfyUI job (best effort, never raises).
+
+    Both share the 6 GB card: a 2.9 GB chat model kept warm made Z-Image fail with
+    torch.OutOfMemoryError. Ollama reloads a model on its next request.
+    """
+    freed = []
+    try:
+        for m in httpx.get(f"{OLLAMA}/api/ps", timeout=3).json().get("models", []):
+            name = m.get("name") or m.get("model")
+            if name:
+                httpx.post(f"{OLLAMA}/api/generate", json={"model": name, "keep_alive": 0}, timeout=10)
+                freed.append(name)
+    except Exception:
+        pass
+    return freed
+
+
 # ComfyUI renders one job at a time on the core_gpu card; serialise submit+poll so two requests cannot
 # queue two GPU jobs (the second caller waits instead of pinning VRAM).
 _GPU_LOCK = threading.Semaphore(1)
@@ -938,6 +959,7 @@ def generate_image(i: ImgIn):
     width, height, steps = eff.get("width", i.width), eff.get("height", i.height), eff.get("steps", i.steps)
     src = None
     with _GPU_LOCK:                                  # one GPU job at a time: submit + poll as a unit
+        _free_vram()
         try:
             r = COMFY_CLIENT.post("/prompt", json={"prompt": wf, "client_id": "factory"})
             r.raise_for_status()
@@ -1196,36 +1218,156 @@ def review_page(request: Request):
         cur.execute("""select a.id, b.name, a.file, a.prompt from asset a
                        join brand b on b.id=a.brand_id where a.status='pending' order by a.id desc""")
         assets = cur.fetchall()
-    cards = []
     esc = html.escape
-    for i, brand, body, prompt in drafts:
-        cards.append(f"""<div class=card><div class=meta>{esc(str(brand))} · draft #{i}</div>
-        <p class=body>{esc(str(body))}</p><div class=prompt>{esc(str(prompt))}</div>
-        <form method=post action="/drafts/{i}/review"><input type=hidden name=status value=approved>
-        <button class=ok>Approve</button></form>
-        <form method=post action="/drafts/{i}/review"><input type=hidden name=status value=rejected>
-        <button class=no>Reject</button></form></div>""")
+
+    def buttons(kind, i, label):
+        return (f'<div class="actions">'
+                f'<form method="post" action="/{kind}/{i}/review"><input type="hidden" name="status" value="approved">'
+                f'<button class="btn ok" aria-label="Approve {label}">Approve</button></form>'
+                f'<form method="post" action="/{kind}/{i}/review"><input type="hidden" name="status" value="rejected">'
+                f'<button class="btn no" aria-label="Reject {label}">Reject</button></form></div>')
+
+    cards = []
     for i, brand, file, prompt in assets:
-        cards.append(f"""<div class=card><div class=meta>{esc(str(brand))} · image #{i}</div>
-        {(f'<video src="/media/{esc(str(file))}" controls loop muted></video>' if str(file).lower().endswith(('.webm', '.mp4')) else f'<img src="/media/{esc(str(file))}">')}<div class=prompt>{esc(str(prompt))}</div>
-        <form method=post action="/assets/{i}/review"><input type=hidden name=status value=approved>
-        <button class=ok>Approve</button></form>
-        <form method=post action="/assets/{i}/review"><input type=hidden name=status value=rejected>
-        <button class=no>Reject</button></form></div>""")
-    resp_html = f"""<!doctype html><meta charset=utf-8><title>Review queue</title>
-<style>body{{font:15px system-ui;background:#111;color:#eee;margin:0;padding:24px}}
-h1{{font-size:18px;font-weight:600;margin:0 0 20px}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}}
-.card{{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:10px;padding:14px}}
-.meta{{font-size:12px;color:#8e8e93;margin-bottom:8px}}
-.body{{line-height:1.45;margin:0 0 10px}}.prompt{{font-size:12px;color:#636366;margin-bottom:10px}}
-img,video{{width:100%;border-radius:8px;margin-bottom:10px}}
-form{{display:inline}}button{{font:13px system-ui;padding:7px 14px;border-radius:7px;border:0;margin-right:6px;cursor:pointer}}
-.ok{{background:#30d158;color:#000}}.no{{background:#2c2c2e;color:#eee}}
-.empty{{color:#8e8e93}}</style>
-<h1>Review queue · {len(cards)} pending</h1>
-<div class=grid>{"".join(cards) or "<p class=empty>Nothing pending.</p>"}</div>"""
-    return HTMLResponse(resp_html)
+        f = esc(str(file))
+        media = (f'<video src="/media/{f}" controls loop muted playsinline></video>'
+                 if str(file).lower().endswith((".webm", ".mp4"))
+                 else f'<img src="/media/{f}" alt="Image {i} for {esc(str(brand))}" loading="lazy">')
+        cards.append(f'<article class="rev">{media}<div class="in">'
+                     f'<p class="meta"><span class="badge">{esc(str(brand))}</span> image #{i}</p>'
+                     f'<p class="prompt">{esc(str(prompt))}</p>{buttons("assets", i, f"image {i}")}</div></article>')
+    for i, brand, body, prompt in drafts:
+        cards.append(f'<article class="rev"><div class="in">'
+                     f'<p class="meta"><span class="badge">{esc(str(brand))}</span> text #{i}</p>'
+                     f'<p class="txt">{esc(str(body))}</p><p class="prompt">{esc(str(prompt))}</p>'
+                     f'{buttons("drafts", i, f"text {i}")}</div></article>')
+    body = (f'<h1>Review</h1><p class="lede">{len(cards)} waiting. Approve what should go out; '
+            'rejected items never post.</p>'
+            + (f'<div class="revgrid">{"".join(cards)}</div>' if cards
+               else '<p class="empty">All clear. Nothing is waiting for you.</p>'))
+    return HTMLResponse(creator_ui._page("Review", "/review", body, None))
+
+
+# ---- Design + brand kit pages (forms over /creator/design and /brands) -------------------
+
+def _brand_rows():
+    with db() as c, c.cursor() as cur:
+        cur.execute("select id, name, tone, kit from brand order by name")
+        return cur.fetchall()
+
+
+def _opt(value, label, selected=False):
+    sel = " selected" if selected else ""
+    return f'<option value="{html.escape(str(value), quote=True)}"{sel}>{html.escape(str(label))}</option>'
+
+
+@app.get("/creator/design", response_class=HTMLResponse)
+def design_page(request: Request):
+    esc = html.escape
+    brands = _brand_rows()
+    last = str(request.query_params.get("asset") or "")
+    preview = ""
+    if last.isdigit():
+        p = _asset_path(int(last))
+        if p:
+            preview = (f'<section aria-labelledby="made"><h2 id="made">Made</h2>'
+                       f'<img class="preview-img" src="/media/{esc(p.name)}" alt="New design {last}">'
+                       f'<p class="note">Saved as asset #{last}. It is waiting in <a href="/review">Review</a>.</p></section>')
+    err = str(request.query_params.get("error") or "")
+    flash = (f'<div class="banner err" role="alert"><strong>Could not make it.</strong> {esc(err[:200])}</div>'
+             if err else "")
+    if not brands:
+        form = '<p class="empty">Add a brand first on the <a href="/creator/brands">Brands</a> page.</p>'
+    else:
+        options = "".join(_opt(b[1], b[1]) for b in brands)
+        sizes = _opt("feed", "Feed post 4:5", True) + _opt("story", "Story / reel 9:16") + _opt("square", "Square 1:1")
+        form = f"""<form class="formpanel newcontent" method="post" action="/creator/design-form">
+<div class="formgrid">
+<div class="field"><label for="brand">Brand</label><select id="brand" name="brand" required>{options}</select></div>
+<div class="field"><label for="size">Size</label><select id="size" name="size">{sizes}</select></div>
+<div class="field wide"><label for="headline">Headline</label><input type="text" id="headline" name="headline" maxlength="120" required placeholder="Create once. *Post* everywhere." aria-describedby="hl-hint">
+<p class="note" id="hl-hint">Wrap a word in *stars* to colour it with the brand accent.</p></div>
+<div class="field wide"><label for="body">Supporting line (optional)</label><input type="text" id="body" name="body" maxlength="280"></div>
+<div class="field"><label for="cta">Button text (optional)</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="From the brand kit"></div>
+<div class="field"><label for="photo">Background photo asset # (optional)</label><input type="number" id="photo" name="photo_asset_id" min="1" placeholder="None: clean dark style"></div>
+</div>
+<div class="formactions"><button class="btn ok">Make design</button><span class="note">Takes about 3 seconds.</span></div>
+</form>"""
+    body = ('<h1>Design</h1><p class="lede">Posts, ads and stories with exact text and your brand colours. '
+            'The result waits in Review.</p>' + flash + preview + form)
+    return HTMLResponse(creator_ui._page("Design", "/creator/design", body, None))
+
+
+@app.post("/creator/design-form")
+async def design_form(request: Request):
+    f = dict(await request.form())
+    photo = str(f.get("photo_asset_id") or "").strip()
+    try:
+        d = DesignIn(brand=str(f.get("brand") or ""), size=str(f.get("size") or "feed"),
+                     template="photo" if photo else "bold", headline=str(f.get("headline") or ""),
+                     body=str(f.get("body") or ""), cta=str(f.get("cta") or ""),
+                     photo_asset_id=int(photo) if photo else None)
+        out = creator_design(d)
+    except HTTPException as e:
+        return RedirectResponse("/creator/design?" + urlencode({"error": str(e.detail)}), status_code=303)
+    except (ValueError, TypeError) as e:
+        return RedirectResponse("/creator/design?" + urlencode({"error": str(e)[:200]}), status_code=303)
+    return RedirectResponse(f"/creator/design?asset={out['asset_id']}", status_code=303)
+
+
+@app.get("/creator/brands", response_class=HTMLResponse)
+def brands_page(request: Request):
+    esc = html.escape
+    rows = []
+    for _bid, name, tone, kit in _brand_rows():
+        kit = kit or {}
+        acc = str(kit.get("accent") or "")
+        sw = f'<span class="swatch" style="background:{esc(acc)}"></span>' if creator_design_mod.is_hex(acc) else ""
+        rows.append(f"<tr><td>{esc(str(name))}</td><td>{esc(str(tone or ''))}</td><td>{sw}{esc(acc or '—')}</td>"
+                    f"<td>{esc(str(kit.get('tag') or '—'))}</td><td>{esc(str(kit.get('cta') or '—'))}</td>"
+                    f"<td>{esc(str(kit.get('footer') or '—'))}</td><td>{esc(str(kit.get('logo_asset_id') or '—'))}</td></tr>")
+    table = creator_ui._table("Brands and their kits",
+                              [("Brand", ""), ("Voice", ""), ("Colour", ""), ("Tag", ""), ("Button", ""),
+                               ("Footer", ""), ("Logo #", "")], "".join(rows), "No brands yet.")
+    msg = ""
+    if request.query_params.get("msg") == "saved":
+        msg = '<div class="banner ok" role="status"><strong>Saved.</strong> New designs use this kit.</div>'
+    err = str(request.query_params.get("error") or "")
+    if err:
+        msg = f'<div class="banner err" role="alert"><strong>Not saved.</strong> {esc(err[:200])}</div>'
+    form = """<form class="formpanel newcontent" method="post" action="/creator/brands-form">
+<h2>Add or update a brand</h2>
+<div class="formgrid">
+<div class="field"><label for="name">Brand name</label><input type="text" id="name" name="name" required maxlength="60"></div>
+<div class="field"><label for="accent">Accent colour</label><input type="text" id="accent" name="accent" placeholder="#d9ff3f" pattern="#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}"></div>
+<div class="field wide"><label for="tone">Voice</label><input type="text" id="tone" name="tone" placeholder="warm, premium, short sentences"></div>
+<div class="field"><label for="tag">Tag line</label><input type="text" id="tag" name="tag" maxlength="40" placeholder="New drop"></div>
+<div class="field"><label for="cta">Button text</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="Shop now →"></div>
+<div class="field"><label for="footer">Footer</label><input type="text" id="footer" name="footer" maxlength="60" placeholder="yourbrand.com"></div>
+<div class="field"><label for="logo">Logo asset #</label><input type="number" id="logo" name="logo_asset_id" min="1"></div>
+</div>
+<div class="formactions"><button class="btn ok">Save brand</button><span class="note">Same name updates the existing brand.</span></div>
+</form>"""
+    body = ('<h1>Brands</h1><p class="lede">Set each brand once. Every design picks up its colour, '
+            'tag, button, footer and logo.</p>' + msg + f'<section>{table}</section>' + form)
+    return HTMLResponse(creator_ui._page("Brands", "/creator/brands", body, None))
+
+
+@app.post("/creator/brands-form")
+async def brands_form(request: Request):
+    f = {k: str(v).strip() for k, v in dict(await request.form()).items()}
+    try:
+        if not f.get("name"):
+            raise ValueError("brand name is required")
+        if f.get("accent") and not creator_design_mod.is_hex(f["accent"]):
+            raise ValueError("accent must be a hex colour like #d9ff3f")
+        kit = BrandKit(accent=f.get("accent") or None, tag=f.get("tag") or None, cta=f.get("cta") or None,
+                       footer=f.get("footer") or None,
+                       logo_asset_id=int(f["logo_asset_id"]) if f.get("logo_asset_id") else None)
+        add_brand(BrandIn(name=f["name"], tone=f.get("tone", ""), kit=kit))
+    except (ValueError, TypeError) as e:
+        return RedirectResponse("/creator/brands?" + urlencode({"error": str(e)[:200]}), status_code=303)
+    return RedirectResponse("/creator/brands?msg=saved", status_code=303)
 
 
 # ---- RAG: render -> text -> chunks -> embed -> pgvector --------------------------------
