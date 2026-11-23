@@ -141,7 +141,7 @@ class ProvidersTest(unittest.TestCase):
                 "lipsync": ("hedra_lipsync",),
                 "stock_image": ("pexels", "pixabay"),
                 "stock_video": ("pexels", "pixabay"),
-                "publish": ("postiz", "buffer"),
+                "publish": ("buffer", "postiz"),
             },
         )
 

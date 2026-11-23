@@ -82,7 +82,7 @@ PREFERENCE: dict[str, tuple[str, ...]] = {
     "lipsync": ("hedra_lipsync",),
     "stock_image": ("pexels", "pixabay"),
     "stock_video": ("pexels", "pixabay"),
-    "publish": ("postiz", "buffer"),
+    "publish": ("buffer", "postiz"),
 }
 
 # The registry itself. Order is stable (it is the order the provider table is
