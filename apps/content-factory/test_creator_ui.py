@@ -343,7 +343,7 @@ class SfxPageTests(_Base):
         self.sfx.error = RuntimeError("openverse search failed with HTTP 429")
         body = self.render(q="rain")
         self.assertIn("HTTP 429", body)
-        self.assertIn('class="banner err"', body)
+        self.assertIn('class="alert alert-destructive"', body)
         self.assertNotIn("Traceback", body)
 
     def test_missing_module_degrades(self):
@@ -379,7 +379,7 @@ class BeatPageTests(_Base):
         self.beat.error = RuntimeError("beat: nope.wav is not a file under MEDIA")
         body = self.render(file="nope.wav")
         self.assertIn("is not a file under MEDIA", body)
-        self.assertIn('class="banner err"', body)
+        self.assertIn('class="alert alert-destructive"', body)
 
     def test_missing_module_degrades(self):
         with mock.patch.object(creator_ui, "beat", None):

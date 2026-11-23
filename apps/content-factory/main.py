@@ -892,13 +892,16 @@ def _safe_next(value) -> str:
 def login_page(request: Request):
     nxt = html.escape(_safe_next(request.query_params.get("next")), quote=True)
     bad = request.query_params.get("e") == "1"
-    err = '<div class="banner err" role="alert"><strong>Wrong key.</strong> Try again.</div>' if bad else ""
-    body = f"""<h1>Sign in</h1><p class="lede">Paste your factory key once. This browser remembers it for 30 days.</p>{err}
-<form class="formpanel newcontent" method="post" action="/login">
+    err = ('<div class="alert alert-destructive" role="alert"><strong>Wrong key.</strong> Try again.</div>'
+           if bad else "")
+    body = f"""<div class="auth"><section class="card" aria-labelledby="signin">
+<div class="card-header"><h1 id="signin" class="card-title">Sign in</h1>
+<p class="card-description">Paste your factory key once. This browser remembers it for 30 days.</p></div>
+{err}<form class="stack" method="post" action="/login">
 <input type="hidden" name="next" value="{nxt}">
 <div class="field"><label for="key">Factory key</label>
 <input type="password" id="key" name="key" required autocomplete="current-password" autofocus></div>
-<div class="formactions"><button class="btn ok">Sign in</button></div></form>"""
+<button class="btn btn-default" type="submit">Sign in</button></form></section></div>"""
     return HTMLResponse(creator_ui._page("Sign in", "/login", body, None))
 
 
@@ -1394,9 +1397,9 @@ def review_page(request: Request):
     def buttons(kind, i, label):
         return (f'<div class="actions">'
                 f'<form method="post" action="/{kind}/{i}/review"><input type="hidden" name="status" value="approved">'
-                f'<button class="btn ok" aria-label="Approve {label}">Approve</button></form>'
+                f'<button class="btn btn-default ok" aria-label="Approve {label}">Approve</button></form>'
                 f'<form method="post" action="/{kind}/{i}/review"><input type="hidden" name="status" value="rejected">'
-                f'<button class="btn no" aria-label="Reject {label}">Reject</button></form></div>')
+                f'<button class="btn btn-outline no" aria-label="Reject {label}">Reject</button></form></div>')
 
     cards = []
     for i, brand, file, prompt in assets:
@@ -1405,15 +1408,16 @@ def review_page(request: Request):
                  if str(file).lower().endswith((".webm", ".mp4"))
                  else f'<img src="/media/{f}" alt="Image {i} for {esc(str(brand))}" loading="lazy">')
         cards.append(f'<article class="rev">{media}<div class="in">'
-                     f'<p class="meta"><span class="badge">{esc(str(brand))}</span> image #{i}</p>'
+                     f'<p class="meta"><span class="badge badge-secondary">{esc(str(brand))}</span> image #{i}</p>'
                      f'<p class="prompt">{esc(str(prompt))}</p>{buttons("assets", i, f"image {i}")}</div></article>')
     for i, brand, body, prompt in drafts:
         cards.append(f'<article class="rev"><div class="in">'
-                     f'<p class="meta"><span class="badge">{esc(str(brand))}</span> text #{i}</p>'
+                     f'<p class="meta"><span class="badge badge-secondary">{esc(str(brand))}</span> text #{i}</p>'
                      f'<p class="txt">{esc(str(body))}</p><p class="prompt">{esc(str(prompt))}</p>'
                      f'{buttons("drafts", i, f"text {i}")}</div></article>')
-    body = (f'<h1>Review</h1><p class="lede">{len(cards)} waiting. Approve what should go out; '
-            'rejected items never post.</p>'
+    body = (creator_ui._heading("Review", f"{len(cards)} waiting. Approve what should go out; "
+                                "rejected items never post.",
+                                '<a class="btn btn-outline" href="/creator/design">Make a design</a>')
             + (f'<div class="revgrid">{"".join(cards)}</div>' if cards
                else '<p class="empty">All clear. Nothing is waiting for you.</p>'))
     return HTMLResponse(creator_ui._page("Review", "/review", body, None))
@@ -1445,7 +1449,7 @@ def design_page(request: Request):
                        f'<img class="preview-img" src="/media/{esc(p.name)}" alt="New design {last}">'
                        f'<p class="note">Saved as asset #{last}. It is waiting in <a href="/review">Review</a>.</p></section>')
     err = str(request.query_params.get("error") or "")
-    flash = (f'<div class="banner err" role="alert"><strong>Could not make it.</strong> {esc(err[:200])}</div>'
+    flash = (f'<div class="alert alert-destructive" role="alert"><strong>Could not make it.</strong> {esc(err[:200])}</div>'
              if err else "")
     if not brands:
         form = '<p class="empty">Add a brand first on the <a href="/creator/brands">Brands</a> page.</p>'
@@ -1453,19 +1457,23 @@ def design_page(request: Request):
         options = "".join(_opt(b[1], b[1]) for b in brands)
         sizes = _opt("feed", "Feed post 4:5", True) + _opt("story", "Story / reel 9:16") + _opt("square", "Square 1:1")
         form = f"""<form class="formpanel newcontent" method="post" action="/creator/design-form">
+<div class="card-header"><h2 class="card-title">New design</h2>
+<p class="card-description">Exact text, your brand colours. It lands in Review, never straight on a channel.</p></div>
 <div class="formgrid">
 <div class="field"><label for="brand">Brand</label><select id="brand" name="brand" required>{options}</select></div>
 <div class="field"><label for="size">Size</label><select id="size" name="size">{sizes}</select></div>
 <div class="field wide"><label for="headline">Headline</label><input type="text" id="headline" name="headline" maxlength="120" required placeholder="Create once. *Post* everywhere." aria-describedby="hl-hint">
-<p class="note" id="hl-hint">Wrap a word in *stars* to colour it with the brand accent.</p></div>
+<p class="help" id="hl-hint">Wrap a word in *stars* to colour it with the brand accent.</p></div>
 <div class="field wide"><label for="body">Supporting line (optional)</label><input type="text" id="body" name="body" maxlength="280"></div>
 <div class="field"><label for="cta">Button text (optional)</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="From the brand kit"></div>
-<div class="field"><label for="photo">Background photo asset # (optional)</label><input type="number" id="photo" name="photo_asset_id" min="1" placeholder="None: clean dark style"><p class="note">Find an image ID on the <a href="/creator/assets">Assets</a> page.</p></div>
+<div class="field"><label for="photo">Background photo asset # (optional)</label><input type="number" id="photo" name="photo_asset_id" min="1" placeholder="None: clean dark style"><p class="help">Find an image ID on the <a href="/creator/assets">Assets</a> page.</p></div>
 </div>
-<div class="formactions"><button class="btn ok">Make design</button><span class="note">Takes about 3 seconds.</span></div>
+<div class="formactions"><button class="btn btn-default ok" type="submit">Make design</button><span class="help">Takes about 3 seconds.</span></div>
 </form>"""
-    body = ('<h1>Design</h1><p class="lede">Posts, ads and stories with exact text and your brand colours. '
-            'The result waits in Review.</p>' + flash + preview + form)
+    body = (creator_ui._heading("Design", "Posts, ads and stories with exact text and your brand colours. "
+                                "The result waits in Review.",
+                                '<a class="btn btn-outline" href="/review">Open Review</a>')
+            + flash + preview + form)
     return HTMLResponse(creator_ui._page("Design", "/creator/design", body, None))
 
 
@@ -1509,48 +1517,79 @@ def brands_page(request: Request):
                               "".join(rows), "No brands yet.")
     msg = ""
     if request.query_params.get("msg") == "saved":
-        msg = '<div class="banner ok" role="status"><strong>Saved.</strong> New designs use this kit.</div>'
+        msg = '<div class="alert alert-success" role="status"><strong>Saved.</strong> New designs use this kit.</div>'
     err = str(request.query_params.get("error") or "")
     if err:
-        msg = f'<div class="banner err" role="alert"><strong>Not saved.</strong> {esc(err[:200])}</div>'
-    form = """<form class="formpanel newcontent" method="post" action="/creator/brands-form">
-<h2>Add or update a brand</h2>
+        msg = f'<div class="alert alert-destructive" role="alert"><strong>Not saved.</strong> {esc(err[:200])}</div>'
+    form = """<form class="newcontent stack" id="brand-form" method="post" action="/creator/brands-form">
+<section class="card" aria-labelledby="sec-basics">
+<div class="card-header"><h2 id="sec-basics" class="card-title">Basics</h2>
+<p class="card-description">The same name updates the existing brand. Saving replaces its kit and plan.</p></div>
 <div class="formgrid">
 <div class="field"><label for="name">Brand name</label><input type="text" id="name" name="name" required maxlength="60"></div>
-<div class="field"><label for="accent">Accent colour</label><input type="text" id="accent" name="accent" placeholder="#d9ff3f" pattern="#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}"></div>
-<div class="field wide"><label for="tone">Voice</label><input type="text" id="tone" name="tone" placeholder="warm, premium, short sentences"></div>
+<div class="field wide"><label for="tone">Voice</label><input type="text" id="tone" name="tone" placeholder="warm, premium, short sentences" aria-describedby="tone-h"><p class="help" id="tone-h">How the writer should sound.</p></div>
+</div></section>
+
+<section class="card" aria-labelledby="sec-kit">
+<div class="card-header"><h2 id="sec-kit" class="card-title">Brand kit</h2>
+<p class="card-description">Every design picks up these colours and texts.</p></div>
+<div class="formgrid">
+<div class="field"><label for="accent">Accent colour</label><input type="text" id="accent" name="accent" placeholder="#d9ff3f" pattern="#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}" aria-describedby="accent-h"><p class="help" id="accent-h">Hex colour, like #d9ff3f.</p></div>
+<div class="field"><label for="logo">Logo asset #</label><input type="number" id="logo" name="logo_asset_id" min="1"><p class="help">Find an image ID on the <a href="/creator/assets">Assets</a> page.</p></div>
 <div class="field"><label for="tag">Tag line</label><input type="text" id="tag" name="tag" maxlength="40" placeholder="New drop"></div>
 <div class="field"><label for="cta">Button text</label><input type="text" id="cta" name="cta" maxlength="40" placeholder="Shop now →"></div>
-<div class="field"><label for="footer">Footer</label><input type="text" id="footer" name="footer" maxlength="60" placeholder="yourbrand.com"></div>
-<div class="field"><label for="logo">Logo asset #</label><input type="number" id="logo" name="logo_asset_id" min="1"></div>
-</div>
-<h2>Content plan</h2>
-<p class="note">Used by the autopilot. Saving this form replaces the brand's current plan.</p>
+<div class="field wide"><label for="footer">Footer</label><input type="text" id="footer" name="footer" maxlength="60" placeholder="yourbrand.com"></div>
+</div></section>
+
+<section class="card" aria-labelledby="sec-plan">
+<div class="card-header"><h2 id="sec-plan" class="card-title">Content plan</h2>
+<p class="card-description">Used by the autopilot. Saving this form replaces the brand's current plan.</p></div>
 <div class="formgrid">
-<div class="field wide"><label for="pillars">Topics to post about (one per line, up to 5)</label><textarea id="pillars" name="pillars" rows="4" maxlength="400"></textarea></div>
-<fieldset class="field wide"><legend>Where to post</legend>
-<label><input type="checkbox" name="net_linkedin" value="1"> Linkedin</label> <input type="text" name="chan_linkedin" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for linkedin"><br>
-<label><input type="checkbox" name="net_twitter" value="1"> Twitter</label> <input type="text" name="chan_twitter" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for twitter"><br>
-<label><input type="checkbox" name="net_instagram" value="1"> Instagram</label> <input type="text" name="chan_instagram" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for instagram"><br>
-<label><input type="checkbox" name="net_tiktok" value="1"> Tiktok</label> <input type="text" name="chan_tiktok" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for tiktok"><br>
-<label><input type="checkbox" name="net_youtube" value="1"> Youtube</label> <input type="text" name="chan_youtube" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for youtube"><br>
-<label><input type="checkbox" name="net_pinterest" value="1"> Pinterest</label> <input type="text" name="chan_pinterest" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for pinterest"><br>
-</fieldset>
-<div class="field"><label for="per_day">Posts per day (0 = none)</label><input type="number" id="per_day" name="per_day" min="0" max="5" value="0"></div>
-<div class="field"><label for="max_queue">Stop when this many wait for review</label><input type="number" id="max_queue" name="max_queue" min="1" max="50" value="10"></div>
+<div class="field wide"><label for="pillars">Topics to post about</label><textarea id="pillars" name="pillars" rows="4" maxlength="400" aria-describedby="pillars-h"></textarea><p class="help" id="pillars-h">One per line, up to 5.</p></div>
+<div class="field"><label for="per_day">Posts per day</label><input type="number" id="per_day" name="per_day" min="0" max="5" value="0"><p class="help">0 = none.</p></div>
+<div class="field"><label for="max_queue">Review queue limit</label><input type="number" id="max_queue" name="max_queue" min="1" max="50" value="10"><p class="help">Stop making posts when this many wait for review.</p></div>
 <div class="field"><label for="mix_design">Mix: designs %</label><input type="number" id="mix_design" name="mix_design" min="0" max="100" value="70"></div>
 <div class="field"><label for="mix_reel">Mix: reels %</label><input type="number" id="mix_reel" name="mix_reel" min="0" max="100" value="20"></div>
-<div class="field"><label for="mix_text">Mix: text posts %</label><input type="number" id="mix_text" name="mix_text" min="0" max="100" value="10"><p class="note">The three mix numbers must add up to 100.</p></div>
+<div class="field"><label for="mix_text">Mix: text posts %</label><input type="number" id="mix_text" name="mix_text" min="0" max="100" value="10"><p class="help">The three mix numbers must add up to 100.</p></div>
 <div class="field"><label for="tier">Spend level</label><select id="tier" name="tier"><option value="local">Local only</option><option value="free" selected>Free services</option><option value="paid">Paid services</option></select></div>
 <div class="field"><label for="budget">Monthly budget (USD)</label><input type="number" id="budget" name="monthly_budget_usd" min="0" max="1000" step="0.01" value="0"></div>
-<div class="field wide"><label for="blackout">Days to skip (YYYY-MM-DD, comma separated)</label><input type="text" id="blackout" name="blackout" placeholder="2026-12-25, 2026-12-31"></div>
-<div class="field wide"><label><input type="checkbox" name="autopilot" value="1"> Turn autopilot on</label>
-<label><input type="checkbox" name="dry_run" value="1" checked> Dry run (plan only, never publish)</label></div>
-</div>
-<div class="formactions"><button class="btn ok">Save brand</button><span class="note">Same name updates the existing brand.</span></div>
+<div class="field wide"><label for="blackout">Days to skip</label><input type="text" id="blackout" name="blackout" placeholder="2026-12-25, 2026-12-31" aria-describedby="blackout-h"><p class="help" id="blackout-h">YYYY-MM-DD, comma separated.</p></div>
+</div></section>
+
+<section class="card" aria-labelledby="sec-channels">
+<div class="card-header"><h2 id="sec-channels" class="card-title">Channels</h2>
+<p class="card-description">Where to post. Tick a network and paste its Buffer channel id.</p></div>
+<fieldset class="field channels"><legend class="sr-only">Where to post</legend>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_linkedin" value="1"> <span>LinkedIn</span></label>
+<input type="text" name="chan_linkedin" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for linkedin"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_twitter" value="1"> <span>X (Twitter)</span></label>
+<input type="text" name="chan_twitter" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for twitter"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_instagram" value="1"> <span>Instagram</span></label>
+<input type="text" name="chan_instagram" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for instagram"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_tiktok" value="1"> <span>TikTok</span></label>
+<input type="text" name="chan_tiktok" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for tiktok"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_youtube" value="1"> <span>YouTube</span></label>
+<input type="text" name="chan_youtube" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for youtube"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_pinterest" value="1"> <span>Pinterest</span></label>
+<input type="text" name="chan_pinterest" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for pinterest"></div>
+</fieldset></section>
+
+<section class="card" aria-labelledby="sec-auto">
+<div class="card-header"><h2 id="sec-auto" class="card-title">Autopilot</h2>
+<p class="card-description">Let the factory make posts on its own. Every post still waits for your approval in Review.</p></div>
+<div class="card-content">
+<label class="check"><input type="checkbox" name="autopilot" value="1"> <span><strong>Turn autopilot on</strong>
+<small>The factory makes up to the posts-per-day target by itself.</small></span></label>
+<label class="check"><input type="checkbox" name="dry_run" value="1" checked> <span><strong>Dry run</strong>
+<small>Practice mode. Autopilot still makes posts, but keeps them as ideas that cannot be approved or published. Untick it to send new posts to Review.</small></span></label>
+</div></section>
+
+<div class="formactions"><button class="btn btn-default ok" type="submit">Save brand</button><span class="help">Same name updates the existing brand.</span></div>
 </form>"""
-    body = ('<h1>Brands</h1><p class="lede">Set each brand once. Every design picks up its colour, '
-            'tag, button, footer and logo.</p>' + msg + f'<section>{table}</section>' + form)
+    body = (creator_ui._heading("Brands", "Set each brand once. Every design picks up its colour, "
+                                "tag, button, footer and logo.",
+                                '<a class="btn btn-default" href="#brand-form">Add brand</a>')
+            + msg + f'<section>{table}</section>' + form)
     return HTMLResponse(creator_ui._page("Brands", "/creator/brands", body, None))
 
 
@@ -1579,8 +1618,7 @@ async def brands_form(request: Request):
                 buffer_channels={n: f[f"chan_{n}"] for n in nets if f.get(f"chan_{n}")},
                 per_day=int(f.get("per_day") or 0), mix=mix, max_queue=int(f.get("max_queue") or 10),
                 autopilot=bool(f.get("autopilot")), dry_run=bool(f.get("dry_run")),
-                blackout=[d.strip() for d in f.get("blackout", "").replace("
-", ",").split(",") if d.strip()],
+                blackout=[d.strip() for d in f.get("blackout", "").replace("\n", ",").split(",") if d.strip()],
                 tier=f.get("tier") or "free", monthly_budget_usd=float(f.get("monthly_budget_usd") or 0))
         except ValidationError as e:
             er = e.errors()[0]
