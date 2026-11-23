@@ -23,6 +23,7 @@ import os
 from typing import Any
 
 import httpx
+from urllib.parse import urlparse
 
 CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 CF_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/" + CF_MODEL
@@ -30,6 +31,7 @@ CF_MAX_STEPS = 8
 HF_SPACE_URL = "https://lightricks-ltx-video-distilled.hf.space"
 HF_API = "image_to_video"
 TIMEOUT = httpx.Timeout(300.0, connect=15.0)
+MAX_DOWNLOAD = 200 * 1024 * 1024  # bytes; a 2 s clip is a few MB
 
 LANES: dict[str, tuple[str, ...]] = {
     "cloudflare": ("CF_ACCOUNT_ID", "CF_API_TOKEN"),
@@ -133,8 +135,12 @@ def hf_image_to_video(image: bytes, image_name: str, prompt: str, *, seed: int,
         url = video.get("url") if isinstance(video, dict) else None
         if not url:
             raise CloudError("hf-zerogpu: no video in result")
-        vid = c.get(url, headers=h)
+        # The URL comes from a third-party Space: send the token only to that Space's origin.
+        same = urlparse(url)[:2] == urlparse(HF_SPACE_URL)[:2]
+        vid = c.get(url, headers=h if same else None)
         vid.raise_for_status()
+        if len(vid.content) > MAX_DOWNLOAD:
+            raise CloudError("hf-zerogpu: result larger than the download cap")
     except httpx.HTTPStatusError as e:
         raise CloudError(f"hf-zerogpu: HTTP {e.response.status_code}") from None
     except httpx.HTTPError as e:

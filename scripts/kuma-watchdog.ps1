@@ -111,14 +111,21 @@ function Get-EdgeProblems {
 # vhost is down while caddy reports Up. Narrow fix: only when caddy runs with zero published
 # ports AND the tailnet IP now exists, restart caddy once. Anything else is only alerted.
 try {
+  $healState = Join-Path $exports 'kuma-watchdog.caddyheal.state'
   $caddyUp = (& docker inspect caddy --format '{{.State.Running}}' 2>$null) -eq 'true'
   $ports = @(& docker port caddy 2>$null | Where-Object { $_ })
+  $portOk = ($LASTEXITCODE -eq 0)          # a failed docker call is not "no ports"
   $tsIp = @(& tailscale ip -4 2>$null) -contains '100.83.176.115'
-  if ($caddyUp -and $ports.Count -eq 0 -and $tsIp) {
-    & docker restart caddy *> $null
-    Start-Sleep -Seconds 5
-    Send-Telegram ("lab: caddy had no published ports (boot race with Tailscale); restarted at " +
-      (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Ports now: " + ((@(& docker port caddy 2>$null)) -join ', '))
+  if ($caddyUp -and $portOk -and $ports.Count -eq 0 -and $tsIp) {
+    if (-not (Test-Path $healState)) {      # at most one restart per episode; then only alert
+      & docker restart caddy *> $null
+      Start-Sleep -Seconds 5
+      Set-Content -Path $healState -Value (Get-Date -Format o) -Encoding utf8
+      Send-Telegram ("lab: caddy had no published ports (boot race with Tailscale); restarted at " +
+        (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Ports now: " + ((@(& docker port caddy 2>$null)) -join ', '))
+    }
+  } elseif ($portOk -and $ports.Count -gt 0 -and (Test-Path $healState)) {
+    Remove-Item $healState -Force           # healthy again: re-arm the self-heal
   }
 } catch { Write-Host "kuma-watchdog: caddy port self-heal skipped: $($_.Exception.Message)" }
 

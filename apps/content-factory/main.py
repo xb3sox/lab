@@ -1066,7 +1066,7 @@ def creator_autoschedule_status():
             "slots": _os.environ.get("AUTO_SCHEDULE_SLOTS") or "09:00,18:00",
             "days": _os.environ.get("AUTO_SCHEDULE_DAYS") or "1-7",
             "lead_minutes": creator_autoschedule.LEAD_MINUTES,
-            "publish_dry_run": (_os.environ.get("PUBLISH_DRY_RUN") or "") == "1"}
+            "publish_dry_run": creator_publisher.dry_run_enabled()}
 
 
 @app.get("/recipes")

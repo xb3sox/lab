@@ -652,12 +652,7 @@ class BufferPublisher:
             raise PublishError("Nothing to post: the content has no text.", retryable=False)
 
         # Validate the timestamp before any network call (a bad input costs nothing).
-        due_at = _parse_iso(payload.get("due_at"))
-        if payload.get("due_at") and due_at is None:
-            raise PublishError(
-                "due_at is not an ISO 8601 timestamp; refusing to publish at an unknown time.",
-                retryable=False,
-            )
+        due_at = _parse_iso(payload.get("due_at"))  # raises on a malformed timestamp
 
         post_input: dict = {
             "channelId": self._channel_id(payload),
@@ -672,6 +667,14 @@ class BufferPublisher:
             post_input["mode"] = "shareNow"
 
         image_urls = payload.get("image_urls") or []
+        if payload.get("media_files") and not image_urls:
+            # Approved media lives on the lab's private disk; Buffer can only fetch public URLs.
+            # Posting the text alone would publish something the human did not approve.
+            raise PublishError(
+                "Content has approved media but no public URL for it; Buffer cannot attach "
+                "local files, so nothing was posted (text-only would differ from the approval).",
+                retryable=False,
+            )
         if isinstance(image_urls, (list, tuple)):
             # CreatePostInput.assets is [AssetInput!], AssetInput.image is ImageAssetInput{url}.
             images = [

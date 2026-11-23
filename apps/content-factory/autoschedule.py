@@ -3,11 +3,11 @@
 The human approval stays the gate: this only picks *when*. ``dispatch.create_publication``
 re-checks the approval (valid, unexpired, snapshot unchanged) under a row lock, so a draft that
 was edited after approval is refused, never posted. Publishing itself still goes through
-``publisher.py``: dry-run while ``PUBLISH_DRY_RUN=1``.
+``publisher.py``: LIVE when ``PUBLISH_DRY_RUN=0`` (approval = consent to post in the next slot).
 
 Config (env, all optional):
 
-* ``AUTO_SCHEDULE`` -- ``1`` to run (default ``0``: off until the owner opts in);
+* ``AUTO_SCHEDULE`` -- ``1`` to run (code default ``0``; the compose file opts in with ``1``);
 * ``AUTO_SCHEDULE_SLOTS`` -- local wall times, e.g. ``09:00,18:00`` (default);
 * ``AUTO_SCHEDULE_DAYS`` -- ISO weekdays allowed, e.g. ``1-5`` or ``1,3,5`` (default ``1-7``);
 * ``SCHEDULE_TZ`` -- the same zone the schedule API uses (default Asia/Riyadh).
@@ -38,6 +38,14 @@ SELECT cv.id, cv.channel
    AND (SELECT a.status FROM approval a
          WHERE a.workspace_id = cv.workspace_id AND a.content_version_id = cv.id
          ORDER BY a.created_at DESC, a.id DESC LIMIT 1) = 'approved'
+   -- an expired approval would be refused by dispatch every tick and starve newer rows
+   AND NOT EXISTS (SELECT 1 FROM approval a2
+                    WHERE a2.workspace_id = cv.workspace_id AND a2.content_version_id = cv.id
+                      AND a2.status = 'approved' AND a2.expires_at IS NOT NULL
+                      AND a2.expires_at <= now()
+                      AND a2.created_at = (SELECT max(a3.created_at) FROM approval a3
+                                            WHERE a3.workspace_id = cv.workspace_id
+                                              AND a3.content_version_id = cv.id))
    -- Never scheduled before: a failed publication is NOT re-picked (that would loop every slot
    -- on a permanent error such as a missing channel); jobs.py already retries retryable ones.
    AND NOT EXISTS (SELECT 1 FROM publication p
