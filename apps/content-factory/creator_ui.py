@@ -13,7 +13,7 @@ Honesty rules enforced by construction:
 * a failed read is ``None`` (rendered as ``not connected``), an empty read is
   ``[]`` (rendered as a real 0 / empty state) — a missing source is never
   replaced by a number or an estimate;
-* reach, revenue, inbox and autopilot have no source in this build and are
+* reach, revenue and inbox have no source in this build and are
   rendered in an explicitly greyed "not connected" block;
 * every dynamic value is escaped with :func:`html.escape` before it reaches the
   HTML.
@@ -505,7 +505,6 @@ _NOT_CONNECTED = (
     ("Reach &amp; followers", "No analytics readback is connected."),
     ("Revenue", "No commercial feed is connected; the usage ledger is spend, not revenue."),
     ("Inbox replies", "No inbox integration is connected."),
-    ("Autopilot", "Publishing stays manual; the approval gate is the only release path."),
 )
 
 
@@ -885,6 +884,79 @@ def _kpis(src: _Source) -> str:
         _kpi("Spend this month", spend_value, spend_note, spend_off),
     )
     return '<dl class="kpis">' + "".join(cards) + "</dl>"
+
+
+# Autopilot cards: brands with plan.autopilot on, plus how many of their items wait in review.
+_AUTOPILOT_BRANDS_SQL = (
+    "select b.id, b.name, b.plan, "
+    "(select count(*)::int from content_version cv "
+    "where cv.brand_id = b.id and cv.status = 'review') as waiting "
+    "from brand b where b.plan->>'autopilot' = 'true' "
+    "order by b.name, b.id"
+)
+# autopilot_run is created lazily by autopilot.py, so it may not exist yet: it is read with
+# _read() directly (not _Source) so a missing table shows no line instead of "awaiting migration".
+_AUTOPILOT_LAST_SQL = (
+    "select distinct on (brand_id) brand_id, at, outcome, detail "
+    "from autopilot_run where brand_id = any(%s) "
+    "order by brand_id, at desc"
+)
+_AUTOPILOT_OUTCOMES = {"made": "Made a post", "skipped": "Skipped", "failed": "Failed"}
+
+
+def _autopilot_card(brand, last, show_run: bool = True) -> str:
+    plan = brand.get("plan") if isinstance(brand.get("plan"), dict) else {}
+    try:
+        per_day = int(plan.get("per_day") or 0)
+    except (TypeError, ValueError):
+        per_day = 0
+    try:
+        waiting = int(brand.get("waiting") or 0)
+    except (TypeError, ValueError):
+        waiting = 0
+    if plan.get("dry_run", True):
+        state = '<span class="badge pending">On (dry run)</span>'
+    else:
+        state = '<span class="badge approved">On</span>'
+    lines = [f'<p class="meta">{state}<span>{per_day} posts/day target</span>'
+             f"<span>{waiting} waiting in review</span></p>"]
+    if show_run and last is None:
+        lines.append('<p class="excerpt">No autopilot run yet.</p>')
+    elif show_run:
+        at, outcome = last.get("at"), str(last.get("outcome") or "")
+        detail = _clip(last.get("detail"), 200)
+        iso = at.isoformat() if isinstance(at, datetime) else str(at or "")
+        words = _AUTOPILOT_OUTCOMES.get(outcome, _clip(outcome, 40))
+        text = f'<time datetime="{_esc(iso)}">{_dt(at)}</time>: {_esc(words)}'
+        if detail:
+            text += f". {_esc(detail)}"
+        lines.append(f'<p class="excerpt">Last run {text}</p>')
+    return (f'<article class="card"><h3 class="t">{_esc(str(brand.get("name") or "Unnamed brand"))}</h3>'
+            + "".join(lines) + "</article>")
+
+
+def _autopilot_section(src: _Source) -> str:
+    """Home: one status card per autopilot brand. Empty or failed reads say so in plain words."""
+    head = '<section aria-labelledby="autopilot"><h2 id="autopilot">Autopilot</h2>'
+    brands = src.rows(_AUTOPILOT_BRANDS_SQL, (), table="brand")
+    if brands is None:
+        return head + '<p class="notconn">not connected</p></section>'
+    if not brands:
+        return (head + '<p class="note">Autopilot is off for every brand. Turn it on in '
+                '<a href="/creator/brands">Brands</a>.</p></section>')
+    runs: dict = {}
+    runs_ok = False
+    if not src.down:
+        ids = [brand.get("id") for brand in brands]
+        rows, _label, _fatal = _read(_AUTOPILOT_LAST_SQL, (ids,))
+        if rows is not None:
+            runs = {row.get("brand_id"): row for row in rows}
+            runs_ok = True
+    # runs_ok False: autopilot_run is missing or unreadable, so no run line is shown at all.
+    cards = "".join(
+        _autopilot_card(brand, runs.get(brand.get("id")), show_run=runs_ok) for brand in brands
+    )
+    return head + f'<div class="kanban">{cards}</div></section>'
 
 
 _PIPELINE_COLUMNS = (
@@ -1992,6 +2064,7 @@ def command_center(request: Request):
         + _banner(src)
         + _flash(request)
         + _kpis(src)
+        + _autopilot_section(src)
         + _new_content_form()
         + '<section aria-labelledby="pipeline">'
           '<h2 id="pipeline">Pipeline snapshot</h2>'

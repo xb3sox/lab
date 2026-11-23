@@ -39,6 +39,7 @@ import design as creator_design_mod
 import autopilot as creator_autopilot
 import autoclean as creator_autoclean
 import photos as creator_photos
+import tgapprove as creator_tg
 from brandplan import BrandPlan, NETWORKS as PLAN_NETWORKS, MIX_KEYS as PLAN_MIX_KEYS
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
@@ -700,15 +701,44 @@ def _autopilot_create(brand, title, script, network, meta, status) -> str:
 
 
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
+    image = None
     if fmt == "design":
         pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
-        creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
+        image = creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
                                 photo_asset_id=pic["asset_id"] if pic else None,
                                 headline=post.get("headline") or post["title"], content_version_id=cid))
     try:
         creator_caption.generate_for_content(cid)
     except Exception:
         pass  # caption can be made later from Review
+    _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
+
+
+def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
+    """Real (not dry-run) posts in review get Approve/Reject buttons on the owner's Telegram."""
+    if not creator_tg.enabled():
+        return
+    rows = creator_db.query(creator_db.WS, "select status, channel from content_version "
+                            "where workspace_id = %s::uuid and id = %s::uuid", (creator_db.WS, cid))
+    if not rows or rows[0]["status"] != "review":
+        return
+    try:
+        creator_tg.send_for_approval(cid, brand=brand["name"], network=rows[0]["channel"] or "",
+                                     title=post["title"], text=(post.get("script") or "")[:700], image=image)
+    except Exception:
+        pass  # /review still works; Telegram is a shortcut
+
+
+def _tg_decide(cid: str, approved: bool) -> None:
+    """The same approval path as the /review buttons."""
+    aid = creator_ui._approval_id_for(cid, approved)
+    if aid:
+        creator_approval.decide(aid, approved, note="via Telegram", decided_by="owner:telegram")
+
+
+def _start_tg_poller() -> None:
+    if creator_tg.enabled():
+        creator_tg.Poller(_tg_decide).start()
 
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:
@@ -932,6 +962,7 @@ def init_db():
             _ensure_maintenance()
             _ensure_weekly_report()
             _ensure_weekly_cleanup()
+            _start_tg_poller()
             return
         except Exception:
             time.sleep(2)
