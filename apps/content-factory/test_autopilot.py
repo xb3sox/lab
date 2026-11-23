@@ -125,6 +125,53 @@ class Writer(unittest.TestCase):
         self.assertIn("old one", msgs[1]["content"])
         self.assertIn("no made-up numbers", msgs[0]["content"])
 
+    def _post(self, script, title="Ship faster"):
+        import json
+        return json.dumps({"title": title, "headline": "h", "script": script})
+
+    def test_guard_rejects_risky_claims(self):
+        for script in ("Guaranteed results", "Save $5 today", "We cure stress", "Boost 40% now",
+                       "get rich quick", "100% safe", "this is legal advice"):
+            with self.subTest(script=script), self.assertRaises(ValueError):
+                ap.parse_post(self._post(script))
+
+    def test_guard_word_boundary_and_facts(self):
+        self.assertEqual(ap.parse_post(self._post("Accurate and secure"))["script"], "Accurate and secure")
+        self.assertEqual(ap.parse_post(self._post("Up 40% faster"), facts=["Tests show 40% faster"])["script"],
+                         "Up 40% faster")
+        with self.assertRaises(ValueError):
+            ap.parse_post(self._post("Up 41% faster"), facts=["Tests show 40% faster"])
+
+    def test_retry_once_then_raise(self):
+        calls = []
+
+        def chat(msgs):
+            calls.append(msgs)
+            return self._post("Guaranteed") if len(calls) == 1 else self._post("Calm and clear")
+        self.assertEqual(ap.llm_writer(chat)({"name": "b"}, "p", "x", "text")["script"], "Calm and clear")
+        self.assertEqual(len(calls), 2)
+        calls.clear()
+        with self.assertRaises(ValueError):
+            ap.llm_writer(lambda m: calls.append(m) or "nope")({"name": "b"}, "p", "x", "text")
+        self.assertEqual(len(calls), 2)
+
+    def test_network_length_clean_cut(self):
+        text = "word " * 100
+        out = ap.llm_writer(lambda m: self._post(text))({"name": "b"}, "p", "x", "text")["script"]
+        self.assertLessEqual(len(out), 260)
+        self.assertTrue(out.endswith("word"))
+        long = ap.llm_writer(lambda m: self._post(text * 5))({"name": "b"}, "p", "linkedin", "text")["script"]
+        self.assertLessEqual(len(long), 1200)
+        self.assertGreater(len(long), 260)
+
+    def test_prompt_uses_kit_and_facts(self):
+        msgs = ap.build_prompt({"name": "b", "kit": {"cta": "Book a demo"},
+                                "plan": {"facts": ["Founded 2020"]}}, "p", "x", "text", [])
+        sysmsg = msgs[0]["content"]
+        self.assertIn("Book a demo", sysmsg)
+        self.assertIn("Founded 2020", sysmsg)
+        self.assertIn("max 260 chars", sysmsg)
+
     def test_bad_output_raises(self):
         for text in ("no json here", '{"title": ""}'):
             with self.subTest(text=text), self.assertRaises(ValueError):

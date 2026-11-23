@@ -37,6 +37,8 @@ import cloudgen as creator_cloud
 import autoschedule as creator_autoschedule
 import design as creator_design_mod
 import autopilot as creator_autopilot
+import autoclean as creator_autoclean
+import photos as creator_photos
 from brandplan import BrandPlan, NETWORKS as PLAN_NETWORKS, MIX_KEYS as PLAN_MIX_KEYS
 from fastapi.concurrency import run_in_threadpool
 from urllib.parse import urlencode
@@ -699,7 +701,9 @@ def _autopilot_create(brand, title, script, network, meta, status) -> str:
 
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
     if fmt == "design":
-        creator_design(DesignIn(brand=brand["name"], template="bold", size="feed",
+        pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
+        creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
+                                photo_asset_id=pic["asset_id"] if pic else None,
                                 headline=post.get("headline") or post["title"], content_version_id=cid))
     try:
         creator_caption.generate_for_content(cid)
@@ -713,6 +717,11 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
     _autopilot_last = time.time()
+    try:  # old autopilot drafts nobody reviewed -> archived (never deleted)
+        creator_autoclean.sweep(query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
+                                execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p))
+    except Exception:
+        pass
     return creator_autopilot.run(
         query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),

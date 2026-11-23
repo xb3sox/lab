@@ -34,6 +34,33 @@ class BuildHtml(unittest.TestCase):
         self.assertEqual(design.html_sha256(a), design.html_sha256(design.build_html("bold", "story", headline="x", stats=[["1", "a"]])))
         self.assertIn("width:1080px;height:1920px", a)
 
+    def test_short_headline_keeps_base_size(self):
+        self.assertIn("<h1 style='font-size:148px'>", design.build_html("bold", headline="x" * 20))
+        self.assertIn("<h1 style='font-size:132px'>",
+                      design.build_html("photo", headline="x" * 20, photo=b"\xff\xd8\xff"))
+        self.assertIn("<h1 style='font-size:148px'>", design.build_html("bold", headline="*" + "x" * 19 + "*"))
+
+    def test_110_char_headline_gets_smaller_font(self):
+        headline = "x" * 110
+        doc = design.build_html("bold", "feed", headline=headline)
+        self.assertIn("<h1 style='font-size:77px'>", doc)
+        self.assertNotIn("<h1 style='font-size:148px'>", doc)
+
+    def test_long_headline_has_floor(self):
+        doc = design.build_html("photo", "square", headline="x" * 300, photo=b"\xff\xd8\xff")
+        self.assertIn("<h1 style='font-size:64px'>", doc)
+
+    def test_long_body_shrinks_and_wraps_long_words(self):
+        doc = design.build_html("bold", headline="x", body="y" * 200)
+        self.assertIn("<p style='font-size:", doc)
+        self.assertNotIn("<p style='font-size:36px'>", doc)
+        self.assertIn("overflow-wrap:anywhere", doc)
+
+    def test_fit_output_is_deterministic(self):
+        kw = dict(headline="word " * 22, body="z" * 250)
+        a = design.build_html("bold", "square", **kw)
+        self.assertEqual(design.html_sha256(a), design.html_sha256(design.build_html("bold", "square", **kw)))
+
     def test_rejects_bad_input(self):
         for kw in ({"template": "nope"}, {"size": "huge"}, {"accent": "red;}body{x"}, {"template": "photo"}):
             args = {"template": "bold", "size": "feed", **kw}

@@ -126,12 +126,74 @@ def make_post(brand: dict, plan: dict, history: dict, *, write: Callable[..., di
 
 
 # ------------------------------------------------------------------ default writer (LLM)
+# Risky claims a post must never make. Regex fragments, matched case-insensitively with word
+# boundaries; extend freely. "number followed by %" is handled separately (needs brand facts).
+BANNED = [
+    r"guarantee[sd]?", r"guaranteeing", r"100\s*%", r"risk[- ]free",
+    r"\$", r"free money", r"get rich", r"make money fast", r"passive income",
+    r"cures?", r"cured", r"diagnos(?:e|es|ed|is)", r"treats? (?:cancer|diabetes|depression)",
+    r"legal advice", r"medical advice",
+]
+MAX_LEN = {"x": 260, "linkedin": 1200, "instagram": 600}
+DEFAULT_LEN = 600
+_PCT = r"(\d+(?:[.,]\d+)?)\s*%"
+
+
+def _banned_re():
+    import re
+    parts = [(rf"(?<!\w){b}(?!\w)" if b[0].isalnum() else rf"(?:{b})") for b in BANNED]
+    return re.compile("|".join(parts), re.I)
+
+
+def max_len(network: str) -> int:
+    return MAX_LEN.get((network or "").lower(), DEFAULT_LEN)
+
+
+def clip(text: str, limit: int) -> str:
+    """Cut to ``limit`` chars on a word boundary, no dangling punctuation."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if not text[limit].isspace() and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:-–—").strip()
+
+
+def check_claims(post: dict, facts=()) -> None:
+    """Raise ValueError when title/script/headline carry a banned or invented claim."""
+    import re
+    blob = " ".join(str(post.get(k) or "") for k in ("title", "headline", "script"))
+    hit = _banned_re().search(blob)
+    if hit:
+        raise ValueError(f"banned claim: {hit.group(0).strip()!r}")
+    allowed = {n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)?", " ".join(map(str, facts or ())))}
+    for m in re.finditer(_PCT, blob):
+        if m.group(1).replace(",", ".") not in allowed:
+            raise ValueError(f"invented stat: {m.group(0)!r}")
+
+
+def _plan_facts(brand: dict) -> list[str]:
+    plan = brand.get("plan") or {}
+    return [str(f) for f in (plan.get("facts") or []) if str(f).strip()]
+
+
 def build_prompt(brand: dict, pillar: str, network: str, fmt: str, avoid: list[str]) -> list[dict]:
     tone = brand.get("tone") or "clear, friendly, specific"
     rules = ("Return ONLY JSON: {\"title\": str (max 80 chars, the hook), \"headline\": str "
              "(max 8 words, wrap ONE key word in *stars*), \"script\": str (the post text, "
-             "max 600 chars, no hashtags)}. No prices, no guarantees, no medical or legal claims, "
-             "no made-up numbers or quotes.")
+             f"max {max_len(network)} chars, no hashtags)}}. No prices, no guarantees, no medical "
+             "or legal claims, no made-up numbers or quotes.")
+    facts = _plan_facts(brand)
+    if facts:
+        rules += " The ONLY numbers or statistics you may use are in these facts: " + "; ".join(facts) + "."
+    else:
+        rules += " Use no numbers or percentages at all."
+    kit = brand.get("kit") or {}
+    if kit.get("cta"):
+        rules += f" End with this call to action: {kit['cta']}."
+    if kit.get("tag"):
+        rules += f" Brand tag line for context: {kit['tag']}."
     user = (f"Brand: {brand.get('name')}. Topic pillar: {pillar}. Network: {network}. "
             f"Format: {fmt}. Write one fresh post.")
     if avoid:
@@ -140,25 +202,42 @@ def build_prompt(brand: dict, pillar: str, network: str, fmt: str, avoid: list[s
             {"role": "user", "content": user}]
 
 
-def parse_post(text: str) -> dict:
+def parse_post(text: str, network: str | None = None, facts=()) -> dict:
     import json
     import re
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
         raise ValueError("writer returned no JSON")
-    data = json.loads(m.group(0))
+    try:
+        data = json.loads(m.group(0))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"writer returned bad JSON: {exc.msg}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("writer returned no object")
     title = " ".join(str(data.get("title") or "").split())[:120]
     if not title:
         raise ValueError("writer returned no title")
-    return {"title": title,
+    post = {"title": title,
             "headline": " ".join(str(data.get("headline") or title).split())[:120],
-            "script": str(data.get("script") or "").strip()[:2000]}
+            "script": str(data.get("script") or "").strip()}
+    check_claims(post, facts)
+    post["script"] = clip(post["script"], max_len(network) if network else 2000)
+    return post
 
 
 def llm_writer(chat: Callable[[list[dict]], str]) -> Callable[..., dict]:
-    """Wrap a ``chat(messages) -> text`` call into the ``write`` contract of make_post."""
+    """Wrap a ``chat(messages) -> text`` call into the ``write`` contract of make_post.
+
+    One retry (2 chat calls max) when the reply is unparseable or trips the claims guard."""
     def write(brand, pillar, network, fmt, avoid=()):
-        return parse_post(chat(build_prompt(brand, pillar, network, fmt, list(avoid))))
+        msgs = build_prompt(brand, pillar, network, fmt, list(avoid))
+        facts = _plan_facts(brand)
+        try:
+            return parse_post(chat(msgs), network, facts)
+        except ValueError as exc:
+            retry = msgs + [{"role": "user", "content":
+                             f"That draft was rejected ({exc}). Write a different post that follows every rule."}]
+            return parse_post(chat(retry), network, facts)
     return write
 
 

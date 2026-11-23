@@ -64,6 +64,36 @@ def _headline(text: str) -> str:
     return "".join(out).replace("\n", "<br>")
 
 
+# Headline/body auto-fit. Each row is (max characters, share of the base size); text longer
+# than the last row keeps the last share. Characters are counted after stripping the `*` accent
+# markers. Results never go below the floor. Tables are fixed, so the same input gives the same px.
+HEADLINE_BASE = {"bold": 148, "photo": 132}
+HEADLINE_FLOOR_PX = 64
+HEADLINE_STEPS = {
+    "feed": ((20, 1.00), (40, 0.84), (60, 0.70), (80, 0.60), (110, 0.52)),
+    "square": ((20, 1.00), (40, 0.80), (60, 0.66), (80, 0.56), (110, 0.48)),
+    "story": ((20, 1.00), (40, 0.88), (60, 0.76), (80, 0.66), (110, 0.58)),
+}
+BODY_BASE_PX = 36
+BODY_FLOOR_PX = 26
+BODY_STEPS = {
+    "feed": ((80, 1.00), (160, 0.86), (240, 0.74), (320, 0.64)),
+    "square": ((80, 1.00), (140, 0.86), (200, 0.74), (260, 0.64)),
+    "story": ((80, 1.00), (160, 0.90), (240, 0.80), (320, 0.70)),
+}
+
+
+def fit_px(text: str, base: int, floor: int, steps) -> int:
+    """Font-size in px for text: base for short text, stepped down for long text, never under floor."""
+    n = len((text or "").replace("*", ""))
+    share = steps[-1][1]
+    for limit, step_share in steps:
+        if n <= limit:
+            share = step_share
+            break
+    return max(floor, round(base * share))
+
+
 BASE_CSS = """
 *{margin:0;box-sizing:border-box}
 body{width:%(w)dpx;height:%(h)dpx;background:#0d0f0e;color:#f2efe8;font-family:'Sans',sans-serif;
@@ -72,9 +102,9 @@ body{width:%(w)dpx;height:%(h)dpx;background:#0d0f0e;color:#f2efe8;font-family:'
 .tag{display:inline-flex;gap:12px;align-items:center;font-size:24px;font-weight:600;letter-spacing:.14em;
  text-transform:uppercase;color:var(--a)}
 .tag i{width:12px;height:12px;border-radius:50%%;background:var(--a);box-shadow:0 0 20px var(--a)}
-h1{font-family:'Serif',serif;font-weight:400;line-height:.92;letter-spacing:-.02em}
+h1{font-family:'Serif',serif;font-weight:400;line-height:.92;letter-spacing:-.02em;overflow-wrap:anywhere}
 h1 em{color:var(--a)}
-p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px}
+p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px;overflow-wrap:anywhere}
 .cards{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:20px}
 .c{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:28px;padding:32px}
 .c b{display:block;font-size:64px;font-weight:800;letter-spacing:-.03em}
@@ -89,14 +119,14 @@ BOLD_CSS = """
 .glow{position:absolute;width:900px;height:900px;border-radius:50%;filter:blur(120px);opacity:.5}
 .g1{background:var(--a);top:-380px;right:-300px}.g2{background:#2f6bff;bottom:-500px;left:-360px;opacity:.3}
 .grain{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:4px 4px}
-h1{margin-top:80px;font-size:148px} p{margin-top:48px}
+h1{margin-top:80px} p{margin-top:48px}
 .cards{margin-top:auto}.cta{margin-top:56px}
 """
 
 PHOTO_CSS = """
 .bg{position:absolute;inset:0;background-size:cover;background-position:center}
 .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.55) 0%,rgba(13,15,14,0) 30%,rgba(13,15,14,.35) 45%,rgba(13,15,14,.92) 68%)}
-h1{margin-top:auto;font-size:132px} p{margin-top:36px}
+h1{margin-top:auto} p{margin-top:36px}
 .cards{margin-top:48px}.cta{margin-top:48px}
 """
 
@@ -117,6 +147,8 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
     if template == "photo" and not photo:
         raise DesignError("template 'photo' needs photo_asset_id")
     w, h = SIZES[size]
+    head_px = fit_px(headline, HEADLINE_BASE[template], HEADLINE_FLOOR_PX, HEADLINE_STEPS[size])
+    body_px = fit_px(body, BODY_BASE_PX, BODY_FLOOR_PX, BODY_STEPS[size])
     stats = [s for s in (stats or [])[:3] if isinstance(s, (list, tuple)) and len(s) == 2]
     cards = ("<div class='cards'>" + "".join(f"<div class='c'><b>{_e(v)}</b><span>{_e(l)}</span></div>"
                                               for v, l in stats) + "</div>") if stats else ""
@@ -133,8 +165,8 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
             + (f"<img class='logo' alt='' src='{logo}'>" if logo and logo.startswith("data:image/png;base64,") else "")
             + "<div class='wrap'>"
             + (f"<div class='tag'><i></i>{_e(tag)}</div>" if tag else "")
-            + f"<h1>{_headline(headline)}</h1>"
-            + (f"<p>{_e(body)}</p>" if body else "")
+            + f"<h1 style='font-size:{head_px}px'>{_headline(headline)}</h1>"
+            + (f"<p style='font-size:{body_px}px'>{_e(body)}</p>" if body else "")
             + cards + cta_html + "</div></body></html>")
 
 
