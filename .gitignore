@@ -39,3 +39,6 @@ allure-report/
 .zcode/
 
 
+
+# local Claude Code preview config (per machine)
+.claude/launch.json

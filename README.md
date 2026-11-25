@@ -10,7 +10,8 @@ this host.
 
 ## State at handoff (verified 2026-11-22 04:20, re-verify before trusting)
 
-**Update 2026-11-25 (branch `feat/lab-ui`, pushed, not merged to `main`):** content-factory gained
+**Update 2026-11-25 (`main` on GitHub is now the only branch and the default; `feat/lab-ui` and
+`agent/creatoros-lite` were fast-forwarded into it and deleted):** content-factory gained
 autopilot, Telegram one-tap approval and the new web app at `https://factory.lab.internal/app/`
 (detail: `docs/CONTENT.md` → Autopilot / Web app). Deployed and smoke-tested: `/app/`,
 `/api/home`, `/api/review` 200; cross-site cookie writes 403. Autopilot is **off** for every brand.
@@ -164,7 +165,7 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 0. **Autopilot go-live (user):** set each brand's Buffer channel ids (`plan.buffer_channels`) or its
    text posts fail closed; turn autopilot on per brand in Brands, starting in practice mode
    (`dry_run`); optionally add `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (free) to
-   `compose/apps/content-factory/.env`. Then merge `feat/lab-ui` into `main`. Small leftovers from
+   `compose/apps/content-factory/.env`. Small leftovers from
    `docs/reviews/2026-11-23-factory-web-review.md`: a Postgres-backed test for the `/api/*` SQL, and
    a check of `/app/` with real data at browser zoom and phone width.
 1. **ComfyUI migration** — 2026-11-23: a fresh container's first-start `pip install` pulled
