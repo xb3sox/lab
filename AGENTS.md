@@ -57,7 +57,9 @@ whole of ARCHITECTURE/OPERATIONS/CONTENT/MEDIA to answer one question.
   Never edit workflows in the n8n UI — that is how drift starts.
 - content-factory auth is `x-api-key` (or the `cf_token` cookie set out of band), never `?token=`:
   the query form was removed because it leaked the token into logs and browser history. `/health` and
-  `/health/comfy` are the only unauthenticated routes.
+  `/health/comfy` are the only unauthenticated routes. Cookie-authenticated writes must be same-origin
+  (`_same_origin` in `main.py`): sibling `*.lab.internal` sites are same-site, so `SameSite` alone
+  would let them approve posts.
 - Gate vhosts without app-level auth at Caddy: `n8n` (except `/webhook/*`, which carries its own
   `x-verify-key`) and `watch` are behind the `(lab-auth)` snippet in `config/caddy/auth.caddyfile`.
   Gate new tenants the same way instead of trusting the app's default login. n8n must keep a claimed

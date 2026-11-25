@@ -10,6 +10,13 @@ this host.
 
 ## State at handoff (verified 2026-11-22 04:20, re-verify before trusting)
 
+**Update 2026-11-25 (branch `feat/lab-ui`, pushed, not merged to `main`):** content-factory gained
+autopilot, Telegram one-tap approval and the new web app at `https://factory.lab.internal/app/`
+(detail: `docs/CONTENT.md` → Autopilot / Web app). Deployed and smoke-tested: `/app/`,
+`/api/home`, `/api/review` 200; cross-site cookie writes 403. Autopilot is **off** for every brand.
+Docker Desktop was found stopped on 2026-11-25 (whole lab down) and restarted; 19 containers came
+back. GitHub Actions do not start (account billing), so CI is not a gate right now.
+
 - 21 lab-managed containers in 4 compose projects (core, work, heavy, apps): 18 running + 3 parked (twenty x2, comfyui), plus foreign ones (e.g. turbostarter-db-1)
   (`turbostarter-*`, outside this repo, not managed here); none unhealthy; only Caddy publishes lab ports.
 - 12 Caddy sites, **12 live vhosts**: `lab` 200, `kuma` 302, `vault` 200, `n8n` **401** (Caddy
@@ -77,7 +84,7 @@ by container name. Expected codes are the live baseline (see `docs/OPERATIONS.md
 | LiteLLM | https://llm.lab.internal | 401 (HTTP basic auth) |
 | ComfyUI | https://comfy.lab.internal | 401 (HTTP basic auth) |
 | n8n | https://n8n.lab.internal | 200 |
-| content-factory | https://factory.lab.internal | 401 (API token; see endpoints) |
+| content-factory | https://factory.lab.internal | 401 (API token; see endpoints); web app at `/app/` |
 | Twenty (CRM) | https://twenty.lab.internal | 200 (`twenty` + `twenty-worker`, DB `twenty`) |
 | SearXNG | https://search.lab.internal | 200 (private metasearch) |
 | Umami | https://stats.lab.internal | 307 (DB `umami`) |
@@ -154,6 +161,12 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
 
 ## Open work, in priority order
 
+0. **Autopilot go-live (user):** set each brand's Buffer channel ids (`plan.buffer_channels`) or its
+   text posts fail closed; turn autopilot on per brand in Brands, starting in practice mode
+   (`dry_run`); optionally add `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (free) to
+   `compose/apps/content-factory/.env`. Then merge `feat/lab-ui` into `main`. Small leftovers from
+   `docs/reviews/2026-11-23-factory-web-review.md`: a Postgres-backed test for the `/api/*` SQL, and
+   a check of `/app/` with real data at browser zoom and phone width.
 1. **ComfyUI migration** — 2026-11-23: a fresh container's first-start `pip install` pulled
    `av` 17 / `transformers` 5 (both break ComfyUI 0.3.77); the entrypoint now caps them, and
    `--disable-pinned-memory` stops it pinning ~19 GB of the 20 GB WSL RAM (that crashed the Docker
@@ -187,8 +200,9 @@ quickstart** (API cookbook). Guards and limits for `/ingest` and the review UI: 
    `DATABASE_URL`, so there is no spend store to cap, and `DEEPSEEK_API_KEY`/`GEMINI_API_KEY` are
    unset, so there are no paid calls to limit. When a cloud key lands: add a `litellm` DB +
    `DATABASE_URL`, restart litellm, then set `max_budget`.
-7. **Tests**: the gate (`scripts/selftest.ps1`, 8 checks) is the only regression net; API-level pytest
-   is still missing.
+7. **Tests**: `scripts/selftest.ps1` is the change gate (pre-push hook). Unit suites: content-factory
+   pytest (1624 tests, 2026-11-23) and `apps/factory-web` Vitest (28). Still missing: tests that run
+   the API's SQL against a real Postgres.
 8. **Assembly lane (Remotion)** — `sfx.py` + `beat.py` shipped 2026-11-21 (detail: `docs/MEDIA.md` →
    Motion-lane sound). The open part: assembly needs Node inside the same content-factory image — decide
    it at the next rebuild. Keep both modules in that Dockerfile's `COPY` or the service crash-loops.

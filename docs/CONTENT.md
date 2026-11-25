@@ -343,7 +343,8 @@ Keep as **columns/rows**, not services:
 
 **In:** Command Center (real counts) · Content Pipeline (ideation→approval→scheduled) · Opportunity
 score (heuristic, labelled) · Assets + Rights · Cost per post · Publish via Buffer MCP.
-**Greyed, explicitly "not connected":** reach/followers/revenue charts, inbox replies, autopilot.
+**Greyed, explicitly "not connected":** reach/followers/revenue charts, inbox replies. (Autopilot
+shipped 2026-11-23, see Autopilot below.)
 
 ### Build order
 
@@ -369,6 +370,36 @@ approval, so a draft edited after approval is never scheduled. `GET /creator/aut
 config. Publishing is live since 2026-11-23 (`PUBLISH_DRY_RUN=0`, Buffer); every post still needs the
 human approval above. Emergency stop: `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env`, then
 recreate content-factory.
+
+### Autopilot (2026-11-23)
+`autopilot.py`, run by the same 5-minute tick, at most once per `AUTOPILOT_EVERY_S` (default 3600).
+A Postgres claim (`autopilot_state`) stops duplicate runs across processes. Each brand with
+`plan.autopilot=true` gets at most one new post per run, up to `plan.per_day` per local day
+(`SCHEDULE_TZ`) and while fewer than `plan.max_queue` posts wait. The writer (`AUTOPILOT_MODEL`,
+default `local-fast`) is checked for banned claims and per-network length; near-repeats of the last 60
+posts are skipped. Visuals use free sources only (Pexels → Pixabay → Cloudflare Workers AI), never
+ComfyUI or a paid lane. `plan.dry_run=true` (the default) stores `ideation`, which cannot be approved.
+Every post still lands in Review; nothing publishes without a human. Each run is logged in
+`autopilot_run` (`GET /creator/autopilot/log`); `POST /creator/autopilot/run` forces one.
+`autoclean.py` archives (never deletes) autopilot drafts left in review more than 7 days.
+Stop everything: `AUTOPILOT_PAUSED=1` in the factory `.env`, then recreate content-factory.
+Text posts need `plan.buffer_channels` per brand: with more than one brand and no mapping, publishing
+fails closed.
+
+### Telegram one-tap approval (2026-11-23)
+`tgapprove.py` (`TELEGRAM_APPROVE`, default `1`): each new autopilot post is sent to the owner chat
+with Approve / Reject buttons. Only `TELEGRAM_CHAT_ID` can decide; button data is HMAC-signed and
+single-use; the decision goes through the same approval path as the web buttons.
+
+### Web app at `/app/` (2026-11-23)
+`apps/factory-web` (Vite, React, TypeScript, Tailwind v4, shadcn/ui) is built inside the factory
+image and served by `spa.py` at `https://factory.lab.internal/app/`, behind the same `cf_token`
+cookie. Pages: Home, Review, Brands, Design, Assets, Pipeline; data from `webapi.py`
+(`/api/home`, `/api/review`). The old `/creator` pages stay. Cookie-authenticated writes must be
+same-origin (`Origin`/`Referer` = `Host`), else 403; `x-api-key` callers are exempt.
+Develop with sample data: `npm --prefix apps/factory-web run dev:mock` (port 5173, `/app/`);
+tests: `npm --prefix apps/factory-web test`. Look: warm neutrals, ink buttons, one moss accent for
+"needs you"; no card grids, glow, blur or entrance animations.
 
 ## Decisions
 

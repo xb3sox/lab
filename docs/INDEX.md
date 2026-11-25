@@ -8,6 +8,7 @@ open the one row that matches the job and read that section, not the whole file.
 | restore the host, touch networks/data layout, understand a trap | `ARCHITECTURE.md` → the matching Step / "Known traps" row | all of it |
 | run a phase and prove it, bump an image, read the CVE ledger | `OPERATIONS.md` → Verification ledger / Setup matrix / Image CVE ledger | all of it |
 | change the CreatorOS pipeline, an API body, publishing | `CONTENT.md` → the section for that endpoint/step | all of it |
+| change autopilot, Telegram approval or the `/app/` web app | `CONTENT.md` → Autopilot · Telegram one-tap approval · Web app | all of it |
 | touch motion/music/TTS/lipsync/upscale lanes | `MEDIA.md` → that lane only | all of it |
 | add/remove an MCP server, skill, CLI probe, or run e2e | `AGENT-TOOLING.md` → capability matrix / that surface | all of it |
 | secure, back up, restore, or audit permissions | `AGENTS.md` → Secrets · Backups · Verify | — |
