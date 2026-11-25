@@ -1,13 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import {
-  ArrowRight, Bot, CalendarClock, CheckCircle2, CircleDashed, Inbox, Layers, Loader2, Play, Send, Sparkles,
-  Wallet, XCircle,
-} from 'lucide-react'
+import { ArrowRight, Bot, Inbox, Loader2, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useResource, useTitle } from '@/lib/hooks'
-import { greeting, money, networkLabel, timeAgo } from '@/lib/format'
+import { money, networkLabel, timeAgo } from '@/lib/format'
 import type { Activity, AutopilotReport, AutopilotState, HomeBrand, HomeData } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Page, TopBar, useReviewCount } from '@/components/layout/AppShell'
@@ -22,55 +19,36 @@ import {
 
 const STATE: Record<AutopilotState, { label: string; cls: string; hint: string }> = {
   on: {
-    label: 'On',
-    cls: 'bg-primary text-primary-foreground',
+    label: 'Autopilot on',
+    cls: 'text-brand-ink',
     hint: 'Makes posts on its own. Each one waits for you in Review.',
   },
   dry_run: {
-    label: 'Dry run',
-    cls: 'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200',
-    hint: 'Practice mode: makes ideas only. Nothing can be approved or posted.',
+    label: 'Practice mode',
+    cls: 'text-warning',
+    hint: 'Makes ideas only. Nothing can be approved or posted.',
   },
-  off: { label: 'Off', cls: 'bg-secondary text-muted-foreground', hint: 'Not making posts. Turn it on in Brands.' },
+  off: { label: 'Autopilot off', cls: 'text-muted-foreground', hint: 'Not making posts. Turn it on in Brands.' },
 }
 
 const OUTCOME: Record<string, string> = { made: 'Made a post', skipped: 'Skipped', failed: 'Something went wrong' }
 
-function Kpi({
-  label, value, note, icon: Icon, off, highlight, to,
-}: {
-  label: string
-  value: string
-  note: string
-  icon: typeof Inbox
-  off?: boolean
-  highlight?: boolean
-  to?: string
-}) {
-  const body = (
-    <Card
-      className={cn(
-        'h-full gap-3 px-4 py-4 shadow-none transition-colors',
-        highlight && 'border-primary/40 bg-brand-soft/40',
-        to && 'hover:border-foreground/20',
-      )}
-    >
-      <div className="flex items-center justify-between text-muted-foreground">
-        <span className="text-xs font-medium">{label}</span>
-        <Icon className="size-4" aria-hidden="true" />
-      </div>
-      <div>
-        <p className={cn('text-2xl font-semibold tracking-tight tabular-nums', off && 'text-muted-foreground')}>{value}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">{off ? 'not connected' : note}</p>
-      </div>
-    </Card>
-  )
-  return to ? (
-    <Link to={to} className="block rounded-xl">
-      {body}
-    </Link>
-  ) : (
-    body
+/** One figure in the numbers strip: label, value, and a link when there is somewhere to go. */
+function Figure({ label, value, off, to }: { label: string; value: string; off?: boolean; to?: string }) {
+  const shown = off ? '—' : value
+  return (
+    <div className="min-w-0">
+      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn('mt-0.5 text-lg font-semibold tracking-tight tabular-nums', off && 'text-muted-foreground')}>
+        {to && !off ? (
+          <Link to={to} className="rounded-sm underline-offset-4 hover:underline">
+            {shown}
+          </Link>
+        ) : (
+          shown
+        )}
+      </dd>
+    </div>
   )
 }
 
@@ -142,73 +120,68 @@ function RunNow({ brand, onDone }: { brand: HomeBrand; onDone: () => void }) {
   )
 }
 
-function BrandCard({ brand, onRan, lastRunFailed }: { brand: HomeBrand; onRan: () => void; lastRunFailed: boolean }) {
+/** One brand per row: who, mode, pace, what waits, what happened last, and the one action. */
+function BrandRow({ brand, onRan, lastRunFailed }: { brand: HomeBrand; onRan: () => void; lastRunFailed: boolean }) {
   const s = STATE[brand.state]
   const last = brand.last_run
   return (
-    <Card className="gap-4 px-5 py-5 shadow-none">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <BrandBadge name={brand.name} accent={brand.accent} className="border-transparent bg-transparent px-0 text-sm font-semibold" />
-          <p className="mt-1 text-xs text-muted-foreground">{s.hint}</p>
+    <li className="grid gap-x-6 gap-y-2 px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <BrandBadge name={brand.name} accent={brand.accent} className="text-sm font-semibold" />
+          <span className={cn('shrink-0 text-xs font-medium', s.cls)} title={s.hint}>
+            {s.label}
+          </span>
         </div>
-        <span className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold', s.cls)}>{s.label}</span>
-      </div>
-      <dl className="grid grid-cols-2 gap-3 text-sm">
-        <div>
-          <dt className="text-xs text-muted-foreground">Posts per day</dt>
-          <dd className="font-medium tabular-nums">{brand.per_day}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Waiting for you</dt>
-          <dd className="font-medium tabular-nums">
-            {brand.waiting ? (
-              <Link to="/review" className="underline-offset-4 hover:underline">
-                {brand.waiting}
-              </Link>
-            ) : (
-              0
-            )}
-          </dd>
-        </div>
-      </dl>
-      <div className="flex items-end justify-between gap-3 border-t pt-4">
-        <p className="min-w-0 text-xs text-muted-foreground">
-          {last ? (
-            <>
-              <span className="font-medium text-foreground">{OUTCOME[last.outcome] ?? last.outcome}</span>
-              {' · '}
-              {timeAgo(last.at)}
-              {last.detail && <span className="mt-0.5 block truncate" title={last.detail}>{last.detail}</span>}
-            </>
-          ) : lastRunFailed ? (
-            'Last run could not load'
+        <p className="mt-1 text-xs text-muted-foreground">
+          {brand.per_day} a day
+          {' · '}
+          {brand.waiting ? (
+            <Link to="/review" className="font-medium text-foreground underline-offset-4 hover:underline">
+              {brand.waiting} waiting
+            </Link>
           ) : (
-            'No run yet'
+            'none waiting'
           )}
         </p>
+      </div>
+      <p className="min-w-0 text-xs text-muted-foreground">
+        {last ? (
+          <>
+            <span className="text-foreground">{OUTCOME[last.outcome] ?? last.outcome}</span>
+            {' · '}
+            <time dateTime={last.at ?? undefined}>{timeAgo(last.at)}</time>
+            {last.detail && <span className="mt-0.5 block truncate" title={last.detail}>{last.detail}</span>}
+          </>
+        ) : lastRunFailed ? (
+          'Last run could not load'
+        ) : (
+          s.hint
+        )}
+      </p>
+      <div className="md:justify-self-end">
         <RunNow brand={brand} onDone={onRan} />
       </div>
-    </Card>
+    </li>
   )
 }
 
-function activityLine(a: Activity): { icon: typeof Inbox; tone: string; text: string } {
+function activityLine(a: Activity): { tone: string; text: string } {
   const title = a.title ? `“${a.title}”` : 'a post'
   if (a.type === 'approval') {
     return a.outcome === 'approved'
-      ? { icon: CheckCircle2, tone: 'text-success', text: `You approved ${title}` }
-      : { icon: XCircle, tone: 'text-muted-foreground', text: `You rejected ${title}` }
+      ? { tone: '', text: `You approved ${title}` }
+      : { tone: 'text-muted-foreground', text: `You rejected ${title}` }
   }
   if (a.type === 'publication') {
     const where = a.detail ? ` on ${networkLabel(a.detail)}` : ''
-    if (a.outcome === 'confirmed') return { icon: Send, tone: 'text-success', text: `Posted ${title}${where}` }
-    if (a.outcome === 'failed') return { icon: XCircle, tone: 'text-destructive', text: `Could not post ${title}${where}` }
-    return { icon: CalendarClock, tone: 'text-foreground', text: `Scheduled ${title}${where}` }
+    if (a.outcome === 'confirmed') return { tone: '', text: `Posted ${title}${where}` }
+    if (a.outcome === 'failed') return { tone: 'text-destructive', text: `Could not post ${title}${where}` }
+    return { tone: '', text: `Scheduled ${title}${where}` }
   }
-  if (a.outcome === 'made') return { icon: Sparkles, tone: 'text-brand-ink', text: `Autopilot made a post${a.brand ? ` for ${a.brand}` : ''}` }
-  if (a.outcome === 'failed') return { icon: XCircle, tone: 'text-destructive', text: `Autopilot hit a problem${a.brand ? ` for ${a.brand}` : ''}` }
-  return { icon: CircleDashed, tone: 'text-muted-foreground', text: `Autopilot skipped${a.brand ? ` ${a.brand}` : ''}` }
+  if (a.outcome === 'made') return { tone: '', text: `Autopilot made a post${a.brand ? ` for ${a.brand}` : ''}` }
+  if (a.outcome === 'failed') return { tone: 'text-destructive', text: `Autopilot hit a problem${a.brand ? ` for ${a.brand}` : ''}` }
+  return { tone: 'text-muted-foreground', text: `Autopilot skipped${a.brand ? ` ${a.brand}` : ''}` }
 }
 
 function ActivityList({ items, failed, onRetry }: { items: Activity[]; failed: boolean; onRetry: () => void }) {
@@ -216,46 +189,35 @@ function ActivityList({ items, failed, onRetry }: { items: Activity[]; failed: b
     return <ErrorState message="Recent activity could not load." onRetry={onRetry} />
   }
   if (!items.length) {
-    return <p className="rounded-xl border border-dashed px-4 py-8 text-center text-muted-foreground">Nothing has happened yet today.</p>
+    return <p className="py-6 text-muted-foreground">Nothing has happened yet today.</p>
   }
   return (
-    <Card className="gap-0 py-1 shadow-none">
-      <ol>
-        {items.map((a, i) => {
-          const { icon: Icon, tone, text } = activityLine(a)
-          return (
-            <li key={i} className="flex items-start gap-3 border-b px-4 py-3 last:border-b-0">
-              <Icon className={cn('mt-0.5 size-4 shrink-0', tone)} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate">{text}</p>
-                {a.type === 'autopilot' && a.detail && <p className="truncate text-xs text-muted-foreground">{a.detail}</p>}
-              </div>
-              <time className="shrink-0 text-xs text-muted-foreground tabular-nums" dateTime={a.at ?? undefined}>
-                {timeAgo(a.at)}
-              </time>
-            </li>
-          )
-        })}
-      </ol>
-    </Card>
+    <ol className="divide-y border-y">
+      {items.map((a, i) => {
+        const { tone, text } = activityLine(a)
+        return (
+          <li key={i} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-4 py-2.5">
+            <time className="pt-px text-xs text-muted-foreground tabular-nums" dateTime={a.at ?? undefined}>
+              {timeAgo(a.at)}
+            </time>
+            <div className="min-w-0">
+              <p className={cn('truncate', tone)}>{text}</p>
+              {a.type === 'autopilot' && a.detail && <p className="truncate text-xs text-muted-foreground">{a.detail}</p>}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
 function HomeSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading">
-      <Skeleton className="h-8 w-64" />
-      <Skeleton className="mt-2 h-4 w-80" />
-      <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {Array.from({ length: 5 }, (_, i) => (
-          <Skeleton key={i} className="h-[104px] rounded-xl" />
-        ))}
-      </div>
-      <div className="mt-10 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-52 rounded-xl" />
-        ))}
-      </div>
+      <Skeleton className="h-7 w-72" />
+      <Skeleton className="mt-2 h-4 w-56" />
+      <Skeleton className="mt-8 h-16 w-full rounded-lg" />
+      <Skeleton className="mt-10 h-48 w-full rounded-xl" />
     </div>
   )
 }
@@ -284,40 +246,35 @@ export default function HomePage() {
         ) : loading && !data ? (
           <HomeSkeleton />
         ) : data ? (
-          <div className="animate-in fade-in duration-300">
+          <div>
             {data.errors.length ? (
               <DataAlert className="mb-6" onRetry={reload}>
                 Could not load {errorList(data.errors)}. What you see may be incomplete.
               </DataAlert>
             ) : null}
-            <section aria-labelledby="hello">
-              <h2 id="hello" className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-                {greeting()}.
-              </h2>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">
+            <section aria-labelledby="now">
+              <h2 id="now" className="text-xl font-semibold tracking-tight text-balance sm:text-2xl">
                 {waiting ? (
-                  <>
-                    <Link to="/review" className="font-medium text-foreground underline decoration-primary/60 decoration-2 underline-offset-4">
-                      {waiting} {waiting === 1 ? 'post waits' : 'posts wait'} for you
-                    </Link>
-                    .{' '}
-                  </>
+                  <Link to="/review" className="underline decoration-brand decoration-2 underline-offset-[6px] hover:decoration-[3px]">
+                    {waiting} {waiting === 1 ? 'post waits' : 'posts wait'} for your review
+                  </Link>
                 ) : (
-                  'Nothing waits for you right now. '
+                  'Nothing waits for your review'
                 )}
+              </h2>
+              <p className="mt-1.5 text-muted-foreground">
                 {data.kpis.scheduled ? `${data.kpis.scheduled} scheduled to go out.` : 'Nothing is scheduled yet.'}
               </p>
             </section>
 
-            <section aria-label="Today in numbers" className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <Kpi label="In pipeline" value={n(data.kpis.pipeline)} note="ideas to scheduled" icon={Layers} off={data.kpis.pipeline == null} to="/pipeline" />
-              <Kpi label="Waiting for you" value={n(waiting)} note="ready to review" icon={Inbox} off={waiting == null} highlight={!!waiting} to="/review" />
-              <Kpi label="Scheduled" value={n(data.kpis.scheduled)} note="queued to post" icon={CalendarClock} off={data.kpis.scheduled == null} />
-              <Kpi label="Published" value={n(data.kpis.published)} note="already live" icon={Send} off={data.kpis.published == null} />
-              <Kpi label="Spend this month" value={spendText(data.kpis.spend)} note="paid services" icon={Wallet} off={data.kpis.spend == null} />
-            </section>
+            <dl aria-label="Numbers" className="mt-8 grid grid-cols-2 gap-x-8 gap-y-4 border-y py-4 sm:flex sm:flex-wrap sm:gap-x-14">
+              <Figure label="In the pipeline" value={n(data.kpis.pipeline)} off={data.kpis.pipeline == null} to="/pipeline" />
+              <Figure label="Scheduled" value={n(data.kpis.scheduled)} off={data.kpis.scheduled == null} />
+              <Figure label="Published" value={n(data.kpis.published)} off={data.kpis.published == null} />
+              <Figure label="Spent this month" value={spendText(data.kpis.spend)} off={data.kpis.spend == null} />
+            </dl>
 
-            <section aria-labelledby="autopilot" className="mt-10">
+            <section aria-labelledby="autopilot" className="mt-12">
               <SectionTitle
                 id="autopilot"
                 aside={
@@ -335,15 +292,17 @@ export default function HomePage() {
                   Add a brand, then let autopilot draft posts for you to approve.
                 </EmptyState>
               ) : (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {data.brands.map((b) => (
-                    <BrandCard key={b.id} brand={b} onRan={reload} lastRunFailed={data.errors.includes('last_run')} />
-                  ))}
-                </div>
+                <Card className="gap-0 py-0">
+                  <ul className="divide-y">
+                    {data.brands.map((b) => (
+                      <BrandRow key={b.id} brand={b} onRan={reload} lastRunFailed={data.errors.includes('last_run')} />
+                    ))}
+                  </ul>
+                </Card>
               )}
             </section>
 
-            <section aria-labelledby="activity" className="mt-10">
+            <section aria-labelledby="activity" className="mt-12">
               <SectionTitle id="activity">Recent activity</SectionTitle>
               <ActivityList items={data.activity} failed={data.errors.includes('activity')} onRetry={reload} />
             </section>

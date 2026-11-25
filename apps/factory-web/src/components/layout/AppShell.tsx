@@ -37,7 +37,7 @@ function Mark({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        'grid size-7 shrink-0 place-items-center rounded-lg bg-brand text-[13px] font-extrabold text-[#18200a] shadow-[inset_0_-1px_0_rgba(0,0,0,.12)]',
+        'grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-[13px] font-bold text-background',
         className,
       )}
     >
@@ -131,7 +131,7 @@ function Sidebar({ collapsed, onToggle, count, status }: Count & { collapsed: bo
             >
               {({ isActive }) => (
                 <>
-                  <Icon className={cn('size-[18px] shrink-0', isActive ? 'text-brand-ink' : 'opacity-70')} aria-hidden="true" />
+                  <Icon className={cn('size-[18px] shrink-0', isActive ? 'text-foreground' : 'opacity-60')} aria-hidden="true" />
                   {collapsed ? <span className="sr-only">{label}</span> : <span>{label}</span>}
                   {to === '/review' && !collapsed && <CountBadge count={count} status={status} />}
                   {to === '/review' && collapsed && (status === 'error' || count) ? (
@@ -203,7 +203,7 @@ function MobileNav({ count, status }: Count) {
     <>
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="grid grid-cols-5">
           {main.map(({ to, label, icon: Icon, ...rest }) => (
@@ -218,9 +218,9 @@ function MobileNav({ count, status }: Count) {
                   )
                 }
               >
-                {({ isActive }) => (
+                {() => (
                   <>
-                    <Icon className={cn('size-5', isActive && 'text-brand-ink')} aria-hidden="true" />
+                    <Icon className="size-5" aria-hidden="true" />
                     {label}
                     {to === '/review' && status === 'error' ? (
                       <span
@@ -328,7 +328,7 @@ export function AppShell() {
 /** Sticky page bar: title, optional subtitle and the page's primary action. */
 export function TopBar({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b bg-background">
       <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
         <Mark className="md:hidden" />
         <div className="min-w-0 flex-1">

@@ -1,5 +1,5 @@
 import { forwardRef, useState, type CSSProperties } from 'react'
-import { Bot, Check, Expand, FileText, Loader2, X } from 'lucide-react'
+import { Check, Expand, Loader2, X } from 'lucide-react'
 import { accentSegments, timeAgo } from '@/lib/format'
 import type { ReviewItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -57,7 +57,7 @@ function MediaFrame({ item, onOpen }: { item: ReviewItem; onOpen: () => void }) 
           className={cn(r ? 'size-full object-cover' : 'h-auto max-h-[400px] w-full object-contain')}
         />
       )}
-      <span className="absolute right-2 bottom-2 grid size-8 place-items-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur transition-opacity group-hover/media:opacity-100 group-focus-visible/media:opacity-100">
+      <span className="absolute right-2 bottom-2 grid size-8 place-items-center rounded-md bg-black/70 text-white opacity-0 transition-opacity group-hover/media:opacity-100 group-focus-visible/media:opacity-100">
         <Expand className="size-4" aria-hidden="true" />
       </span>
     </button>
@@ -100,27 +100,32 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
       <Card
         className={cn(
           'gap-0 overflow-hidden py-0 shadow-none transition-[box-shadow,border-color]',
-          active ? 'border-primary/50 ring-[3px] ring-primary/15' : 'hover:border-foreground/15',
+          active ? 'border-foreground/40' : 'hover:border-foreground/20',
           pending && 'opacity-70',
         )}
       >
         <div className={cn('grid gap-5 p-4 sm:p-5', item.media && 'md:grid-cols-[minmax(0,400px)_minmax(0,1fr)]')}>
           {item.media && <MediaFrame item={item} onOpen={() => setPreview(true)} />}
           <div className="flex min-w-0 flex-col">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <BrandBadge name={item.brand} accent={accent} />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <BrandBadge name={item.brand} accent={accent} className="text-foreground" />
+              {item.network && <span aria-hidden="true">·</span>}
               <NetworkBadge network={item.network} />
               {!item.media && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-                  <FileText className="size-3" aria-hidden="true" /> Text
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Text only</span>
+                </>
               )}
               {item.autopilot && (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Bot className="size-3.5" aria-hidden="true" /> Autopilot
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>by autopilot</span>
+                </>
               )}
-              <span className="ml-auto text-xs text-muted-foreground">{timeAgo(item.created_at)}</span>
+              <time className="ml-auto" dateTime={item.created_at ?? undefined}>
+                {timeAgo(item.created_at)}
+              </time>
             </div>
             <h2 id={titleId} className="mt-3 text-[17px] leading-snug font-semibold tracking-tight text-balance">
               <Headline text={label} />

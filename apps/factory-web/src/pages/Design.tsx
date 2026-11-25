@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowRight, Loader2, Palette, Sparkles } from 'lucide-react'
+import { ArrowRight, Loader2, Palette } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { useResource, useTitle } from '@/lib/hooks'
 import { accentSegments } from '@/lib/format'
@@ -228,7 +228,7 @@ export default function DesignPage() {
                 )}
                 <div className="flex flex-wrap items-center gap-3 border-t pt-5">
                   <Button type="submit" disabled={busy} className="min-w-36">
-                    {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                    {busy ? <Loader2 className="animate-spin" /> : <Palette />}
                     {busy ? 'Making…' : 'Make design'}
                   </Button>
                   <span className="text-xs text-muted-foreground">Takes about 3 seconds. Free, made on this machine.</span>

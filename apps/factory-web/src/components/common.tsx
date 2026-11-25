@@ -19,10 +19,8 @@ export function EmptyState({
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col items-center rounded-xl border border-dashed px-6 py-14 text-center', className)}>
-      <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand-ink">
-        <Icon className="size-6" aria-hidden="true" />
-      </div>
+    <div className={cn('flex flex-col items-start rounded-xl border px-6 py-10', className)}>
+      <Icon className="mb-3 size-5 text-muted-foreground" aria-hidden="true" />
       <h2 className="text-base font-semibold">{title}</h2>
       {children && <div className="mt-1.5 max-w-sm text-muted-foreground">{children}</div>}
       {action && <div className="mt-5">{action}</div>}
@@ -89,10 +87,10 @@ export function errorList(codes: string[]): string {
 export function BrandBadge({ name, accent, className }: { name: string | null; accent?: string | null; className?: string }) {
   if (!name) return null
   return (
-    <span className={cn('inline-flex max-w-full items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs font-medium', className)}>
+    <span className={cn('inline-flex max-w-full items-center gap-1.5 text-xs font-medium', className)}>
       <span
         aria-hidden="true"
-        className="size-2 shrink-0 rounded-full bg-muted-foreground/50 ring-1 ring-black/10"
+        className="size-2 shrink-0 rounded-full bg-muted-foreground/50 ring-1 ring-foreground/10"
         style={accent ? { background: accent } : undefined}
       />
       <span className="truncate">{name}</span>
@@ -103,9 +101,7 @@ export function BrandBadge({ name, accent, className }: { name: string | null; a
 export function NetworkBadge({ network }: { network: string | null }) {
   if (!network) return null
   return (
-    <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-      {networkLabel(network)}
-    </span>
+    <span className="inline-flex items-center text-xs text-muted-foreground">{networkLabel(network)}</span>
   )
 }
 
@@ -120,7 +116,7 @@ export function Kbd({ children }: { children: ReactNode }) {
 export function SectionTitle({ children, aside, id }: { children: ReactNode; aside?: ReactNode; id?: string }) {
   return (
     <div className="mb-3 flex items-end justify-between gap-4">
-      <h2 id={id} className="text-[13px] font-semibold tracking-tight text-foreground">
+      <h2 id={id} className="text-[15px] font-semibold tracking-tight text-foreground">
         {children}
       </h2>
       {aside}

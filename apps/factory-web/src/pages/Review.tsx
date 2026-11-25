@@ -143,7 +143,7 @@ export function ReviewQueueView({
       <EmptyState
         icon={CheckCheck}
         title="All clear"
-        className="mx-auto max-w-2xl animate-in fade-in py-20"
+        className="mx-auto max-w-2xl py-20"
         action={
           <Button variant="outline" asChild>
             <Link to="/design">
@@ -196,7 +196,7 @@ export function ReviewQueueView({
       ) : (
         <ul className="grid gap-4" aria-label="Waiting for review">
           {visible.map((item, i) => (
-            <li key={item.key} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
+            <li key={item.key}>
               <ReviewCard
                 ref={(el) => {
                   if (el) refs.current.set(item.key, el)

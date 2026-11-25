@@ -13,65 +13,44 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { BrandEditor } from './brands/BrandEditor'
 
 function autopilotLabel(b: Brand): { text: string; cls: string } {
-  if (!b.plan?.autopilot) return { text: 'Autopilot off', cls: 'bg-secondary text-muted-foreground' }
-  if (b.plan.dry_run ?? true) return { text: 'Dry run', cls: 'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200' }
-  return { text: 'Autopilot on', cls: 'bg-primary text-primary-foreground' }
+  if (!b.plan?.autopilot) return { text: 'Autopilot off', cls: 'text-muted-foreground' }
+  if (b.plan.dry_run ?? true) return { text: 'Practice mode', cls: 'text-warning' }
+  return { text: 'Autopilot on', cls: 'text-brand-ink' }
 }
 
-function BrandCard({ brand, onEdit }: { brand: Brand; onEdit: () => void }) {
+/** One brand per row: swatch, name and voice, the plan in one line, and Edit. */
+function BrandRow({ brand, onEdit }: { brand: Brand; onEdit: () => void }) {
   const a = autopilotLabel(brand)
   const accent = brand.kit?.accent || null
   const nets = brand.plan?.networks ?? []
+  const perDay = brand.plan?.per_day ?? 0
+  const topics = brand.plan?.pillars?.length ?? 0
   return (
-    <Card className="group gap-0 overflow-hidden py-0 shadow-none transition-colors hover:border-foreground/20">
-      <div className="h-1.5" style={{ background: accent ?? 'var(--muted)' }} aria-hidden="true" />
-      <div className="flex flex-1 flex-col gap-4 p-5">
-        <div className="flex items-start gap-3">
-          <span
-            className="grid size-10 shrink-0 place-items-center rounded-lg text-sm font-bold text-[#18200a] ring-1 ring-black/10"
-            style={{ background: accent ?? 'var(--brand)' }}
-            aria-hidden="true"
-          >
-            {brand.name.slice(0, 1).toUpperCase()}
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[15px] font-semibold tracking-tight">{brand.name}</h2>
-            <p className="truncate text-[13px] text-muted-foreground">{brand.tone || 'No voice set'}</p>
-          </div>
-          <span className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold', a.cls)}>{a.text}</span>
-        </div>
-        <dl className="grid grid-cols-3 gap-3 text-[13px]">
-          <div>
-            <dt className="text-xs text-muted-foreground">Posts/day</dt>
-            <dd className="font-medium tabular-nums">{brand.plan?.per_day ?? 0}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Topics</dt>
-            <dd className="font-medium tabular-nums">{brand.plan?.pillars?.length ?? 0}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Colour</dt>
-            <dd className="font-mono text-xs leading-5">{accent ?? '—'}</dd>
-          </div>
-        </dl>
-        <div className="flex flex-wrap gap-1.5">
-          {nets.length ? (
-            nets.map((n) => (
-              <span key={n} className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-                {networkLabel(n)}
-              </span>
-            ))
-          ) : (
-            <span className="text-xs text-muted-foreground">No channels yet</span>
-          )}
-        </div>
-        <div className="mt-auto border-t pt-4">
-          <Button variant="outline" size="sm" onClick={onEdit} className="w-full sm:w-auto">
-            <Pencil /> Edit {brand.name}
-          </Button>
+    <li className="grid gap-x-6 gap-y-2 px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center">
+      <div className="flex min-w-0 items-start gap-3">
+        <span
+          className="mt-1 size-3.5 shrink-0 rounded-full ring-1 ring-foreground/15"
+          style={{ background: accent ?? 'var(--muted)' }}
+          title={accent ?? 'No brand colour'}
+          aria-hidden="true"
+        />
+        <div className="min-w-0">
+          <h2 className="truncate text-[15px] font-semibold tracking-tight">{brand.name}</h2>
+          <p className="truncate text-[13px] text-muted-foreground">{brand.tone || 'No voice set'}</p>
         </div>
       </div>
-    </Card>
+      <p className="min-w-0 text-xs text-muted-foreground md:pl-0 pl-6.5">
+        <span className={cn('font-medium', a.cls)}>{a.text}</span>
+        {' · '}
+        {perDay} a day · {topics} {topics === 1 ? 'topic' : 'topics'}
+        <span className="block truncate">{nets.length ? nets.map(networkLabel).join(', ') : 'No channels yet'}</span>
+      </p>
+      <div className="pl-6.5 md:justify-self-end md:pl-0">
+        <Button variant="outline" size="sm" onClick={onEdit} aria-label={`Edit ${brand.name}`}>
+          <Pencil /> Edit
+        </Button>
+      </div>
+    </li>
   )
 }
 
@@ -104,23 +83,19 @@ export default function BrandsPage() {
         {error && !data ? (
           <ErrorState message={error.message} onRetry={reload} />
         ) : loading && !data ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading">
-            {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-60 rounded-xl" />)}
-          </div>
+          <Skeleton className="h-56 w-full rounded-xl" aria-busy="true" aria-label="Loading" />
         ) : data && data.length === 0 ? (
           <EmptyState icon={Tags} title="No brands yet" action={<Button onClick={openNew}><Plus /> Add your first brand</Button>}>
             A brand holds its colours, voice, topics and where it posts.
           </EmptyState>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {(data ?? []).map((b) => (
-              <BrandCard
-                key={b.id}
-                brand={b}
-                onEdit={() => openEditor(b)}
-              />
-            ))}
-          </div>
+          <Card className="gap-0 py-0">
+            <ul className="divide-y">
+              {(data ?? []).map((b) => (
+                <BrandRow key={b.id} brand={b} onEdit={() => openEditor(b)} />
+              ))}
+            </ul>
+          </Card>
         )}
       </Page>
       <BrandEditor key={session} open={open} onOpenChange={setOpen} brand={editing} existingNames={(data ?? []).map((b) => b.name)} onSaved={reload} />
