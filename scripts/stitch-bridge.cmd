@@ -8,5 +8,5 @@ if "%STITCH_API_KEY%"=="" (
   echo stitch-bridge: STITCH_API_KEY is not set in the User environment 1>&2
   exit /b 78
 )
-npx -y mcp-remote@latest "https://stitch.googleapis.com/mcp" --header "X-Goog-Api-Key:%STITCH_API_KEY%"
+npx -y mcp-remote@0.16.7 "https://stitch.googleapis.com/mcp" --header "X-Goog-Api-Key:%STITCH_API_KEY%"
 exit /b %ERRORLEVEL%
