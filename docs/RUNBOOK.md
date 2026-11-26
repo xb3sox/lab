@@ -11,9 +11,9 @@ Contents: Wiring · Rebuild from bare Windows · Restore · Known traps · Chang
 
 | Network | Created by | Members | Internet |
 |---|---|---|---|
-| `core_edge` | first `up` of `compose/core` | caddy, uptime-kuma, vaultwarden, garage, n8n, litellm, ollama, content-factory, open-webui, searxng, tts, whisper-asr | yes |
-| `core_data` | first `up` of `compose/core` (`internal: true`) | postgres, redis, n8n, content-factory | **no** |
-| `core_render` | by hand: `docker network create core_render` | browserless, content-factory | yes (plain bridge) |
+| `core_edge` | first `up` of `compose/compose.yaml` | caddy, uptime-kuma, vaultwarden, garage, n8n, litellm, ollama, content-factory, open-webui, searxng, tts, whisper-asr | yes |
+| `core_data` | first `up` of `compose/compose.yaml` (`internal: true`) | postgres, redis, n8n, content-factory | **no** |
+| `core_render` | first `up` of `compose/compose.yaml` | browserless, content-factory | yes (plain bridge) |
 
 - content-factory is the only container on `core_render` + `core_data`; `lint` fails any other bridge and any non-`core_render` network on browserless.
 - `core_render` isolation is name isolation (no DNS for edge/data names), not a firewall.
@@ -56,12 +56,12 @@ Inputs: the repo (`git clone https://github.com/xb3sox/lab.git C:\lab`, or `git 
 | 4 | Data dirs: `models\ollama`, `media\content-factory`, `objects\data`, `objects\meta`, `whisper`, `open-webui`, `searxng`, `backups\staging`, `exports`, `reports\trivy` under `D:\lab-data`. Whisper model: `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin` -> `D:\lab-data\whisper\` (sha256 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) | all paths exist |
 | 5 | Secrets: `lab.ps1 secrets -Mode Decrypt -In <staging>\secrets-<stamp>.tar.gz.aes -Dest <dir>`, copy each file back to its path; re-apply the ACL recipe (`AGENTS.md`) to each | `.env` files exist in `compose\core`, `compose\work`, `compose\apps\{content-factory,searxng,open-webui}`; `auth.caddyfile`, `garage.toml` exist |
 | 6 | SearXNG live settings: restore `dir-searxng`, or regenerate from `config/searxng/settings.yml` replacing `ultrasecretkey` with `SEARXNG_SECRET` from its `.env` (never echo it), write `D:\lab-data\searxng\settings.yml` UTF-8 no BOM, ACL-lock | file exists (not a directory) |
-| 7 | `docker network create core_render` (only this one by hand) | `docker network ls` |
+| 7 | (networks are created by the first `up`; nothing by hand) | `docker network ls` |
 | 8 | Elevated: `scripts\admin\hosts-admin.ps1`, `scripts\admin\tailnet-firewall.ps1`; optional `rdp-lockdown.ps1 -Mode TailnetOnly`, `windows-rdp-harden.ps1` | hosts file has the 8 names on `127.0.0.1` |
 | 9 | Restore volumes + Postgres + host dirs ([Restore](#restore)) | drill-style counts match |
 | 10 | `lab.ps1 lint`, then `lab.ps1 up core` | 6 containers; `https://lab.internal/` 200 |
 | 11 | `lab.ps1 up work`; pull the 4 LiteLLM aliases: `docker exec ollama ollama pull` `qwen3.5:4b` (local), `qwen3:4b-instruct-2507-q4_K_M` (local-fast), `qwen2.5:0.5b` (local-tiny), `qwen3-embedding:0.6b` (embed) | `docker exec ollama nvidia-smi -L` shows the GPU |
-| 12 | Local builds, then the rest: `docker compose --project-directory C:\lab\compose\apps up -d --build content-factory whisper-asr open-webui`; `lab.ps1 up apps` | 15 containers, none unhealthy, ports only on caddy |
+| 12 | Local builds, then the rest: `docker compose --project-directory C:\lab\compose up -d --build content-factory whisper-asr open-webui`; `lab.ps1 up apps` | 15 containers, none unhealthy, ports only on caddy |
 | 13 | `lab.ps1 sync n8n` | `n8n workflows match the repo.` (3 workflows, each with `settings.errorWorkflow`) |
 | 14 | Kuma ([Monitoring setup](#monitoring-setup)); `lab.ps1 alerts` | all monitors UP |
 | 15 | Tasks: `lab.ps1 tasks` (lab-tick, lab-nightly), then register `lab-dns` by hand (below); Tailscale console: nameserver `100.83.176.115` for `lab.internal` + search domain | `Resolve-DnsName x.lab.internal` -> `100.83.176.115` |
@@ -100,7 +100,7 @@ $stamp = (Get-ChildItem $b -Filter 'pg-*.sql.gz' | Sort-Object LastWriteTime -De
 | What | How |
 |---|---|
 | Named volumes | per `core_caddy_data core_kumadata core_redisdata core_vaultdata work_n8ndata`: `docker volume create $v; docker run --rm -v "${v}:/data" -v "D:/lab-data/backups/staging:/backup:ro" alpine:3.21 tar xzf "/backup/vol-$v-$stamp.tar.gz" -C /data` (before the owning stack starts) |
-| Postgres | `docker compose --project-directory C:\lab\compose\core up -d postgres`; extract `pg-$stamp.sql.gz` with `tar.exe -xzf`; drop the lines `DROP ROLE IF EXISTS postgres;` and `CREATE ROLE postgres;`; `docker cp` it in; `docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql`; then start work/apps |
+| Postgres | `docker compose --project-directory C:\lab\compose up -d postgres`; extract `pg-$stamp.sql.gz` with `tar.exe -xzf`; drop the lines `DROP ROLE IF EXISTS postgres;` and `CREATE ROLE postgres;`; `docker cp` it in; `docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql`; then start work/apps |
 | Prove Postgres | `select extversion from pg_extension where extname='vector'` in `factory` (0.8.7); `select count(*) from rag_chunks` equals `counts-$stamp.json` |
 | SQLite (authoritative over the volume tar copy) | extract `sqlite-$stamp.tar.gz`; with the owner stopped, replace `kuma.db` in `core_kumadata`, `db.sqlite3` in `core_vaultdata`, `webui.db` in `D:\lab-data\open-webui`, deleting any `-wal`/`-shm` beside it |
 | Host dirs | `tar.exe -xzf "$b\dir-<leaf>-$stamp.tar.gz" -C <parent>`: `content-factory` -> `D:\lab-data\media`; `data`, `meta` -> `D:\lab-data\objects`; `open-webui`, `searxng` -> `D:\lab-data` |
@@ -124,11 +124,11 @@ lab.ps1 drill -Staging <restored staging dir>      # prove it, then restore from
 |---|---|---|
 | Missing bind-mounted secret file (`auth.caddyfile`, `garage.toml`, searxng `settings.yml`) | Docker creates a directory there; container crash-loops | restore the files before the first `up`; delete the directory |
 | Missing `.env` | `${VAR}` interpolates blank; services fail auth | restore it; `config --quiet` must not warn "variable is not set" |
-| Hand-made `core_edge`/`core_data` | plain bridge, no `internal: true`, no compose labels | `docker network rm` them, let `compose/core` create them |
+| Hand-made `core_edge`/`core_data` | plain bridge, no `internal: true`, no compose labels | `docker network rm` them, let `compose/compose.yaml` create them |
 | Restored dump carries role hashes | `POSTGRES_PASSWORD` only matters at `initdb`; services fail auth if `.env` passwords differ | keep the old `.env` values, or `ALTER ROLE <r> PASSWORD …` |
 | Caddy `admin off` | config edits do nothing | `docker restart caddy` after any Caddyfile/auth change |
-| Tenant fragments | `docker compose --project-directory compose\apps\<tenant> up` starts a second project and clashes on `container_name` | `lab.ps1 up <tenant>` or `--project-directory C:\lab\compose\apps up -d <service>`; never add `name:` to a fragment (renames volumes) |
-| `lab.ps1 up` does not build | local images (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) stay stale | `docker compose --project-directory C:\lab\compose\apps up -d --build <service>`; a plain restart keeps the old env too |
+| Service files | `docker compose` pointed at a single service file starts a separate project and clashes on `container_name` | `lab.ps1 up <tenant>` or `--project-directory C:\lab\compose up -d <service>`; never add `name:` to a fragment (renames volumes) |
+| `lab.ps1 up` does not build | local images (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) stay stale | `docker compose --project-directory C:\lab\compose up -d --build <service>`; a plain restart keeps the old env too |
 | Tailscale IP is literal | new tailnet IP breaks ingress + DNS | edit caddy `ports:` in `compose/core/compose.yaml` and `LAB_DNS_ADDR` / default in `scripts/lab-dns.js` |
 | n8n 2.x | no activate toggle; CLI in the container collides on broker port 5679 | `n8n publish:workflow --id=<id>`; CLI runs add `-e N8N_RUNNERS_BROKER_PORT=5699` |
 | SearXNG settings | in-container edits are lost | edit the template, regenerate the host file, `lab.ps1 restart searxng` |
@@ -147,7 +147,7 @@ lab.ps1 drill -Staging <restored staging dir>      # prove it, then restore from
 ### Add a tenant
 
 1. Copy `compose/apps/_template` to `compose/apps/<name>`; digest-pinned image, `expose:` only, `networks: [edge, data]` (data only if it needs Postgres/Redis), no `name:`.
-2. Add `- <name>/compose.yaml` to `include:` in `compose/apps/compose.yaml`.
+2. Add `- apps/<name>/compose.yaml` to `include:` in `compose/compose.yaml`.
 3. DB: `pwsh -File scripts\new-tenant.ps1 -Name <name>` (own DB + role, `REVOKE ALL FROM PUBLIC`); it prints the generated password once: put it in `compose/apps/<name>/.env`, ACL-lock, add the file to the allowlist in `scripts/lab-secrets.ps1`.
 4. Data dir `D:\lab-data\<name>` (or `media\<name>`) + its entry in `scripts/backup.ps1` step 4.
 5. Caddy block in `config/caddy/Caddyfile` (gate with `import lab-auth` if the app has no auth), name in `scripts/admin/hosts-admin.ps1` (re-run elevated), monitor in `scripts/kuma-monitors.cjs`.
@@ -238,7 +238,7 @@ Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brand
 | Telegram buttons | `TELEGRAM_APPROVE=0` |
 | Auto-scheduling | `AUTO_SCHEDULE=0` |
 
-Recreate = `docker compose --project-directory C:\lab\compose\apps up -d content-factory`. Whole-lab stop: `lab.ps1 stop apps; lab.ps1 stop work`.
+Recreate = `docker compose --project-directory C:\lab\compose up -d content-factory`. Whole-lab stop: `lab.ps1 stop apps; lab.ps1 stop work`.
 
 Proofs:
 - `lab.ps1 test full`: gate + CreatorOS E2E (real render, dry-run publish), providers, schema; deletes its own rows.

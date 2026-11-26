@@ -1,16 +1,3 @@
-name: work
-
-networks:
-  edge:
-    external: true
-    name: core_edge
-  data:
-    external: true
-    name: core_data
-  render:
-    external: true
-    name: core_render
-
 x-hard: &hard
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
@@ -117,4 +104,4 @@ services:
     networks: [edge, data]
 
 volumes:
-  n8ndata:
+  n8ndata: {name: work_n8ndata}

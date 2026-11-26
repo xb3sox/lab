@@ -53,7 +53,9 @@ if (-not $SkipStackCheck) {
         $sv = & docker version --format '{{.Server.Version}}' 2>$null
         if (-not $sv) { $why = 'docker engine unreachable' }
         else {
-            $core = @(& docker ps --format '{{.Label "com.docker.compose.project"}}' 2>$null | Where-Object { $_ -eq 'core' }).Count
+            # The six always-on core services (compose\core\compose.yaml), counted by container name.
+            $coreNames = 'caddy', 'postgres', 'redis', 'uptime-kuma', 'vaultwarden', 'garage'
+            $core = @(& docker ps --format '{{.Names}}' 2>$null | Where-Object { $coreNames -contains $_ }).Count
             if ($core -lt $MinCoreContainers) { $why = "only $core/$MinCoreContainers core containers running (engine up, stack down)" }
         }
     } catch { $why = "docker probe failed: $($_.Exception.Message)" }

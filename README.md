@@ -6,7 +6,7 @@ Rules: [`AGENTS.md`](AGENTS.md). How-to: [`docs/RUNBOOK.md`](docs/RUNBOOK.md). E
 
 ## State (2026-11-26 — re-verify with `lab.ps1 test`)
 
-- 15 containers in 3 projects (`core`, `work`, `apps`), none parked; only Caddy publishes ports.
+- 15 containers in one project `lab` (groups `core`, `work`, `apps`), none parked; only Caddy publishes ports.
 - 8 Caddy sites; 3 host tasks (`lab-dns`, `lab-tick` every 5 min, `lab-nightly` 03:00).
 - Publishing LIVE via Buffer + Telegram handoff; human approval at `/review`; autopilot off per brand.
 - Paid keys locked in the encrypted archive (no budget gate yet).
@@ -36,7 +36,7 @@ litellm, ollama, browserless · `apps` content-factory, open-webui, searxng, tts
 | Path | Holds |
 |---|---|
 | `lab.ps1` | the CLI |
-| `compose/{core,work,apps}` | one project each; tenants in `compose/apps/<name>` (copy `_template`) |
+| `compose/compose.yaml` | the one project `lab`: includes `core/`, `work/` and each `apps/<name>/` (copy `_template`) |
 | `config/` | Caddy, Postgres init, LiteLLM, agent toolchain, `lab-tier.json` (parked services) |
 | `apps/` | content-factory, factory-web, n8n workflows (`apps/verify/workflow-*.json`) |
 | `scripts/` | one file per job behind `lab.ps1`; `scripts/admin/` needs elevation |

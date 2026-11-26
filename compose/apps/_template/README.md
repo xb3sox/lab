@@ -14,7 +14,7 @@ Copy this folder to `compose/apps/<name>/` and edit 4 values.
 }
 ```
 
-Then: `docker compose --project-directory C:\lab\compose\apps\<name> up -d --build`
+Then: `docker compose --project-directory C:\lab\compose up -d --build <service>`
 
 Rules:
 - `expose` only, never `ports`.

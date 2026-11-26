@@ -1,9 +1,4 @@
 
-networks:
-  edge:
-    external: true
-    name: core_edge
-
 services:
   whisper-asr:
     # Locally built (compose/apps/whisper/Dockerfile, whisper.cpp v1.9.5 on pinned debian:bookworm-slim).

@@ -68,13 +68,9 @@ Step 'lint (compiled invariants)' {
 }
 
 # ---- b. every stack renders ----------------------------------------------------------------
-Step 'compose render (3 projects)' {
-    $bad = @()
-    foreach ($d in @('core', 'work', 'apps')) {
-        docker compose --project-directory (Join-Path $repo "compose\$d") config --quiet 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { $bad += $d }
-    }
-    if ($bad) { return "config failed: $($bad -join ', ')" }
+Step 'compose render (project lab)' {
+    docker compose --project-directory (Join-Path $repo 'compose') config --quiet 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { return 'compose\compose.yaml does not render' }
     return $null
 }
 
@@ -89,10 +85,9 @@ if (Test-Path $tierPath) {
         $parked = @($tier.parked)
     } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
 }
-$minContainers = 15 - $parked.Count   # 15 lab services across the 3 projects
+$minContainers = 15 - $parked.Count   # 15 services in project lab
 Step 'containers / none unhealthy' {
-    $labRunning = @(docker ps --format '{{.Label "com.docker.compose.project"}}' |
-        Where-Object { $_ -in @('core', 'work', 'apps') })
+    $labRunning = @(docker ps --filter 'label=com.docker.compose.project=lab' -q)
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
     if ($labRunning.Count -lt $minContainers) { return "expected at least $minContainers lab containers ($($parked.Count) parked), found $($labRunning.Count)" }
     $running = @(docker ps --format '{{.Names}}')

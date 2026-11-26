@@ -1,18 +1,10 @@
 # Scaffold for a new tenant. Copy to apps/<name>/, then add one line to the
-# `include:` list in apps/compose.yaml:
+# `include:` list in compose/compose.yaml:
 #
-#   - <name>/compose.yaml
+#   - apps/<name>/compose.yaml
 #
-# Never add a `name:` here or in the copy: include merges the file into the `apps`
-# project, and renaming a project renames its volumes (AGENTS.md, New service).
-
-networks:
-  edge:
-    external: true
-    name: core_edge
-  data:
-    external: true
-    name: core_data
+# No `name:` and no `networks:` block here: the root file owns both (edge, data, render).
+# A named volume must carry an explicit `name: apps_<vol>` so it survives any project rename.
 
 services:
   app:

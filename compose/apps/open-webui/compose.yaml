@@ -1,9 +1,4 @@
 
-networks:
-  edge:
-    external: true
-    name: core_edge
-
 services:
   open-webui:
     # Locally built from the official v0.13.4 release tarball (compose/apps/open-webui/Dockerfile):
@@ -11,7 +6,7 @@ services:
     # blobs loop on "Retrying" forever, small ones succeed), so the project's own Dockerfile is built
     # against Docker Hub bases instead. No registry digest to pin: same documented exception as
     # whisper-cpp:local and content-factory:0.1.0 in docs/RUNBOOK.md. Rebuild with
-    # `docker compose --project-directory C:\lab\compose\apps build open-webui`.
+    # `docker compose --project-directory C:\lab\compose build open-webui`.
     image: open-webui:local
     build:
       context: .

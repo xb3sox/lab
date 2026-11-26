@@ -16,7 +16,7 @@ Re-verify, never trust prose.
 - **Images.** `tag@sha256` (or `@sha256`), never `:latest`. Local builds (`content-factory:0.1.0`,
   `whisper-cpp:local`, `open-webui:local`) use `build:` with digest-pinned bases. Rebuild those, never pull.
   Never `docker image prune` / `system prune --all`: digest pins look dangling and get deleted.
-- **New service.** Copy `compose/apps/_template`, add it to `apps/compose.yaml` (never `name:` in an
+- **New service.** Copy `compose/apps/_template`, add it to `include:` in `compose/compose.yaml` (never `name:` in an
   included file: it renames volumes), data under `D:\lab-data\<app>` + `scripts/backup.ps1`, Caddy block,
   `scripts/admin/hosts-admin.ps1`, Kuma monitor in `scripts/kuma-monitors.cjs`.
 - **Auth.** Apps without their own auth sit behind Caddy `(lab-auth)` (`n8n` except `/webhook/*`, which
@@ -33,7 +33,7 @@ Re-verify, never trust prose.
 - **`browserless` must run**: RAG ingestion renders through it.
 - **Canary** (`canary-push.ps1`) gates on the Docker engine + the six `core` containers, not just host
   reachability: Kuma lives in Docker, so a dead engine must still alert from outside.
-- **Before any restart**: `lab.ps1 lint` clean and `docker compose --project-directory <stack> config --quiet` = 0.
+- **Before any restart**: `lab.ps1 lint` clean and `docker compose --project-directory C:\lab\compose config --quiet` = 0.
   The stack is live: do not restart containers or tasks unless asked.
 - **Host tasks** (`lab-dns`, `lab-tick`, `lab-nightly`) run via `conhost.exe --headless`; never
   `-WindowStyle Hidden`, never S4U. Register with `lab.ps1 tasks`.

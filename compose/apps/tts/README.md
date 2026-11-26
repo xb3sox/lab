@@ -4,5 +4,5 @@
 ports. Reached by content-factory as `http://tts:8880` (`POST /v1/audio/speech`, `GET /health`).
 
 See `docs/RUNBOOK.md` for the digest, verification commands, auth/key options and rollback.
-Start: `docker compose --project-directory C:\lab\compose\apps up -d tts`
+Start: `docker compose --project-directory C:\lab\compose up -d tts`
 

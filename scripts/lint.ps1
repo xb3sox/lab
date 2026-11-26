@@ -33,8 +33,18 @@ $singleNet = @{ browserless = 'core_render' }
 # content-factory is the designed bridge: it talks to postgres (core_data) and browserless (core_render).
 # Nothing else may be on both - that is what keeps a rendered page from reaching the DB network.
 $renderBridge = @('content-factory')
-$composeFiles = Get-ChildItem (Join-Path $repo 'compose') -Recurse -Filter '*.yaml' |
-    Where-Object { $_.Name -in @('compose.yaml', 'docker-compose.yaml') -and $_.DirectoryName -notmatch '_template' }
+# One project: compose\compose.yaml includes every service file, so rendering it checks them all.
+# Every compose.yaml under compose\ (except _template) must be included, or it would never run.
+$rootCompose = Join-Path $repo 'compose\compose.yaml'
+$rootText = Get-Content $rootCompose -Raw
+$fragments = Get-ChildItem (Join-Path $repo 'compose') -Recurse -Filter 'compose.yaml' |
+    Where-Object { $_.FullName -ne $rootCompose -and $_.DirectoryName -notmatch '_template' }
+foreach ($fr in $fragments) {
+    $rel = $fr.FullName.Substring((Join-Path $repo 'compose').Length + 1).Replace('\', '/')
+    if ($rootText -notmatch [regex]::Escape("- $rel")) { Fail "compose\compose.yaml does not include $rel" }
+    if ((Get-Content $fr.FullName -Raw) -match '(?m)^name:') { Fail "$rel declares name: (renames the project and its volumes)" }
+}
+$composeFiles = @(Get-Item $rootCompose)
 foreach ($f in $composeFiles) {
     $dir = $f.DirectoryName
     $json = docker compose --project-directory $dir config --format json 2>&1
@@ -119,7 +129,7 @@ foreach ($t in $tracked) {
 
 # ---- report --------------------------------------------------------------------------------
 if ($problems.Count -eq 0) {
-    Write-Host "lint: clean ($($composeFiles.Count) compose files, $($caddySites.Count) Caddy sites)" -ForegroundColor Green
+    Write-Host "lint: clean (1 project, $($fragments.Count) compose files, $($caddySites.Count) Caddy sites)" -ForegroundColor Green
     exit 0
 }
 Write-Host "lint: $($problems.Count) problem(s)" -ForegroundColor Red

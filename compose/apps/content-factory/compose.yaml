@@ -1,15 +1,4 @@
 
-networks:
-  edge:
-    external: true
-    name: core_edge
-  data:
-    external: true
-    name: core_data
-  render:
-    external: true
-    name: core_render
-
 services:
   content-factory:
     image: content-factory:0.1.0

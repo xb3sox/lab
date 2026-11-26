@@ -1,0 +1,20 @@
+# The whole lab: one Compose project. Run from anywhere:
+#   docker compose --project-directory C:\lab\compose <cmd>    (or C:\lab\lab.ps1 up|status|...)
+# Each included file keeps its own directory, so its relative paths and its own .env still apply.
+# Groups for lab.ps1 (core | work | apps) are the files below; core = always-on platform.
+# Volumes and networks carry explicit names (core_*, work_*, apps_*) so data survives any rename.
+name: lab
+
+include:
+  - core/compose.yaml                   # caddy postgres redis uptime-kuma vaultwarden garage
+  - work/compose.yaml                   # ollama litellm browserless n8n
+  - apps/content-factory/compose.yaml
+  - apps/open-webui/compose.yaml
+  - apps/searxng/compose.yaml
+  - apps/tts/compose.yaml
+  - apps/whisper/compose.yaml
+
+networks:
+  edge: {name: core_edge}                       # Caddy -> apps
+  data: {name: core_data, internal: true}       # postgres/redis; no internet
+  render: {name: core_render}                   # browserless only (+ content-factory, the one bridge)

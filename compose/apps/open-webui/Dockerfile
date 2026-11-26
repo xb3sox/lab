@@ -8,7 +8,7 @@
 # from this host; nothing here touches ghcr.io.
 # A locally built image has no registry digest to pin; same documented exception as whisper-cpp:local
 # and content-factory:0.1.0 in docs/RUNBOOK.md. Rebuild with:
-#   docker compose --project-directory C:\lab\compose\apps\open-webui build
+#   docker compose --project-directory C:\lab\compose build open-webui
 # Bump = change OPEN_WEBUI_VERSION + the base digests, then re-scan and update the ledger.
 
 # Initialize device type args
