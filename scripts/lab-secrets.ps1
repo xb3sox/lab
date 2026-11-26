@@ -118,8 +118,6 @@ if ($Mode -eq 'Paths') {
         (Join-Path $lab 'compose\work\.env'),
         (Join-Path $lab 'compose\apps\content-factory\.env'),
         (Join-Path $lab 'compose\apps\searxng\.env'),
-        (Join-Path $lab 'compose\apps\twenty\.env'),
-        (Join-Path $lab 'compose\apps\umami\.env'),
         (Join-Path $lab 'compose\apps\open-webui\.env'),
         (Join-Path $lab 'config\caddy\auth.caddyfile'),
         (Join-Path $lab 'config\garage\garage.toml'),

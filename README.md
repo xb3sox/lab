@@ -62,6 +62,5 @@ Never on phones.
 3. **Paid-lane budgets** before any paid key (see `AGENTS.md` → Spend).
 4. **First-run UI (user):** open-webui admin account; n8n MFA.
 5. **Tests:** API SQL against a real Postgres; `/app/` at phone width with real data.
-6. **Hardening:** uptime-kuma (1.23 EOL) and open-webui rebuild for fixable CVEs.
+6. **Hardening:** rebuild open-webui for its fixable CVEs (`lab.ps1 scan`).
 7. **Assembly lane (Remotion):** needs Node in the content-factory image — decide at next rebuild.
-8. **Postgres:** databases `twenty` and `umami` still exist (kept in dumps); drop them when sure.
