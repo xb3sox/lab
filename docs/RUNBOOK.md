@@ -79,10 +79,21 @@ Register-ScheduledTask -TaskName lab-dns -Action $a -Trigger $t -Settings $s
 ### Monitoring setup
 
 - Channel first: `node scripts\kuma-alert.cjs` with `KUMA_URL`, `KUMA_USER`, `KUMA_PASS` (from `exports\kuma-admin.txt`), `TG_TOKEN`, `NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt`. Updates the single `telegram` channel by name.
-- `node scripts\kuma-monitors.cjs`: creates ollama, searxng, open-webui, whisper, tts; deletes monitors of removed services.
-- By hand in the Kuma UI (HTTP, 60 s, container names, notify `telegram`): `n8n` `http://n8n:5678`, `vaultwarden` `http://vaultwarden:80`, `litellm` `http://litellm:4000/health/liveliness`, `factory` `http://content-factory:8000/health`.
+- `node scripts\kuma-monitors.cjs`: all 10 service monitors as code (adds, fixes drift to the policy, deletes retired ones). Never edit monitors in the Kuma UI.
 - Push monitors `factory-worker` + `backup-freshness`: `lab.ps1 alerts` (idempotent; writes `exports\kuma-push.json`).
-- Host-side coverage (`lab.ps1 tick`, every 5 min): kuma-watchdog (Kuma, every vhost, backup age), worker-watchdog (expires jobs queued > 24 h), backup-monitor (re-triggers `lab-nightly`), canary-push (healthchecks.io).
+- Host-side (`lab.ps1 tick`, every 5 min): kuma-watchdog (Kuma itself, every vhost via Caddy, Caddy port self-heal), worker-watchdog (also expires jobs queued > 24 h), backup-monitor (re-triggers `lab-nightly` if the dump is stale), canary-push (healthchecks.io).
+
+**Alert policy — one message per real outage, one on recovery:**
+
+| Source | Fires after | Telegram text starts with |
+|---|---|---|
+| Kuma service monitor | 3 failed retries, ~4 min | Kuma's own DOWN / UP |
+| `factory-worker` push | 2 bad ticks, ~10 min | Kuma DOWN / UP |
+| `backup-freshness` push | dump > 26 h, nightly failed, or offsite failed | Kuma DOWN / UP |
+| kuma-watchdog (sites, Kuma) | 2 bad ticks, ~10 min | `lab: sites down` / `lab: Uptime Kuma is down` |
+| canary | host or Docker engine dead | healthchecks.io email/app |
+
+Restarts, recreates and the project switch finish inside these windows, so they make no noise.
 
 ## Restore
 

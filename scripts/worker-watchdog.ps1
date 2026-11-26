@@ -76,6 +76,17 @@ if ($SimulateFail) {
 }
 
 $healthy = -not $reason
+# Debounce: push DOWN only on the 2nd bad tick in a row, so a content-factory restart or rebuild
+# (a minute or two) never reaches Telegram. A single bad tick pushes nothing.
+$strikeFile = 'D:\lab-data\exports\worker-watchdog.strikes'
+$strikes = 0
+if (-not $healthy -and (Test-Path $strikeFile)) { [int]::TryParse((Get-Content $strikeFile -Raw).Trim(), [ref]$strikes) | Out-Null }
+$strikes = if ($healthy) { 0 } else { $strikes + 1 }
+if (-not $DryRun) { Set-Content -Path $strikeFile -Value $strikes -Encoding utf8 }
+if (-not $healthy -and $strikes -lt 2) {
+    Write-Host "worker-watchdog: bad tick 1/2 ($reason) - not pushed yet"
+    exit 1
+}
 $status = if ($healthy) { 'up' } else { 'down' }
 $msg = if ($healthy) { "healthy via $source $detail" } else { "FAIL $reason" }
 $pushed = Send-KumaPush -Name $monitor -Status $status -Msg $msg -PingMs $pingMs -DryRun:$DryRun

@@ -1,5 +1,5 @@
 # Watchdog: alert on Telegram when Kuma itself is down (Kuma cannot alert about its own death).
-# One message per outage episode, one "recovered" message. Runs inside `lab.ps1 tick` (task lab-tick, 5 min).
+# Alerts only after 2 bad ticks in a row; one message per episode, one on recovery. Runs inside `lab.ps1 tick` (task lab-tick, 5 min).
 # Token: D:\lab-data\exports\telegram-bot.txt - chat id cached: D:\lab-data\exports\telegram-chat.txt
 param(
   [string]$KumaUrl = 'https://kuma.lab.internal',
@@ -31,34 +31,23 @@ function Send-Telegram([string]$Text) {
   Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$token/sendMessage" -ContentType 'application/json' -Body $body | Out-Null
 }
 
-# Backup watchdog: nothing else notices a skipped lab-nightly task or a stale/short dump.
-$backupDir = 'D:\lab-data\backups\staging'
-$backupStateFile = Join-Path $exports 'kuma-watchdog.backup.state'
+# Backup freshness is NOT alerted here: backup-monitor.ps1 pushes it to the Kuma monitor
+# backup-freshness, which alerts once. Two senders for one problem was pure noise.
 
-function Get-BackupProblem {
-  $newest = Get-ChildItem $backupDir -Filter 'pg-*.sql.gz' -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  if (-not $newest) { return "no pg-*.sql.gz dump in $backupDir" }
-  $ageH = ((Get-Date) - $newest.LastWriteTime).TotalHours
-  if ($ageH -gt 26) { return "newest dump $($newest.Name) is $([math]::Round($ageH, 1))h old" }
-  if ($newest.Length -lt 1000) { return "newest dump $($newest.Name) is only $($newest.Length) bytes" }
-  try { $res = (Get-ScheduledTaskInfo -TaskName 'lab-nightly').LastTaskResult } catch { return $null }
-  # 0x41301 running, 0x41303 queued: not failures
-  if ($res -ne 0 -and $res -ne 0x41301 -and $res -ne 0x41303) { return "lab-nightly last result 0x$($res.ToString('X'))" }
-  return $null
-}
-
-# One message per episode, same state-file pattern as the Kuma branch below.
-$bstate = if (Test-Path $backupStateFile) { (Get-Content $backupStateFile -Raw).Trim() } else { 'ok' }
-$problem = Get-BackupProblem
-if ($problem) {
-  if ($bstate -ne 'bad') {
-    Send-Telegram ("lab: BACKUP PROBLEM (" + $problem + ") at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Restore point is at risk.")
-    Set-Content -Path $backupStateFile -Value 'bad' -Encoding utf8
+# Debounce: a problem must be seen on 2 ticks in a row (5-10 min) before Telegram hears about it,
+# so restarts and recreates stay silent. One message per episode, one when it recovers.
+# State file: ok | suspect | bad.
+function Step-Episode([string]$file, [bool]$isBad, [string]$alertText, [string]$okText) {
+  $s = if (Test-Path $file) { (Get-Content $file -Raw).Trim() } else { 'ok' }
+  if ($s -eq 'down') { $s = 'bad' }            # legacy value
+  if ($isBad) {
+    if ($s -eq 'ok') { $s = 'suspect' }
+    elseif ($s -eq 'suspect') { Send-Telegram $alertText; $s = 'bad' }
+  } else {
+    if ($s -eq 'bad') { Send-Telegram $okText }
+    $s = 'ok'
   }
-} elseif ($bstate -eq 'bad') {
-  Send-Telegram ("lab: backup healthy again at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ".")
-  Set-Content -Path $backupStateFile -Value 'ok' -Encoding utf8
+  Set-Content -Path $file -Value $s -Encoding utf8
 }
 
 # Edge watchdog: every Kuma monitor talks to a container directly, so a Caddy/TLS/vhost
@@ -116,7 +105,8 @@ try {
       & docker restart caddy *> $null
       Start-Sleep -Seconds 5
       Set-Content -Path $healState -Value (Get-Date -Format o) -Encoding utf8
-      Send-Telegram ("lab: caddy had no published ports (boot race with Tailscale); restarted at " +
+      # Logged, not sent: if the heal fails, the edge check above alerts after 2 ticks.
+      Write-Host ("kuma-watchdog: caddy had no published ports (boot race with Tailscale); restarted at " +
         (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". Ports now: " + ((@(& docker port caddy 2>$null)) -join ', '))
     }
   } elseif ($portOk -and $ports.Count -gt 0 -and (Test-Path $healState)) {
@@ -124,27 +114,13 @@ try {
   }
 } catch { Write-Host "kuma-watchdog: caddy port self-heal skipped: $($_.Exception.Message)" }
 
-# One message per episode, same state-file pattern as the branches above.
-$estate = if (Test-Path $edgeStateFile) { (Get-Content $edgeStateFile -Raw).Trim() } else { 'ok' }
 $edgeBad = @()
 try { $edgeBad = @(Get-EdgeProblems) } catch { $edgeBad = @('edge probe crashed: ' + $_.Exception.Message) }
-if ($edgeBad.Count -gt 0) {
-  if ($estate -ne 'bad') {
-    $lines = @("lab: EDGE BROKEN via caddy at " + (Get-Date -Format 'yyyy-MM-dd HH:mm'))
-    $lines += $edgeBad
-    Send-Telegram ($lines -join "`n")
-    Set-Content -Path $edgeStateFile -Value 'bad' -Encoding utf8
-  }
-} elseif ($estate -eq 'bad') {
-  Send-Telegram ("lab: edge healthy again at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ".")
-  Set-Content -Path $edgeStateFile -Value 'ok' -Encoding utf8
-}
+$now = Get-Date -Format 'yyyy-MM-dd HH:mm'
+Step-Episode $edgeStateFile ($edgeBad.Count -gt 0) ((@("lab: sites down via caddy ($now)") + $edgeBad) -join "`n") "lab: sites back ($now)."
 
-$state = if (Test-Path $stateFile) { (Get-Content $stateFile -Raw).Trim() } else { 'up' }
 $healthy = $false
-if ($SimulateFail) {
-  $healthy = $false
-} else {
+if (-not $SimulateFail) {
   try {
     $r = Invoke-WebRequest -Uri $KumaUrl -SkipCertificateCheck -TimeoutSec 15 -MaximumRedirection 0 -ErrorAction Stop
     $healthy = $r.StatusCode -lt 500
@@ -153,17 +129,6 @@ if ($SimulateFail) {
     $healthy = $_.Exception.Response -and [int]$_.Exception.Response.StatusCode -lt 500
   }
 }
-
-if (-not $healthy) {
-  if ($state -ne 'down') {
-    Send-Telegram ("lab: UPTIME KUMA IS DOWN (" + $KumaUrl + ") at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ". All monitors are blind until it is back.")
-    Set-Content -Path $stateFile -Value 'down' -Encoding utf8
-  }
-  exit 1
-}
-
-if ($state -eq 'down') {
-  Send-Telegram ("lab: Kuma recovered at " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ".")
-  Set-Content -Path $stateFile -Value 'up' -Encoding utf8
-}
+Step-Episode $stateFile (-not $healthy) "lab: Uptime Kuma is down ($now) - service alerts are blind until it is back." "lab: Uptime Kuma back ($now)."
+if (-not $healthy) { exit 1 }
 Write-Host 'kuma healthy'

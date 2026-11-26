@@ -1,5 +1,5 @@
-// Add the missing Uptime Kuma monitors (idempotent: existing names are left untouched) and report the
-// latest heartbeat so "monitor exists" is never confused with "monitor is up".
+// Uptime Kuma monitors as code: add missing ones, bring existing ones to the alert policy below,
+// delete retired ones, then report the latest heartbeat ("exists" is never confused with "up").
 // Run from C:\lab\scripts (node_modules/socket.io-client) with KUMA_URL/KUMA_USER/KUMA_PASS and
 // NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt.
 const { io } = require('socket.io-client');
@@ -10,7 +10,15 @@ const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 // Only services Kuma can actually reach over core_edge. browserless lives on the isolated
 // core_render network, so a monitor there would be a
 // permanent false DOWN: renderer health is covered by the app's /verify and the rag-daily workflow.
+// Alert policy: a monitor goes DOWN (and Telegram fires) only after 3 failed retries, about 4 min
+// of real outage. Restarts and recreates finish well inside that, so they stay silent.
+const POLICY = { interval: 60, retryInterval: 60, maxretries: 3, resendInterval: 0 };
+
 const desired = [
+  { name: 'vaultwarden', type: 'http', url: 'http://vaultwarden:80' },
+  { name: 'n8n', type: 'http', url: 'http://n8n:5678' },
+  { name: 'litellm', type: 'http', url: 'http://litellm:4000/health/liveliness' },
+  { name: 'factory', type: 'http', url: 'http://content-factory:8000/health' },
   { name: 'ollama', type: 'http', url: 'http://ollama:11434/api/tags' },
   { name: 'garage', type: 'port', hostname: 'garage', port: 3900 },
   // Container names: Kuma cannot resolve *.lab.internal (that lives in the Windows hosts file).
@@ -26,10 +34,7 @@ const doomed = ['browserless', 'temporal', 'postiz', 'comfyui', 'vane',
 const base = (m) => ({
   parent: null,
   method: 'GET',
-  interval: 60,
-  retryInterval: 60,
-  resendInterval: 0,
-  maxretries: 0,
+  ...POLICY,
   timeout: 48,
   ignoreTls: false,
   upsideDown: false,
@@ -84,7 +89,15 @@ const call = (socket, event, ...args) => new Promise((resolve) => {
 
   const added = [];
   for (const want of desired) {
-    if (existing.has(want.name)) { console.log(`skip ${want.name}: already monitored`); continue; }
+    const cur = existing.get(want.name);
+    if (cur) {
+      const drift = Object.entries({ ...POLICY, ...want }).filter(([k, v]) => cur[k] !== v);
+      if (!drift.length) { console.log(`ok ${want.name}`); continue; }
+      const res = await call(socket, 'editMonitor', { ...cur, ...want, ...POLICY });
+      if (!res || !res.ok) throw new Error(`edit ${want.name} failed: ${JSON.stringify(res)}`);
+      console.log(`updated ${want.name}: ${drift.map(([k]) => k).join(', ')}`);
+      continue;
+    }
     const monitor = base({ ...want, notificationIDList: { [channel.id]: true } });
     const res = await call(socket, 'add', monitor);
     if (!res || !res.ok) throw new Error(`add ${want.name} failed: ${JSON.stringify(res)}`);
