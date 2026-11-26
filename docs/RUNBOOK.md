@@ -284,13 +284,9 @@ Every lane fails closed: missing env = `503 … not configured: <ENV>` (names, n
 
 ## Agent tooling
 
-- One manifest: `config/agents/toolchain.json` (`servers`, `skills`, `cli`, `unmanaged`, `pluginOwned`).
-- Render: `lab.ps1 sync agents -Mcp -Skills` writes Claude Code, Cursor, Codex, VS Code and DSH configs and junctions skills.
-- Skills: `C:\lab\skills` (lab-owned) + `~/.agents/skills` (third party), junctioned into `~/.claude/skills` and `~/.cursor/skills`; junctions point at real dirs, never at another junction.
-- `enabled:false` = written disabled to DSH, removed from the CLI agents.
-- Authenticated servers need both `headerSource` and `headerEnv`; set the User env var, then sync from a fresh shell to rotate a key.
-- Codex reaches `stitch` through `scripts/stitch-bridge.cmd` (the one allowed second transport).
-- CLI-only on purpose: playwright, agent-browser, agent-desktop, appium.
-- After any tool installs a skill pack into `~/.agents/skills`, run `lab.ps1 sync agents -Skills`.
-- Verify: `lab.ps1 test agents` (= `sync-agents.ps1 -Verify` + `e2e.ps1 -Verify`; writes nothing).
-- Never hand-edit an agent's MCP config or copy a skill: edit the manifest and render.
+- List of servers: `config/agents/toolchain.json` (`servers`; `enabled:false` = keep it off).
+- Install: `lab.ps1 agents` runs `claude mcp add -s user` / `codex mcp add` for anything missing and links `C:\lab\skills` into `~/.claude/skills` + `~/.agents/skills`. `-DryRun` prints only.
+- Skill packs (standard installer): `npx skills add addyosmani/agent-skills -g -a claude-code -a codex -a cursor` and the same for `usestrix/strix`. Skip duplicates with `--skill <name>`.
+- Cursor has no MCP CLI: add servers in Cursor Settings -> MCP. Metricool needs a one-time `/mcp` sign-in.
+- `stitch` key: `STITCH_API_KEY` User env var; Claude stores only a `${STITCH_API_KEY}` placeholder, Codex goes through `scripts/stitch-bridge.cmd`.
+- Verify: `lab.ps1 test agents` (`e2e.ps1 -Verify`; writes nothing).

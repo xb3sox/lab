@@ -34,7 +34,7 @@ $Run      = Join-Path $E2ERoot (Get-Date -Format 'yyyyMMdd-HHmmss')
 $Avd      = 'Pixel_8_API35'   # Pixel 8 / API 35: both Maestro and UiAutomator2 work; API 36 breaks Appium, API 34 is unbootable here
 $Summary  = Join-Path $Run 'summary.json'
 
-# One manifest, one origin resolution (scripts/lib-agent-env.ps1) — shared with sync-agents.ps1.
+# One manifest, one origin resolution (scripts/lib-agent-env.ps1) — shared with agents.ps1.
 . (Join-Path $Root 'scripts\lib-agent-env.ps1')
 $Toolchain = try { Get-AgentToolchain -Repo $Root } catch { Write-Warning "manifest: $($_.Exception.Message)"; $null }
 $DshUrl    = Get-DshBaseUrl
@@ -150,101 +150,41 @@ try {
       $pw = (& npx --yes playwright --version 2>&1 | Out-String).Trim()
       Record 'playwright' $(if ($pw -match '\d+\.\d+\.\d+') {'PASS'} else {'FAIL'}) $pw
 
-      # MCP + skills: driven by the manifest, so a server or a skill cannot be verified in one
-      # agent and forgotten in another.
+      # MCP + lab skills, from the manifest. Installed by scripts/agents.ps1 (official CLIs).
       if ($Toolchain) {
         $enabled  = @($Toolchain.servers.PSObject.Properties | Where-Object { $_.Value.enabled } | ForEach-Object { $_.Name })
         $disabled = @($Toolchain.servers.PSObject.Properties | Where-Object { -not $_.Value.enabled } | ForEach-Object { $_.Name })
         $craph = & claude mcp list 2>&1 | Out-String
         $cx    = & codex mcp list 2>&1 | Out-String
-
-        $curPath = Join-Path $HOME '.cursor\mcp.json'
         $curNames = @()
-        if (Test-Path $curPath) {
-          try { $curNames = @((Get-Content $curPath -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties.Name) } catch { Record 'mcp:cursor-file' 'FAIL' "invalid $curPath" }
-        } else { Record 'mcp:cursor-file' 'FAIL' "missing $curPath" }
-
-        $vsNames = @()
-        $vsPath = Join-Path $Root '.vscode\mcp.json'
-        if (Test-Path $vsPath) {
-          try { $vsNames = @((Get-Content $vsPath -Raw | ConvertFrom-Json).servers.PSObject.Properties.Name) } catch { Record 'mcp:vscode-file' 'FAIL' "invalid $vsPath" }
-        } else { Record 'mcp:vscode-file' 'FAIL' "missing $vsPath" }
+        $curPath = Join-Path $HOME '.cursor\mcp.json'
+        if (Test-Path $curPath) { try { $curNames = @((Get-Content $curPath -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties.Name) } catch { } }
 
         foreach ($s in $enabled) {
           $line = @($craph -split "`n" | Where-Object { $_ -match "(?m)^\s*$([regex]::Escape($s)):" } | Select-Object -First 1)
-          $okClaude = $line.Count -gt 0 -and ($line[0] -match 'Connected')
-          Record "mcp:claude:$s" $(if ($okClaude) {'PASS'} else {'FAIL'}) $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered' })
-
+          $state = if (-not $line.Count) { 'FAIL' } elseif ($line[0] -match 'Connected') { 'PASS' } elseif ($line[0] -match 'Needs authentication') { 'WARN' } else { 'FAIL' }
+          Record "mcp:claude:$s" $state $(if ($line.Count) { ([string]$line[0]).Trim() } else { 'not registered (run lab.ps1 agents)' })
           $srvDef = $Toolchain.servers.$s
-          $expectCodex = ($srvDef.transport -eq 'stdio') -or ($null -ne $srvDef.codex)
-          if ($expectCodex) {
+          if (($srvDef.transport -eq 'stdio') -or ($null -ne $srvDef.codex)) {
             Record "mcp:codex:$s" $(if ($cx -match "(?m)^$([regex]::Escape($s))\s") {'PASS'} else {'FAIL'}) 'registered'
-          } else {
-            Record "mcp:codex:$s" 'WARN' 'streamable-http: no codex bridge declared, so it is not registered there'
           }
-
-          Record "mcp:cursor:$s" $(if ($curNames -contains $s) {'PASS'} else {'FAIL'}) 'present'
-          Record "mcp:vscode:$s" $(if ($vsNames -contains $s) {'PASS'} else {'FAIL'}) 'present'
+          if ($curNames -notcontains $s) { Record "mcp:cursor:$s" 'WARN' 'not in ~/.cursor/mcp.json (add in Cursor Settings -> MCP)' }
         }
-
         foreach ($s in $disabled) {
           $seen = @()
           if ($craph -match "(?m)^\s*$([regex]::Escape($s)):") { $seen += 'claude' }
           if ($cx -match "(?m)^$([regex]::Escape($s))\s") { $seen += 'codex' }
-          if ($curNames -contains $s) { $seen += 'cursor' }
-          if ($vsNames -contains $s) { $seen += 'vscode' }
-          Record "mcp:disabled:$s" $(if ($seen.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($seen.Count) { "still registered: $($seen -join ', ')" } else { 'absent everywhere' })
+          Record "mcp:disabled:$s" $(if ($seen.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($seen.Count) { "still registered: $($seen -join ', ')" } else { 'absent' })
         }
 
-        foreach ($u in $Toolchain.unmanaged) {
-          $present = switch ($u.agent) {
-            'claude' { $craph -match "(?m)^\s*$([regex]::Escape($u.server)):" }
-            'codex'  { $cx -match "(?m)^$([regex]::Escape($u.server))\s" }
-            'cursor' { $curNames -contains $u.server }
-            default  { $false }
-          }
-          if ($present) { Record "mcp:unmanaged:$($u.agent):$($u.server)" 'WARN' 'agent-local, not owned by the manifest' }
-        }
-
-        # skills: every canonical skill junctioned into every agent root
-        $plan = [ordered]@{}
-        foreach ($r in @($Toolchain.skills.labOwnedRoot, $Toolchain.skills.thirdPartyRoot)) {
-          if (-not (Test-Path $r)) { continue }
-          foreach ($d in Get-ChildItem $r -Directory -Force) {
-            $src = Resolve-SkillSource $d
-            if (-not $plan.Contains($d.Name)) { $plan[$d.Name] = $src }
-          }
-        }
+        # lab skills: each C:\lab\skills dir linked into ~/.claude/skills and ~/.agents/skills
         $bad = @()
-        foreach ($n in $plan.Keys) {
-          foreach ($t in $Toolchain.skills.targets) {
-            $link = Join-Path $t $n
-            $it = Get-Item $link -Force -ErrorAction SilentlyContinue
-            $ok = $false
-            if ($it) {
-              if ($it.FullName -eq $plan[$n]) { $ok = $true }
-              elseif ($it.LinkType -in @('Junction', 'SymbolicLink')) { $ok = ((Resolve-SkillSource $it) -eq $plan[$n]) }
-            }
-            if (-not $ok) { $bad += "$n@$($t.Replace($env:USERPROFILE, '~'))" }
+        foreach ($d in Get-ChildItem $Toolchain.skills.labOwnedRoot -Directory) {
+          foreach ($r in @("$HOME\.claude\skills", "$HOME\.agents\skills")) {
+            if (-not (Test-Path (Join-Path $r "$($d.Name)\SKILL.md"))) { $bad += "$($d.Name)@$($r.Replace($HOME, '~'))" }
           }
         }
-        Record 'skills' $(if ($bad.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($bad.Count) { $bad[0..([Math]::Min(5, $bad.Count - 1))] -join ', ' } else { "$($plan.Count) skills x $($Toolchain.skills.targets.Count) roots" })
-
-        # pack-level references/ and agents/ that skills reach with ../../ paths
-        $badSupport = @()
-        foreach ($s in @($Toolchain.skills.support)) {
-          if (-not $s) { continue }
-          $want = [System.IO.Path]::GetFullPath([string]$s.source)
-          foreach ($t in @($s.targets)) {
-            $it = Get-Item $t -Force -ErrorAction SilentlyContinue
-            if (-not $it) { $badSupport += "missing $t"; continue }
-            if ($it.LinkType -notin @('Junction', 'SymbolicLink')) { $badSupport += "not a link $t"; continue }
-            if ((Resolve-SkillSource $it) -cne $want) { $badSupport += "wrong target $t" }
-          }
-        }
-        if (@($Toolchain.skills.support).Count -gt 0) {
-          Record 'skills-support' $(if ($badSupport.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($badSupport.Count) { $badSupport -join ', ' } else { "$(@($Toolchain.skills.support).Count) pack file links resolve" })
-        }
+        Record 'skills:lab' $(if ($bad.Count -eq 0) {'PASS'} else {'FAIL'}) $(if ($bad.Count) { $bad -join ', ' } else { 'lab skills linked for Claude, Codex, Cursor' })
 
         $stitchKey = [Environment]::GetEnvironmentVariable('STITCH_API_KEY', 'User')
         Record 'mcp:stitch-key' $(if ($stitchKey) {'PASS'} else {'WARN'}) 'STITCH_API_KEY must be set in the User environment'

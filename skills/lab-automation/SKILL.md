@@ -29,8 +29,8 @@ config, and never add a second driver for a surface that already has one.
 pwsh -File C:\lab\scripts\e2e.ps1 -Verify     # toolchain + CLI probes + MCP registration (Connected) + live DSH status
 pwsh -File C:\lab\scripts\e2e.ps1 -All        # verify + web + desktop + Android + report
 pwsh -File C:\lab\scripts\e2e.ps1 -Android    # opt-in; needs a bootable device
-pwsh -File C:\lab\scripts\sync-agents.ps1 -Mcp -Skills      # render the manifest into every agent
-pwsh -File C:\lab\scripts\sync-agents.ps1 -Verify           # read-only drift report: servers + skills per agent
+C:\lab\lab.ps1 agents                                  # install missing MCPs + lab skill links
+C:\lab\lab.ps1 test agents                             # read-only check: MCPs + skills per agent
 ```
 
 Exit 1 on any FAIL. `summary.json` (in `D:\lab-data\reports\e2e\<timestamp>\`) starts as

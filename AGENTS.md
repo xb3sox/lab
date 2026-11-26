@@ -26,9 +26,9 @@ Re-verify, never trust prose.
 - **Secrets never in URLs**: Caddy and uvicorn log full paths. Negative auth tests use a decoy.
 - **Workflows are code.** Edit `apps/verify/workflow-*.json` (keep `id`), commit, `lab.ps1 sync n8n`.
   Every workflow keeps `settings.errorWorkflow` = error-handler. Never edit in the n8n UI.
-- **Agent tooling has one source**: `config/agents/toolchain.json` → `lab.ps1 sync agents`, checked by
-  `lab.ps1 test agents`. Never hand-edit an agent's MCP config, never copy a skill (they are junctions),
-  never add a second driver for a surface. `enabled:false` is how a server is removed.
+- **Agent tools**: servers listed in `config/agents/toolchain.json`, installed by `lab.ps1 agents` (official
+  `claude`/`codex mcp add`), checked by `lab.ps1 test agents`. Skill packs: `npx skills add`. Lab skills are
+  links, never copies. No second driver for a surface; `enabled:false` removes a server. Keys stay `${VAR}`.
 - **One tool per job.** No second workflow engine, vector DB, publisher or runner. Do not re-architect.
 - **`browserless` must run**: RAG ingestion renders through it.
 - **Canary** (`canary-push.ps1`) gates on the Docker engine + the six `core` containers, not just host

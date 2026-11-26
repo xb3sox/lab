@@ -94,5 +94,5 @@ uv tool upgrade --all                                      # keeps the four shim
 # subfinder + dnsx: download the windows_amd64 release zip, extract the .exe into
 #   %USERPROFILE%\.local\bin
 # openosint: bump the pinned version in config/agents/toolchain.json, then
-#   pwsh -File C:\lab\scripts\sync-agents.ps1 -Mcp
+#   claude mcp remove openosint -s user; codex mcp remove openosint; C:\lab\lab.ps1 agents
 ```

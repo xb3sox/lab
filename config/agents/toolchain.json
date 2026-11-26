@@ -1,133 +1,156 @@
 {
   "version": 2,
-  "_notes": "One source for the agent toolchain on this host: MCP servers, shared skills, CLI probes, and what is deliberately owned elsewhere. Rendered by scripts/sync-agents.ps1 into Claude Code, Cursor, Codex, VS Code and DSH; verified by scripts/sync-agents.ps1 -Verify and scripts/e2e.ps1 -Verify. No secrets here: headerSource pulls the authenticated server's headers from DSH at sync time. One tool per job - never add a second driver for a surface, a second workflow engine, or a second copy of a skill.",
+  "_notes": "Agent toolchain on this host: MCP servers, lab skills, CLI probes. Installed with each tool's own CLI by scripts/agents.ps1 (lab.ps1 agents); checked by scripts/e2e.ps1 -Verify (lab.ps1 test agents). Cursor has no MCP CLI: add servers in its Settings. No secrets here: header values are env-var placeholders. One tool per job - never add a second driver for a surface.",
   "servers": {
     "chrome-devtools": {
       "transport": "stdio",
       "command": "chrome-devtools-mcp",
       "args": [],
       "env": {},
-      "roles": ["web"],
+      "roles": [
+        "web"
+      ],
       "enabled": true
     },
     "maestro": {
       "transport": "stdio",
       "command": "{{LAB_TOOLS}}\\maestro\\bin\\maestro.bat",
-      "args": ["mcp", "--no-viewer"],
+      "args": [
+        "mcp",
+        "--no-viewer"
+      ],
       "env": {
         "JAVA_HOME": "{{LAB_TOOLS}}\\jdk21",
         "ANDROID_HOME": "{{ANDROID_SDK}}",
         "MAESTRO_CLI_NO_ANALYTICS": "1"
       },
-      "roles": ["android"],
+      "roles": [
+        "android"
+      ],
       "enabled": true
     },
     "codegraph": {
       "transport": "stdio",
       "command": "codegraph",
-      "args": ["serve", "--mcp"],
+      "args": [
+        "serve",
+        "--mcp"
+      ],
       "env": {},
-      "roles": ["code"],
+      "roles": [
+        "code"
+      ],
       "enabled": true
     },
     "shadcn": {
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "shadcn@4.23.0", "mcp"],
+      "args": [
+        "-y",
+        "shadcn@4.23.0",
+        "mcp"
+      ],
       "env": {},
-      "roles": ["design"],
+      "roles": [
+        "design"
+      ],
       "enabled": true,
-      "_why": "Version pinned 2026-11-22 (was @latest = unpinned npm exec on the secrets host). Bump deliberately, then re-run sync-agents.ps1 and its -Verify."
+      "_why": "Version pinned 2026-11-22 (was @latest = unpinned npm exec on the secrets host). Bump deliberately: remove the server, then lab.ps1 agents."
     },
     "stitch": {
       "transport": "streamable-http",
       "url": "https://stitch.googleapis.com/mcp",
       "headerSource": "dsh:stitch.headers",
-      "headerEnv": { "X-Goog-Api-Key": "${env:STITCH_API_KEY}" },
+      "headerEnv": {
+        "X-Goog-Api-Key": "${env:STITCH_API_KEY}"
+      },
       "codex": {
         "command": "{{LAB}}\\scripts\\stitch-bridge.cmd",
         "args": [],
         "_why": "Codex cannot send custom HTTP headers. This stdio bridge (mcp-remote) injects X-Goog-Api-Key from the User environment at spawn time, so no secret enters ~/.codex/config.toml."
       },
-      "roles": ["design"],
+      "roles": [
+        "design"
+      ],
       "enabled": true
     },
     "twentyfirst": {
       "transport": "streamable-http",
       "url": "https://21st.dev/api/mcp",
       "headerSource": "dsh:twentyfirst.headers",
-      "headerEnv": { "x-api-key": "${env:TWENTYFIRST_API_KEY}" },
-      "roles": ["design"],
+      "headerEnv": {
+        "x-api-key": "${env:TWENTYFIRST_API_KEY}"
+      },
+      "roles": [
+        "design"
+      ],
       "enabled": false,
       "_why": "21st (ex-Magic MCP): 12k React/Tailwind components, search free, 2 code installs/day. Off until a key exists: add an x-api-key header to this server in the DSH MCP console, set enabled true, sync. Disabled = removed from the CLI agents, so it can never register unauthenticated."
     },
     "metricool": {
       "transport": "streamable-http",
       "url": "https://ai.metricool.com/mcp",
-      "roles": ["analytics"],
+      "roles": [
+        "analytics"
+      ],
       "enabled": true,
-      "deny_tools": ["createScheduledPost", "updateScheduledPost"],
+      "deny_tools": [
+        "createScheduledPost",
+        "updateScheduledPost"
+      ],
       "_why": "Official Metricool MCP (help.metricool.com, 2026-11-23): OAuth in the browser, no token stored here, works on the Free plan (20 scheduled posts/month, 30 days analytics). Agents use it READ-ONLY (brands, analytics, best times); posting stays content-factory -> Buffer so the human approval gate holds. Its planner write tools (create/edit/publish posts) are denied by policy."
     },
     "openosint": {
       "transport": "stdio",
       "command": "uvx",
-      "args": ["--from", "openosint==2.38.2", "openosint-mcp"],
+      "args": [
+        "--from",
+        "openosint==2.38.2",
+        "openosint-mcp"
+      ],
       "env": {},
-      "roles": ["recon"],
+      "roles": [
+        "recon"
+      ],
       "enabled": true,
       "_why": "Passive recon only: 2.38.2 lists 20 tools (DNS, RDAP, WHOIS, crt.sh, dorks, paste, GitHub, entity graph) and never the noisy ones that need local binaries. Usernames = maigret, social media = gallery-dl/yt-dlp, subdomains = subfinder/dnsx, so no engine is duplicated. Version pinned: bump it here, then sync, to upgrade."
     },
     "blender": {
       "transport": "stdio",
       "command": "uvx",
-      "args": ["mcp-for-blender==2.3.1"],
+      "args": [
+        "mcp-for-blender==2.3.1"
+      ],
       "env": {},
-      "roles": ["3d"],
+      "roles": [
+        "3d"
+      ],
       "enabled": true,
-      "deny_tools": ["generate_3d", "generate_gaussian_world"],
-      "_why": "Drives the live Blender (execute_blender_code = full bpy). $0 policy: generate_3d / generate_gaussian_world may cost credits. deny_tools is ENFORCED as mcp__blender__<tool> rules in ~/.claude/settings.json permissions.deny (official Claude Code deny rule; removes the tool from context) and checked by sync-agents -Verify. Version pinned 2026-11-23 (2.3.1). Free lanes: search_assets/import_asset, get_scene_info, look."
+      "deny_tools": [
+        "generate_3d",
+        "generate_gaussian_world"
+      ],
+      "_why": "Drives the live Blender (execute_blender_code = full bpy). $0 policy: generate_3d / generate_gaussian_world may cost credits. deny_tools is ENFORCED as mcp__blender__<tool> rules in ~/.claude/settings.json permissions.deny (official Claude Code deny rule; removes the tool from context). Version pinned 2026-11-23 (2.3.1). Free lanes: search_assets/import_asset, get_scene_info, look."
     },
     "rea": {
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "rea-agents", "mcp"],
+      "args": [
+        "-y",
+        "rea-agents",
+        "mcp"
+      ],
       "env": {},
-      "roles": ["reverse"],
+      "roles": [
+        "reverse"
+      ],
       "enabled": false,
       "_why": "Left over from an experiment: disabled in DSH, never used elsewhere. Kept as a declared entry so the renderer REMOVES it from the CLI agents instead of letting it drift back. Flip enabled to true to use it."
     }
   },
   "skills": {
-    "_notes": "Canonical for third-party skills is the neutral ~/.agents/skills root. Official discovery: Claude Code reads ~/.claude/skills (symlinked folders allowed), Cursor reads ~/.agents/skills AND ~/.cursor/skills (only the latter syncs to its Cloud Agents), Codex reads $HOME/.agents/skills (it does NOT read ~/.codex/skills). DSH reads ~/.agents/skills. Every canonical skill is junctioned, never copied, into the roots a client needs; a junction always points at the real directory.",
-    "thirdPartyRoot": "{{USERPROFILE}}\\.agents\\skills",
-    "labOwnedRoot": "{{LAB}}\\skills",
-    "targets": [
-      "{{USERPROFILE}}\\.agents\\skills",
-      "{{USERPROFILE}}\\.claude\\skills",
-      "{{USERPROFILE}}\\.cursor\\skills"
-    ],
-    "_targetWhy": "Codex is deliberately absent: OpenAI's docs list $HOME/.agents/skills as its user scope, so it already sees the canonical root. A ~/.codex/skills tree would be dead weight (its .system dir stays Codex's own).",
-    "support": [
-      {
-        "source": "{{USERPROFILE}}\\.agents\\skill-sources\\agent-skills\\references",
-        "targets": [
-          "{{USERPROFILE}}\\.agents\\references",
-          "{{USERPROFILE}}\\.claude\\references",
-          "{{USERPROFILE}}\\.cursor\\references"
-        ],
-        "_why": "addyosmani skills link ../../references/*.md, relative to the skills root. Each client resolves those from its own root, so the pack's references must sit beside every root that holds the pack. ~/.cursor\\agents is skipped on purpose: Cursor already owns that directory."
-      },
-      {
-        "source": "{{USERPROFILE}}\\.agents\\skill-sources\\agent-skills\\agents",
-        "targets": [
-          "{{USERPROFILE}}\\.agents\\agents",
-          "{{USERPROFILE}}\\.claude\\agents"
-        ],
-        "_why": "Persona files referenced as ../../agents/*.md by the review skills."
-      }
-    ],
-    "conflict": "report-and-skip"
+    "_notes": "Lab skills (C:\\lab\\skills) are linked by scripts/agents.ps1 into ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex + Cursor). Third-party packs are installed with the standard CLI: npx skills add <owner/repo> -g -a claude-code -a codex -a cursor.",
+    "labOwnedRoot": "{{LAB}}\\skills"
   },
   "externalPacks": [
     {
@@ -139,79 +162,379 @@
     {
       "name": "addyosmani/agent-skills",
       "skills": "26 lifecycle skills (spec, plan, build, verify, review, ship)",
-      "source": "~/.agents/skill-sources/agent-skills (git clone, depth 1)",
+      "source": "npx skills add addyosmani/agent-skills -g -a claude-code -a codex -a cursor --skill <each, minus the three below>",
       "license": "MIT",
       "note": "Three were deliberately NOT linked, so no job has two owners: test-driven-development (superpowers has it), debugging-and-error-recovery (systematic-debugging covers it), using-agent-skills (using-superpowers is the meta skill). Sources stay on disk; drop the block from skills/ to add one back."
     },
     {
       "name": "usestrix/strix",
       "skills": "9 security-testing skills (pentest, API, OWASP, fix, CI)",
-      "source": "~/.agents/skill-sources/strix (git clone, depth 1)",
+      "source": "npx skills add usestrix/strix -g -a claude-code -a codex -a cursor",
       "license": "Apache-2.0",
       "note": "Skills are installed; the CLI needs Docker + an LLM (STRIX_LLM / LLM_API_KEY). No scan has been run."
     }
   ],
   "cli": [
-    { "name": "node",                "command": "node",                "args": ["-v"],         "required": true },
-    { "name": "npm",                 "command": "npm",                 "args": ["-v"],         "required": true },
-    { "name": "pnpm",                "command": "pnpm",                "args": ["-v"],         "required": true },
-    { "name": "python",              "command": "python",              "args": ["-V"],         "required": true },
-    { "name": "git",                 "command": "git",                 "args": ["--version"],  "required": true },
-    { "name": "gh",                  "command": "gh",                  "args": ["--version"],  "required": false },
-    { "name": "docker",              "command": "docker",              "args": ["--version"],  "required": true },
-    { "name": "ffmpeg",              "command": "ffmpeg",              "args": ["-version"],   "required": true },
-    { "name": "codegraph",           "command": "codegraph",           "args": ["--version"],  "required": true },
-    { "name": "maestro",             "command": "maestro",             "args": ["--version"],  "required": true },
-    { "name": "appium",              "command": "appium",              "args": ["--version"],  "required": true },
-    { "name": "allure",              "command": "allure",              "args": ["--version"],  "required": true },
-    { "name": "chrome-devtools-mcp", "command": "chrome-devtools-mcp", "args": ["--version"],  "required": true },
-    { "name": "agent-browser",       "command": "agent-browser",       "args": ["--version"],  "required": true },
-    { "name": "agent-desktop",       "command": "agent-desktop",       "args": ["--version"],  "required": true },
-    { "name": "claude",              "command": "claude",              "args": ["--version"],  "required": true },
-    { "name": "codex",               "command": "codex",               "args": ["--version"],  "required": true },
-    { "name": "act",                 "command": "act",                 "args": ["--version"],  "required": false },
-    { "name": "uv",                  "command": "uv",                  "args": ["--version"],  "required": false },
-    { "name": "promptfoo",           "command": "promptfoo",           "args": ["--version"],  "required": false },
-    { "name": "semgrep",             "command": "semgrep",             "args": ["--version"],  "required": false },
-    { "name": "strix",               "command": "strix",               "args": ["--version"],  "required": false },
-    { "name": "maigret",             "command": "maigret",             "args": ["--version"],  "required": false },
-    { "name": "gallery-dl",          "command": "gallery-dl",          "args": ["--version"],  "required": false },
-    { "name": "yt-dlp",              "command": "yt-dlp",              "args": ["--version"],  "required": false },
-    { "name": "instaloader",         "command": "instaloader",         "args": ["--version"],  "required": false },
-    { "name": "subfinder",           "command": "subfinder",           "args": ["-version"],   "required": false },
-    { "name": "dnsx",                "command": "dnsx",                "args": ["-h"],         "required": false },
-    { "name": "gitleaks",            "command": "gitleaks",            "args": ["version"],    "required": false },
-    { "name": "nuclei",              "command": "nuclei",              "args": ["-version"],   "required": false },
-    { "name": "scrapling",           "command": "scrapling",           "args": ["--version"],  "required": false }
+    {
+      "name": "node",
+      "command": "node",
+      "args": [
+        "-v"
+      ],
+      "required": true
+    },
+    {
+      "name": "npm",
+      "command": "npm",
+      "args": [
+        "-v"
+      ],
+      "required": true
+    },
+    {
+      "name": "pnpm",
+      "command": "pnpm",
+      "args": [
+        "-v"
+      ],
+      "required": true
+    },
+    {
+      "name": "python",
+      "command": "python",
+      "args": [
+        "-V"
+      ],
+      "required": true
+    },
+    {
+      "name": "git",
+      "command": "git",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "gh",
+      "command": "gh",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "docker",
+      "command": "docker",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "ffmpeg",
+      "command": "ffmpeg",
+      "args": [
+        "-version"
+      ],
+      "required": true
+    },
+    {
+      "name": "codegraph",
+      "command": "codegraph",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "maestro",
+      "command": "maestro",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "appium",
+      "command": "appium",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "allure",
+      "command": "allure",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "chrome-devtools-mcp",
+      "command": "chrome-devtools-mcp",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "agent-browser",
+      "command": "agent-browser",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "agent-desktop",
+      "command": "agent-desktop",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "claude",
+      "command": "claude",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "codex",
+      "command": "codex",
+      "args": [
+        "--version"
+      ],
+      "required": true
+    },
+    {
+      "name": "act",
+      "command": "act",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "uv",
+      "command": "uv",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "promptfoo",
+      "command": "promptfoo",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "semgrep",
+      "command": "semgrep",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "strix",
+      "command": "strix",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "maigret",
+      "command": "maigret",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "gallery-dl",
+      "command": "gallery-dl",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "yt-dlp",
+      "command": "yt-dlp",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "instaloader",
+      "command": "instaloader",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    },
+    {
+      "name": "subfinder",
+      "command": "subfinder",
+      "args": [
+        "-version"
+      ],
+      "required": false
+    },
+    {
+      "name": "dnsx",
+      "command": "dnsx",
+      "args": [
+        "-h"
+      ],
+      "required": false
+    },
+    {
+      "name": "gitleaks",
+      "command": "gitleaks",
+      "args": [
+        "version"
+      ],
+      "required": false
+    },
+    {
+      "name": "nuclei",
+      "command": "nuclei",
+      "args": [
+        "-version"
+      ],
+      "required": false
+    },
+    {
+      "name": "scrapling",
+      "command": "scrapling",
+      "args": [
+        "--version"
+      ],
+      "required": false
+    }
   ],
   "unmanaged": [
-    { "agent": "codex", "server": "turbostarter", "_why": "HTTP server from another project; reported by -Verify, never deleted by the renderer." },
-    { "agent": "codex", "server": "node_repl",    "_why": "Codex app plugin; reported, never deleted." },
-    { "agent": "codex", "server": "cua_repl",     "_why": "Codex app plugin (computer use); reported, never deleted." },
-    { "agent": "codex", "server": "codex_app",    "_why": "Codex app plugin; reported, never deleted." },
-    { "agent": "claude", "server": "claude.ai/*", "_why": "Account-synced MCP connectors (Docs, Context7, Stripe, Supabase, Vercel, Linear, Google Workspace, Higgsfield, Zapier, Make, Airtable, Semrush, Webflow, Spotify, IBKR ...). They live in the Claude account, not in any local file this repo can render or remove. No name collides with a managed server." }
+    {
+      "agent": "codex",
+      "server": "turbostarter",
+      "_why": "HTTP server from another project; reported by -Verify, never deleted by the renderer."
+    },
+    {
+      "agent": "codex",
+      "server": "node_repl",
+      "_why": "Codex app plugin; reported, never deleted."
+    },
+    {
+      "agent": "codex",
+      "server": "cua_repl",
+      "_why": "Codex app plugin (computer use); reported, never deleted."
+    },
+    {
+      "agent": "codex",
+      "server": "codex_app",
+      "_why": "Codex app plugin; reported, never deleted."
+    },
+    {
+      "agent": "claude",
+      "server": "claude.ai/*",
+      "_why": "Account-synced MCP connectors (Docs, Context7, Stripe, Supabase, Vercel, Linear, Google Workspace, Higgsfield, Zapier, Make, Airtable, Semrush, Webflow, Spotify, IBKR ...). They live in the Claude account, not in any local file this repo can render or remove. No name collides with a managed server."
+    }
   ],
   "pluginOwned": {
     "mcp": [
-      { "name": "openmotion", "owner": "DSH profile plugin", "_why": "The plugin ships and connects its own server; adding it to the manifest would give this host two owners for one server." }
+      {
+        "name": "openmotion",
+        "owner": "DSH profile plugin",
+        "_why": "The plugin ships and connects its own server; adding it to the manifest would give this host two owners for one server."
+      }
     ],
     "skills": [
-      { "names": ["office", "office-docx", "office-pptx", "office-xlsx", "dsh-doc"], "owner": "DSH bundled skills", "_why": "Shipped inside DSH, not in the shared skill roots; copying them into ~/.agents/skills would fork them. Other agents can install an equivalent pack from the skill catalog instead." }
+      {
+        "names": [
+          "office",
+          "office-docx",
+          "office-pptx",
+          "office-xlsx",
+          "dsh-doc"
+        ],
+        "owner": "DSH bundled skills",
+        "_why": "Shipped inside DSH, not in the shared skill roots; copying them into ~/.agents/skills would fork them. Other agents can install an equivalent pack from the skill catalog instead."
+      }
     ]
   },
   "capabilities": {
     "_notes": "One primary tool per phase. Anything not listed here is either a fallback or a second driver for a surface this host already covers - do not add it.",
-    "web":       { "primary": "chrome-devtools (MCP)",   "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Web", "oneoff": "agent-browser" },
-    "desktop":   { "primary": "agent-desktop (CLI)",     "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Desktop" },
-    "android":   { "primary": "maestro (MCP/CLI)",       "system": "appium + uiautomator2", "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Android" },
-    "code":      { "primary": "codegraph (MCP)",         "fallback": "glob/grep/read" },
-    "recon":     { "primary": "openosint (MCP, passive)", "usernames": "maigret", "social": "gallery-dl + yt-dlp", "domains": "subfinder + dnsx", "instagram": "instaloader", "scrape": "scrapling (no browser)", "skill": "lab-osint", "rule": "passive first; nothing touches a target until the target is in scope and authorized" },
-    "security":  { "primary": "strix (agent + skills)",   "code": "semgrep", "secrets": "gitleaks", "images": "scan-images.ps1 (trivy)", "web": "nuclei", "deps": "supply-chain-risk-auditor skill" },
-    "design":    { "primary": "stitch (MCP)",            "components": "shadcn (MCP + skill)", "review": "impeccable / web-design-guidelines skills" },
-    "media":     { "primary": "content-factory API",     "video": "hyperframes / openmotion", "audio": "tts, whisper, sfx, beat lanes", "render": "ffmpeg", "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)" },
-    "docs":      { "primary": "office skills",           "other": "office-docx / office-pptx / office-xlsx" },
-    "publish":   { "primary": "Buffer",                  "metrics": "Metricool (read-only)" },
-    "operate":   { "primary": "lab.ps1","monitor": "Uptime Kuma", "automation": "n8n workflows as code" }
+    "web": {
+      "primary": "chrome-devtools (MCP)",
+      "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Web",
+      "oneoff": "agent-browser"
+    },
+    "desktop": {
+      "primary": "agent-desktop (CLI)",
+      "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Desktop"
+    },
+    "android": {
+      "primary": "maestro (MCP/CLI)",
+      "system": "appium + uiautomator2",
+      "scripted": "pwsh -File {{LAB}}\\scripts\\e2e.ps1 -Android"
+    },
+    "code": {
+      "primary": "codegraph (MCP)",
+      "fallback": "glob/grep/read"
+    },
+    "recon": {
+      "primary": "openosint (MCP, passive)",
+      "usernames": "maigret",
+      "social": "gallery-dl + yt-dlp",
+      "domains": "subfinder + dnsx",
+      "instagram": "instaloader",
+      "scrape": "scrapling (no browser)",
+      "skill": "lab-osint",
+      "rule": "passive first; nothing touches a target until the target is in scope and authorized"
+    },
+    "security": {
+      "primary": "strix (agent + skills)",
+      "code": "semgrep",
+      "secrets": "gitleaks",
+      "images": "scan-images.ps1 (trivy)",
+      "web": "nuclei",
+      "deps": "supply-chain-risk-auditor skill"
+    },
+    "design": {
+      "primary": "stitch (MCP)",
+      "components": "shadcn (MCP + skill)",
+      "review": "impeccable / web-design-guidelines skills"
+    },
+    "media": {
+      "primary": "content-factory API",
+      "video": "hyperframes / openmotion",
+      "audio": "tts, whisper, sfx, beat lanes",
+      "render": "ffmpeg",
+      "cloud-video": "kie, WaveSpeed, Hedra, fal, Replicate (PROVISIONAL)"
+    },
+    "docs": {
+      "primary": "office skills",
+      "other": "office-docx / office-pptx / office-xlsx"
+    },
+    "publish": {
+      "primary": "Buffer",
+      "metrics": "Metricool (read-only)"
+    },
+    "operate": {
+      "primary": "lab.ps1",
+      "monitor": "Uptime Kuma",
+      "automation": "n8n workflows as code"
+    }
   }
 }
-

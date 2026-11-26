@@ -13,16 +13,6 @@ function Run([string]$script, [string[]]$a = @()) {
     return $LASTEXITCODE
 }
 
-# Runs every job even when one fails; exit 1 if any failed. Each job is its own process.
-function RunAll([object[]]$jobs) {
-    $bad = 0
-    foreach ($j in $jobs) {
-        $code = Run $j[0] $j[1]
-        if ($code -ne 0) { $bad++; Write-Host "lab: $($j[0]) exit $code" -ForegroundColor Yellow }
-    }
-    return $(if ($bad) { 1 } else { 0 })
-}
-
 $stack = 'up', 'down', 'stop', 'start', 'restart', 'status', 'logs', 'pull', 'audit', 'list'
 if ($stack -contains $Cmd) {
     $mode = if ($Rest.Count) { $Rest[0] } else { 'all' }
@@ -39,7 +29,7 @@ switch ($Cmd) {
         switch ($Rest[0]) {
             'full'   { exit (Run 'system-selftest.ps1' @($Rest | Select-Object -Skip 1)) }
             'golive' { exit (Run 'go-live-check.ps1' @($Rest | Select-Object -Skip 1)) }
-            'agents' { exit (RunAll @(@('sync-agents.ps1', @('-Verify')), @('e2e.ps1', @('-Verify')))) }
+            'agents' { exit (Run 'e2e.ps1' @('-Verify')) }
             default  { exit (Run 'selftest.ps1' $Rest) }
         }
     }
@@ -67,12 +57,11 @@ switch ($Cmd) {
     'drill'   { exit (Run 'restore-drill.ps1' $Rest) }
     'secrets' { exit (Run 'lab-secrets.ps1' $Rest) }
     'sync'    {
-        switch ($Rest[0]) {
-            'n8n'    { exit (Run 'n8n-sync.ps1' @($Rest | Select-Object -Skip 1)) }
-            'agents' { exit (Run 'sync-agents.ps1' @($Rest | Select-Object -Skip 1)) }
-            default  { throw 'usage: lab.ps1 sync n8n|agents' }
-        }
+        if ($Rest[0] -ne 'n8n') { throw 'usage: lab.ps1 sync n8n   (agent tools: lab.ps1 agents)' }
+        exit (Run 'n8n-sync.ps1' @($Rest | Select-Object -Skip 1))
     }
+    # MCP servers + lab skills via each tool's own CLI (claude/codex mcp add). Idempotent.
+    'agents'  { exit (Run 'agents.ps1' $Rest) }
     'scan'    { exit (Run 'scan-images.ps1' $Rest) }
     'sandbox' { exit (Run 'sandbox-run.ps1' $Rest) }
     'verify'  { exit (Run 'verify-live.ps1' $Rest) }
@@ -107,7 +96,8 @@ lab.ps1 <command>
   tick                                  watchdogs + canary (task lab-tick, 5 min)
   nightly                               backup + offsite (task lab-nightly, 03:00)
   backup | offsite | drill | secrets    one backup step
-  sync n8n | agents                     workflows-as-code / agent toolchain
+  sync n8n                              workflows-as-code
+  agents [-DryRun]                      install MCPs + lab skills (claude/codex CLIs)
   scan | sandbox | verify | alerts | tasks
 Emergency stop: lab.ps1 stop apps ; lab.ps1 stop work   (core keeps TLS, monitoring, vault)
 Admin-only: scripts\admin\*.ps1

@@ -3,7 +3,7 @@
   Shared helpers for the agent toolchain. Dot-source; do not run.
 .DESCRIPTION
   One manifest (config/agents/toolchain.json) and one DSH origin resolution, used by
-  scripts/sync-agents.ps1 and scripts/e2e.ps1. Keeping both here is what stops the two
+  scripts/agents.ps1 and scripts/e2e.ps1. Keeping both here is what stops the two
   scripts drifting apart on paths and ports (they did: 64371 hardcoded after the GUI moved
   to 65162).
 #>
