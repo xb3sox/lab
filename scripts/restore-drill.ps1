@@ -55,7 +55,7 @@ try {
   $dropped = (Select-String -Path $sql -Pattern '^(DROP ROLE IF EXISTS postgres|CREATE ROLE postgres);' | Measure-Object).Count
   Write-Host "postgres: $([math]::Round((Get-Item $sql).Length/1KB)) KB, filtered current-role drop(s): $dropped"
 
-  docker rm -f $Container 2>&1 | Out-Null
+  docker rm -f -v $Container 2>&1 | Out-Null   # -v: drop the anonymous PGDATA volume too
   docker run -d --name $Container -e POSTGRES_PASSWORD=drill -e POSTGRES_DB=postgres $Image | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'scratch container failed to start' }
   $ready = $false
@@ -141,7 +141,7 @@ sys.exit(1 if bad else 0)
   Write-Host 'RESTORE DRILL PASSED'
 }
 finally {
-  docker rm -f $Container 2>&1 | Out-Null
+  docker rm -f -v $Container 2>&1 | Out-Null   # -v: drop the anonymous PGDATA volume too
   Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 exit 0
