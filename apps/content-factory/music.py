@@ -5,11 +5,11 @@ Backend selection is automatic and env-gated (names only, never values):
 * ``MUSIC_URL`` set -> the original **REST lane**: ``POST ${MUSIC_URL}/generate`` with
   ``{"prompt", "duration"}`` answering either JSON ``{"url"}`` or raw audio bytes.
 * else ``COMFY_URL`` set -> the **ComfyUI lane**: submit the committed ACE-Step v1 workflow
-  (``compose/heavy/workflows/ace-step-music.json``, inlined here as :data:`COMFY_WORKFLOW`)
+  (``apps/content-factory/comfy-workflows/ace-step-music.json``, inlined here as :data:`COMFY_WORKFLOW`)
   to ``${COMFY_URL}/prompt`` and poll ``/history/<prompt_id>``.
 * neither -> :class:`MusicUnavailable` (typed; no default service, no cloud fallback).
 
-ComfyUI lane details (verified on this lab's GTX 1060, ``--lowvram``; see docs/MEDIA.md):
+ComfyUI lane details (verified on this lab's GTX 1060, ``--lowvram``; see docs/RUNBOOK.md):
 
 * ``checkpoint`` loads the all-in-one ``ace_step_v1_3.5b.safetensors`` (MODEL+CLIP+VAE);
   ``text_encode.tags`` = the brief, ``lyrics`` = ``[inst]`` (instrumental), ``empty_latent.seconds``
@@ -164,7 +164,7 @@ COMFY_LOCK = threading.Lock()
 _clock = time.monotonic
 _sleep = time.sleep
 
-#: The committed workflow (compose/heavy/workflows/ace-step-music.json) inlined as a
+#: The committed workflow (apps/content-factory/comfy-workflows/ace-step-music.json) inlined as a
 #: deep-copied template: the image build context does not include the compose tree, so there
 #: is deliberately no runtime file dependency. Node ids/values mirror the artifact exactly.
 COMFY_WORKFLOW: dict[str, dict] = {

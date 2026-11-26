@@ -94,7 +94,7 @@ WAV = make_wav()
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\x00" * 32
 EXPECTED_NAME = f"music_{hashlib.sha256(f'{BRIEF}|30'.encode()).hexdigest()}.wav"
 #: The committed workflow artifact (drift check; absent when the app runs outside the repo).
-WORKFLOW_PATH = APP_DIR.parents[1] / "compose" / "heavy" / "workflows" / "ace-step-music.json"
+WORKFLOW_PATH = APP_DIR / "comfy-workflows" / "ace-step-music.json"
 
 
 # --------------------------------------------------------------------------- fake HTTP

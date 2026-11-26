@@ -1,14 +1,14 @@
 param(
   [ValidateSet('up','down','stop','start','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
-  [string]$Mode = 'all'   # all | core | work | heavy | apps | <tenant-name>
+  [string]$Mode = 'all'   # all | core | work | apps | <tenant-name>
 )
 
 $ErrorActionPreference = 'Stop'
 $root = 'C:\lab\compose'
 $appsDir = Join-Path $root 'apps'
 
-# 4 tiers = 4 compose projects: core, work, heavy, apps (tenants are included into `apps`).
+# 3 compose projects: core, work, apps (tenants are included into `apps`).
 function Get-Tiers {
   Get-ChildItem $root -Directory |
     Where-Object { Test-Path (Join-Path $_.FullName 'compose.yaml') } |
@@ -21,7 +21,7 @@ function Resolve-Stacks([string]$m) {
   $tier = Join-Path $root $m
   if (Test-Path (Join-Path $tier 'compose.yaml')) { return @($tier) }
   if ($m -notlike '_*' -and (Test-Path (Join-Path $appsDir "$m\compose.yaml"))) { return @($appsDir) }
-  throw "no stack '$m' (core | work | heavy | apps | <tenant> | all)"
+  throw "no stack '$m' (core | work | apps | <tenant> | all)"
 }
 
 # Tenant mode: a tenant dir under apps/ is a fragment of the `apps` project, so the
@@ -66,7 +66,8 @@ if ($Action -eq 'list') {
   exit 0
 }
 
-if ($Action -eq 'up') {
+# Preflight (AGENTS.md): lint + compose config before anything that (re)starts containers.
+if ($Action -in 'up', 'restart', 'start') {
   & "$root\..\scripts\lint.ps1" -Quiet
   if ($LASTEXITCODE -ne 0) { throw 'invariant lint failed - not starting (run C:\lab\scripts\lint.ps1)' }
 }
@@ -124,11 +125,19 @@ foreach ($dir in $dirs) {
     'down'    { docker compose --project-directory $dir down @scope }
     # stop/start: park a tier without removing containers (restart policy `unless-stopped` keeps a
     # manual stop across daemon restarts, so a parked service stays parked). This is the on-demand
-    # primitive; `down` is for tearing down. Emergency stop = `stack.ps1 stop apps` then `stop work`
+    # primitive; `down` is for tearing down. Emergency stop = `lab.ps1 stop apps` then `lab.ps1 stop work`
     # (core stays up so Caddy, Postgres and the monitors keep running).
     'stop'    { docker compose --project-directory $dir stop @scope }
-    'start'   { docker compose --project-directory $dir start @scope }
-    'restart' { docker compose --project-directory $dir restart @scope }
+    'start'   {
+      docker compose --project-directory $dir config --quiet
+      if ($LASTEXITCODE -ne 0) { throw "compose config invalid in $dir - not starting" }
+      docker compose --project-directory $dir start @scope
+    }
+    'restart' {
+      docker compose --project-directory $dir config --quiet
+      if ($LASTEXITCODE -ne 0) { throw "compose config invalid in $dir - not restarting" }
+      docker compose --project-directory $dir restart @scope
+    }
     'pull'    { docker compose --project-directory $dir pull @scope }
     'logs'    { docker compose --project-directory $dir logs --tail 60 @scope }
   }

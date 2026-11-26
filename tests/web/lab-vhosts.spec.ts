@@ -11,14 +11,10 @@ const vhosts: { host: string; code: number }[] = [
   { host: 'lab.internal', code: 200 },
   { host: 'kuma.lab.internal', code: 302 },
   { host: 'vault.lab.internal', code: 200 },
-  { host: 'n8n.lab.internal', code: 200 },
+  { host: 'n8n.lab.internal', code: 401 },
   { host: 'factory.lab.internal', code: 401 },
   { host: 'llm.lab.internal', code: 401 },
-  { host: 'comfy.lab.internal', code: 401 },
-  { host: 'twenty.lab.internal', code: 200 },
   { host: 'search.lab.internal', code: 200 },
-  { host: 'stats.lab.internal', code: 200 },
-  { host: 'watch.lab.internal', code: 200 },
   { host: 'chat.lab.internal', code: 200 },
 ];
 

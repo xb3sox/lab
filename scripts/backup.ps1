@@ -70,7 +70,7 @@ Write-Host "sqlite -> $sqliteTar ($([math]::Round((Get-Item $sqliteTar).Length/1
 # 3. volume tarballs. pgdata is skipped on purpose: a live Postgres data dir
 #    tars inconsistently. Restore path is the logical dump above.
 $vols = (docker volume ls --format '{{.Name}}') |
-    Where-Object { $_ -match '^(core|work|heavy)_' -and $_ -notmatch 'caddy_config|_pgdata$' }
+    Where-Object { $_ -match '^(core|work)_' -and $_ -notmatch 'caddy_config|_pgdata$' }
 foreach ($v in $vols) {
     $name = "vol-$v-$stamp.tar.gz"
     docker run --rm -v "${v}:/data:ro" -v "D:/lab-data/backups/staging:/backup" alpine:3.20 tar czf "/backup/$name" -C /data .
@@ -84,9 +84,7 @@ foreach ($v in $vols) {
 #    models, 888 MB - also the dir that made the nightly tar fail with "Cannot stat" mid-write).
 #    For open-webui only webui.db (+ uploads/vector_db) matters.
 foreach ($dir in @('D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
-        'D:\lab-data\media\content-factory', 'D:\lab-data\media\comfyui',
-        'D:\lab-data\changedetection', 'D:\lab-data\phoenix',
-        'D:\lab-data\open-webui', 'D:\lab-data\media\twenty',
+        'D:\lab-data\media\content-factory', 'D:\lab-data\open-webui',
         'D:\lab-data\searxng')) {
     if (Test-Path $dir) {
         $leaf = Split-Path $dir -Leaf
@@ -101,7 +99,7 @@ foreach ($dir in @('D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
 
 # 5. encrypted secrets archive (gitignored .env files, caddy hashes, garage rpc secret,
 #    operator credentials). Encrypted with the restic repository password; the password
-#    file itself is never inside it. See docs/OPERATIONS.md -> Recovery.
+#    file itself is never inside it. See docs/RUNBOOK.md -> Recovery.
 $secrets = Join-Path $out "secrets-$stamp.tar.gz.aes"
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'lab-secrets.ps1') -Out $secrets 2>&1 | ForEach-Object { Write-Host "  $_" }
 Assert-Exit 'secrets archive'

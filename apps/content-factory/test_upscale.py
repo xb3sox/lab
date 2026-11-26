@@ -59,7 +59,7 @@ SOURCE_NAME = "cf_1_18322820.png"
 PROMPT = f"upscale of asset {ASSET_ID}"
 OUTPUT_COMFY_NAME = "upscale_6_00001_.png"
 EXPECTED_FILE = f"upscale_{ASSET_ID}_4x.png"
-WORKFLOW_PATH = APP_DIR.parents[1] / "compose" / "heavy" / "workflows" / "upscale-4x.json"
+WORKFLOW_PATH = APP_DIR / "comfy-workflows" / "upscale-4x.json"
 
 
 # --------------------------------------------------------------------------- fixtures

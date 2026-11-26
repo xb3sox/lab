@@ -20,7 +20,7 @@ and *asserts* on anything unexpected, and ``creator_ui.sfx`` / ``creator_ui.beat
 by tiny fakes -- so a page render never touches Openverse, librosa or MEDIA.
 
 ``main.py``'s ``POST /creator/sfx/import-form`` is not covered here: importing ``main`` needs
-env vars, fastapi, httpx and a live DB. It is proven live instead (see ``docs/OPERATIONS.md``);
+env vars, fastapi, httpx and a live DB. It is proven live instead (see ``docs/RUNBOOK.md``);
 this file covers the presentation layer, which is where the escaping and the id-only contract
 live.
 

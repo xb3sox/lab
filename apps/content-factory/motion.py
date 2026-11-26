@@ -10,7 +10,7 @@ Two paid API lanes are wired here, both **never called live from this host** (no
   shape read from the public model docs.
 
 Everything below is transcribed from docs and exercised only against faked responses. It is
-wiring plus an honest label, not a verified integration; see ``docs/MEDIA.md`` for the
+wiring plus an honest label, not a verified integration; see ``docs/RUNBOOK.md`` for the
 documented endpoints/fields/status vocabularies and the first-call procedure.
 
 Flow of :func:`generate`::

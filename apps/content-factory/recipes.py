@@ -9,7 +9,7 @@ Only recipes that fit the lab's GTX 1060 6 GB, cost nothing, and carry a licence
 :data:`LICENCE_ALLOWLIST` can run. :func:`require_runnable` enforces that before
 any GPU work starts.
 
-The committed copies live in ``compose/heavy/workflows/``: ``<workflow>.json`` for
+The committed copies live in ``apps/content-factory/comfy-workflows/``: ``<workflow>.json`` for
 each graph and ``recipes.json`` for the catalog. ``test_recipes.py`` pins them
 equal to what this module builds, the same way ``music.py`` and ``upscale.py``
 pin theirs.
@@ -26,7 +26,7 @@ import json
 import os
 from typing import Any
 
-#: Licences cleared for commercial social content (see docs/MEDIA.md -> Creative recipes).
+#: Licences cleared for commercial social content (see docs/RUNBOOK.md -> Creative recipes).
 LICENCE_ALLOWLIST: frozenset[str] = frozenset({
     "openrail++",      # SDXL / RealVisXL
     "apache-2.0",      # Z-Image-Turbo, Wan 2.2, ACE-Step, Kokoro
@@ -125,9 +125,9 @@ def _ltxv_graph() -> dict[str, dict]:
     }
 
 
-#: id -> recipe. ``workflow`` names the committed file in compose/heavy/workflows/.
+#: id -> recipe. ``workflow`` names the committed file in apps/content-factory/comfy-workflows/.
 #: ``model`` maps a placeholder to (env var, default file name); ``sha256`` values
-#: come from ``compose/heavy/workflows/models.sha256``.
+#: come from ``apps/content-factory/comfy-workflows/models.sha256``.
 RECIPES: dict[str, dict[str, Any]] = {
     "photo-sdxl": {
         "version": 1,
@@ -271,7 +271,7 @@ def model_files(recipe_id: str) -> dict[str, str]:
     return {k: _env(env, default) for k, (env, default) in get(recipe_id)["model"].items()}
 
 
-#: model file name -> sha256, copied from compose/heavy/workflows/models.sha256
+#: model file name -> sha256, copied from apps/content-factory/comfy-workflows/models.sha256
 #: (``test_recipes.py`` pins the two equal). An env-overridden file not listed here
 #: records ``model_sha256 = NULL``; hashing 7 GB per request is not worth it.
 MODEL_SHA256: dict[str, str] = {
@@ -324,7 +324,7 @@ def build(recipe_id: str, *, prompt: str, seed: int, prefix: str, ref: str | Non
 
 
 def template(recipe_id: str) -> dict:
-    """The graph with placeholders, as committed to compose/heavy/workflows/<workflow>."""
+    """The graph with placeholders, as committed to apps/content-factory/comfy-workflows/<workflow>."""
     return copy.deepcopy(get(recipe_id)["graph"]())
 
 
@@ -338,7 +338,7 @@ def workflow_sha256(workflow: dict) -> str:
 
 
 def catalog() -> list[dict[str, Any]]:
-    """What an agent reads to choose a recipe (committed as compose/heavy/workflows/recipes.json)."""
+    """What an agent reads to choose a recipe (committed as apps/content-factory/comfy-workflows/recipes.json)."""
     out = []
     for rid in sorted(RECIPES):
         r = RECIPES[rid]

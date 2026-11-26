@@ -4,9 +4,6 @@ networks:
   edge:
   data:
     internal: true
-  gpu:
-    external: true
-    name: core_gpu
 
 x-hard: &hard
   restart: unless-stopped
@@ -30,7 +27,7 @@ services:
       - ../../config/caddy/index.html:/srv/index.html:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks: [edge, gpu]
+    networks: [edge]
     environment:
       ACME_EMAIL: ${ACME_EMAIL}
     cap_drop: [ALL]

@@ -2,12 +2,12 @@
 # workflow imports, no writes to services, and no secret is ever printed. Every step prints PASS/FAIL
 # (SKIP for the live half under -SkipLive) and the exit code is 1 if any step failed, so it can gate a
 # commit or a push.
-# Steps (see docs/OPERATIONS.md "Change gate"):
+# Steps (see docs/RUNBOOK.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
-#   b. every compose project renders: core, work, heavy, apps (tenants are included)
-#   c. at least 18 containers and none unhealthy
+#   b. every compose project renders: core, work, apps (tenants are included)
+#   c. at least 15 containers and none unhealthy
 #   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
-#   e. 13 live vhosts answer through Caddy (all Caddy sites, open-webui included)
+#   e. 8 live vhosts answer through Caddy (all Caddy sites, open-webui included)
 #   f. content-factory auth: /rag/stats needs x-api-key, and ?token= stays refused
 #   g. RAG similarity floor: an unrelated query returns no hits
 #   h. newest pg dump is fresh (< 26 h) and non-empty (> 1 KB)
@@ -68,9 +68,9 @@ Step 'lint (compiled invariants)' {
 }
 
 # ---- b. every stack renders ----------------------------------------------------------------
-Step 'compose render (4 projects)' {
+Step 'compose render (3 projects)' {
     $bad = @()
-    foreach ($d in @('core', 'work', 'heavy', 'apps')) {
+    foreach ($d in @('core', 'work', 'apps')) {
         docker compose --project-directory (Join-Path $repo "compose\$d") config --quiet 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { $bad += $d }
     }
@@ -89,10 +89,10 @@ if (Test-Path $tierPath) {
         $parked = @($tier.parked)
     } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
 }
-$minContainers = 21 - $parked.Count   # 21 lab services (postiz+temporal removed 2026-11-23) declared across the 4 projects
+$minContainers = 15 - $parked.Count   # 15 lab services across the 3 projects
 Step 'containers / none unhealthy' {
     $labRunning = @(docker ps --format '{{.Label "com.docker.compose.project"}}' |
-        Where-Object { $_ -in @('core', 'work', 'heavy', 'apps') })
+        Where-Object { $_ -in @('core', 'work', 'apps') })
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
     if ($labRunning.Count -lt $minContainers) { return "expected at least $minContainers lab containers ($($parked.Count) parked), found $($labRunning.Count)" }
     $running = @(docker ps --format '{{.Names}}')
@@ -136,11 +136,7 @@ $vhosts = [ordered]@{
     'n8n.lab.internal'     = 401   # Caddy basic_auth; /webhook/* is exempt by contract
     'factory.lab.internal' = 401
     'llm.lab.internal'     = 401
-    'comfy.lab.internal'   = 401
-    'twenty.lab.internal'  = 200
     'search.lab.internal'  = 200
-    'stats.lab.internal'   = 200
-    'watch.lab.internal'   = 401   # Caddy basic_auth (changedetection has no app-level auth)
     'chat.lab.internal'    = 200
 }
 # Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json), not their app code.
@@ -150,11 +146,11 @@ if ($tier -and $tier.vhosts) {
     }
 }
 if ($SkipLive) {
-    Skip 'live vhosts (13)'
+    Skip 'live vhosts (8)'
     Skip 'content-factory auth'
     Skip 'RAG similarity floor'
 } else {
-    Step 'live vhosts (13)' {
+    Step 'live vhosts (8)' {
         $bad = @()
         foreach ($h in $vhosts.Keys) {
             $why = Probe $h '/' @() ([string]$vhosts[$h])

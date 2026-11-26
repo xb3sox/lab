@@ -18,8 +18,9 @@ ComfyUI MCP: that would be a second driver.
   bsd-3-clause). Never FLUX.1-dev or HunyuanVideo for commercial work.
 - **Review.** Every output lands as `pending`. A human approves it at `/review`. Never approve
   your own output.
-- **GPU.** ComfyUI is on demand. If `/health/comfy` fails, ask before running
-  `stack.ps1 -Action start -Mode heavy`.
+- **GPU.** The lab no longer runs ComfyUI (dropped 2026-11-26). ComfyUI recipes, music and
+  upscale work only when `COMFY_URL` points at a ComfyUI; if `/health/comfy` fails, say so and
+  use `photo-flux-cf`, stock or `/creator/design` instead.
 
 ## Call ⚙️
 ```powershell
@@ -88,7 +89,7 @@ so plainly instead of reaching for a paid tool.
 ## Add a recipe ➕
 1. Add the graph and metadata to `apps/content-factory/recipes.py`. Placeholders use `{name}`.
    Include `vram_mb`, `licence` and `cost: 0`.
-2. Regenerate `compose/heavy/workflows/<file>.json` and `recipes.json`, and add the model hash to
+2. Regenerate `apps/content-factory/comfy-workflows/<file>.json` and `recipes.json`, and add the model hash to
    `models.sha256` and `MODEL_SHA256`.
 3. `pytest apps/content-factory/test_recipes.py`, then rebuild content-factory (ask first).
 Freefield (`neuregex/freefield`, MIT) is a reference for graph shape and prompt ideas. Copy JSON

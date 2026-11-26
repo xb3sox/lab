@@ -1,4 +1,4 @@
-# Owner go-live checklist for the CreatorOS lab: the executable version of docs/OPERATIONS.md.
+# Owner go-live checklist for the CreatorOS lab: the executable version of docs/RUNBOOK.md.
 #
 # The build side is done. What is left is owner-supplied keys plus ONE mode flag (PUBLISH_DRY_RUN).
 # This script reads the environment that content-factory actually runs with (inside the container,
@@ -74,18 +74,19 @@ $lanes = @(
     [pscustomobject]@{ Id = 'buffer'; Group = 'owner'; Job = 'publish'; Env = @('BUFFER_TOKEN'); Origin = 'buffer.com' }
     [pscustomobject]@{ Id = 'wan_modal'; Group = 'owner'; Job = 'video'; Env = @('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'); Origin = 'modal.com' }
     [pscustomobject]@{ Id = 'kaggle'; Group = 'owner'; Job = 'video'; Env = @('KAGGLE_USERNAME', 'KAGGLE_KEY'); Origin = 'kaggle.com' }
-    [pscustomobject]@{ Id = 'kling_kie'; Group = 'owner'; Job = 'video'; Env = @('KIE_API_KEY'); Origin = 'kie.ai'; Provisional = $true; Cost = '$0.0755/s at 720p std (list price; estimate only)'; Doc = 'docs\MEDIA.md'; PublicUrl = $true }
-    [pscustomobject]@{ Id = 'seedance_wavespeed'; Group = 'owner'; Job = 'video'; Env = @('WAVESPEED_API_KEY'); Origin = 'wavespeed.ai'; Provisional = $true; Cost = '$0.18/s at 480p / $0.36/s at 720p (list price; estimate only)'; Doc = 'docs\MEDIA.md'; PublicUrl = $true }
+    [pscustomobject]@{ Id = 'kling_kie'; Group = 'owner'; Job = 'video'; Env = @('KIE_API_KEY'); Origin = 'kie.ai'; Provisional = $true; Cost = '$0.0755/s at 720p std (list price; estimate only)'; Doc = 'docs\RUNBOOK.md'; PublicUrl = $true }
+    [pscustomobject]@{ Id = 'seedance_wavespeed'; Group = 'owner'; Job = 'video'; Env = @('WAVESPEED_API_KEY'); Origin = 'wavespeed.ai'; Provisional = $true; Cost = '$0.18/s at 480p / $0.36/s at 720p (list price; estimate only)'; Doc = 'docs\RUNBOOK.md'; PublicUrl = $true }
     [pscustomobject]@{ Id = 'fish_tts'; Group = 'owner'; Job = 'tts'; Env = @('FISH_API_KEY'); Origin = 'fish.audio' }
     [pscustomobject]@{ Id = 'pexels'; Group = 'owner'; Job = 'stock_image'; Env = @('PEXELS_API_KEY'); Origin = 'pexels.com' }
     [pscustomobject]@{ Id = 'pixabay'; Group = 'owner'; Job = 'stock_image'; Env = @('PIXABAY_API_KEY'); Origin = 'pixabay.com' }
     [pscustomobject]@{ Id = 'telegram'; Group = 'owner'; Job = 'report'; Env = @('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'); Origin = '@BotFather' }
     # Round 7: Hedra lipsync is wired in lipsync.py + compose, but has never been called against a
     # live key - the lane is PROVISIONAL until the first real call verifies the documented shape.
-    [pscustomobject]@{ Id = 'hedra_lipsync'; Group = 'owner'; Job = 'lipsync'; Env = @('HEDRA_API_KEY'); Origin = 'hedra.com'; Provisional = $true; Cost = '~$0.05-0.15/s of output'; Doc = 'docs\MEDIA.md' }
+    [pscustomobject]@{ Id = 'hedra_lipsync'; Group = 'owner'; Job = 'lipsync'; Env = @('HEDRA_API_KEY'); Origin = 'hedra.com'; Provisional = $true; Cost = '~$0.05-0.15/s of output'; Doc = 'docs\RUNBOOK.md' }
     [pscustomobject]@{ Id = 'kokoro'; Group = 'local'; Job = 'tts'; Env = @('TTS_URL'); Origin = '(lab)' }
-    [pscustomobject]@{ Id = 'ace_step'; Group = 'local'; Job = 'music'; Env = @('COMFY_URL'); Origin = '(lab, via ComfyUI)' }
-    [pscustomobject]@{ Id = 'comfyui'; Group = 'local'; Job = 'image'; Env = @('COMFY_URL'); Origin = '(lab)' }
+    # ComfyUI left the lab 2026-11-26: set COMFY_URL to any ComfyUI to re-enable both lanes.
+    [pscustomobject]@{ Id = 'ace_step'; Group = 'owner'; Job = 'music'; Env = @('COMFY_URL'); Origin = 'any ComfyUI' }
+    [pscustomobject]@{ Id = 'comfyui'; Group = 'owner'; Job = 'image'; Env = @('COMFY_URL'); Origin = 'any ComfyUI' }
     [pscustomobject]@{ Id = 'caption'; Group = 'local'; Job = 'caption'; Env = @('LITELLM_URL', 'LITELLM_KEY'); Origin = '(lab, via LiteLLM)' }
 )
 $laneById = @{}

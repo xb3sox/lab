@@ -7,7 +7,7 @@ networks:
 services:
   whisper-asr:
     # Locally built (compose/apps/whisper/Dockerfile, whisper.cpp v1.9.5 on pinned debian:bookworm-slim).
-    # No registry digest to pin: same documented exception as content-factory:0.1.0 in docs/OPERATIONS.md.
+    # No registry digest to pin: same documented exception as content-factory:0.1.0 in docs/RUNBOOK.md.
     image: whisper-cpp:local
     build:
       context: .

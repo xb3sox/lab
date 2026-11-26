@@ -35,14 +35,14 @@ const DESIRED = [
     interval: 600,
     retryInterval: 300,
     description: 'content-factory worker freshness: /health ok=true, worker.alive=true, ' +
-      'worker.last_beat_age_s<60 (scripts/worker-watchdog.ps1, scheduled every 5 min)',
+      'worker.last_beat_age_s<60 (scripts/worker-watchdog.ps1, lab.ps1 tick, every 5 min)',
   },
   {
     name: 'backup-freshness',
     interval: 3600,
     retryInterval: 1800,
     description: 'newest D:\\lab-data\\backups\\staging\\pg-*.sql.gz is <26 h old and >1 KB ' +
-      '(scripts/backup-monitor.ps1, scheduled every 15 min)',
+      '(scripts/backup-monitor.ps1, lab.ps1 tick, every 5 min)',
   },
 ];
 

@@ -1,6 +1,6 @@
 
 # Kokoro TTS (SpeakCrate, hwdsl2/kokoro-server) — internal-only voice service for content-factory.
-# No Caddy vhost: reached from core_edge as http://tts:8880. See docs/MEDIA.md.
+# No Caddy vhost: reached from core_edge as http://tts:8880. See docs/RUNBOOK.md.
 
 networks:
   edge:

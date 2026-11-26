@@ -32,7 +32,7 @@ vault.lab.internal {
 
 n8n.lab.internal {
 	import local
-	# POST /webhook/* keeps its own x-verify-key contract (OPERATIONS.md webhook row); gate the rest.
+	# POST /webhook/* keeps its own x-verify-key contract (docs/RUNBOOK.md); gate the rest.
 	@ui not path /webhook/*
 	import lab-auth @ui
 	reverse_proxy n8n:5678
@@ -44,7 +44,7 @@ n8n.lab.internal {
 # 	reverse_proxy <container>:<port>
 # }
 
-# comfy + llm site blocks live in auth.caddyfile (gitignored: they carry bcrypt hashes),
+# the llm site block lives in auth.caddyfile (gitignored: they carry bcrypt hashes),
 # imported above from next to the (local) snippet so (vault-admin) is defined before use
 
 factory.lab.internal {
@@ -58,12 +58,6 @@ lab.internal {
 	file_server
 }
 
-# service-expansion apps (containers live in compose/apps, start later; 502 until then)
-twenty.lab.internal {
-	import local
-	reverse_proxy twenty:3000
-}
-
 search.lab.internal {
 	import local
 	reverse_proxy searxng:8080
@@ -72,15 +66,4 @@ search.lab.internal {
 chat.lab.internal {
 	import local
 	reverse_proxy open-webui:8080
-}
-
-stats.lab.internal {
-	import local
-	reverse_proxy umami:3000
-}
-
-watch.lab.internal {
-	import local
-	import lab-auth *
-	reverse_proxy changedetection:5000
 }

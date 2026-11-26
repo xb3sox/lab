@@ -18,7 +18,7 @@
 .EXAMPLE
   pwsh -NoProfile -File C:\lab\scripts\canary-push.ps1 -Url https://hc-ping.com/<uuid>
 .NOTES
-  Runs as scheduled task `lab-canary` every 15 minutes through conhost.exe --headless.
+  Runs inside `lab.ps1 tick` (task lab-tick, 5 min) through conhost.exe --headless.
   Set the check on healthchecks.io to period 15 min with a grace period longer than the longest
   sleep the PC is allowed (see README -> Traps), or the alert fires on a nap instead of a death.
 #>

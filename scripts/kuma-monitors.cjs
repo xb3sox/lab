@@ -13,24 +13,15 @@ const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 const desired = [
   { name: 'ollama', type: 'http', url: 'http://ollama:11434/api/tags' },
   { name: 'garage', type: 'port', hostname: 'garage', port: 3900 },
-  // ComfyUI lives on the isolated core_gpu network; the app that may reach it reports health.
-  { name: 'comfyui-health', type: 'http', url: 'http://content-factory:8000/health/comfy' },
-  // Service-expansion stack. Internal container names for the same reason as above: the Kuma
-  // container cannot resolve *.lab.internal (that lives in the Windows hosts file).
-  { name: 'twenty', type: 'http', url: 'http://twenty:3000/healthz' },
+  // Container names: Kuma cannot resolve *.lab.internal (that lives in the Windows hosts file).
   { name: 'searxng', type: 'http', url: 'http://searxng:8080/' },
   { name: 'open-webui', type: 'http', url: 'http://open-webui:8080/health' },
-  { name: 'umami', type: 'http', url: 'http://umami:3000' },
-  { name: 'changedetection', type: 'http', url: 'http://changedetection:5000' },
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
-  { name: 'phoenix', type: 'http', url: 'http://phoenix:6006' },
-  // Kokoro TTS (compose/apps/tts) is an internal-only service on core_edge, same as Kuma, so the
-  // container name resolves. /health returns {"status":"ok","engine":"kokoro"} (verified live).
   { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
 ];
-// Monitors that would be permanently false-DOWN by design; remove them if a previous run created them.
-// vane was removed from the platform (2026-11-15): no container -> the monitor would be a permanent DOWN.
-const doomed = ['browserless', 'temporal', 'postiz', 'comfyui', 'vane'];
+// Monitors for removed or unreachable services; deleted if a previous run created them.
+const doomed = ['browserless', 'temporal', 'postiz', 'comfyui', 'vane',
+  'comfyui-health', 'twenty', 'umami', 'changedetection', 'phoenix'];
 
 const base = (m) => ({
   parent: null,

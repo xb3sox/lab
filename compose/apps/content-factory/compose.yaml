@@ -9,9 +9,6 @@ networks:
   render:
     external: true
     name: core_render
-  gpu:
-    external: true
-    name: core_gpu
 
 services:
   content-factory:
@@ -31,7 +28,9 @@ services:
       LITELLM_KEY: ${LITELLM_KEY}
       TZ: Asia/Riyadh
       API_TOKEN: ${API_TOKEN}
-      COMFY_URL: http://comfyui:18188
+      # ComfyUI was dropped 2026-11-26; empty = image/music/upscale lanes fail closed. Point it at
+      # any ComfyUI (remote or a future local one) to bring them back; workflows: comfy-workflows/.
+      COMFY_URL: ${COMFY_URL:-}
       BROWSERLESS_URL: http://browserless:3000
       EMBED_MODEL: embed
       MEDIA_DIR: /media
@@ -70,7 +69,7 @@ services:
       # Local ACE-Step music lane (not deployed yet); empty until compose/apps/music exists.
       MUSIC_URL: ${MUSIC_URL:-}
       # Owner-supplied lanes. Passed through so a key in this stack's .env reaches the process;
-      # empty means the lane stays unconfigured and fails closed. See docs/OPERATIONS.md and
+      # empty means the lane stays unconfigured and fails closed. See docs/RUNBOOK.md and
       # scripts/go-live-check.ps1 for exactly what each key unlocks.
       MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
       MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
@@ -102,13 +101,15 @@ services:
       AUTOPILOT_MODEL: ${AUTOPILOT_MODEL:-local-fast}
       AUTOPILOT_EVERY_S: ${AUTOPILOT_EVERY_S:-3600}
       # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its
-      # API shape has never been exercised against a live account. See docs/MEDIA.md.
+      # API shape has never been exercised against a live account. See docs/RUNBOOK.md.
       HEDRA_API_KEY: ${HEDRA_API_KEY:-}
       HEDRA_API_URL: ${HEDRA_API_URL:-https://api.hedra.com/web-app/public}
-    networks: [edge, data, render, gpu]
+    networks: [edge, data, render]
     volumes:
       - D:/lab-data/media/content-factory:/media
-      - D:/lab-data/media/comfyui:/comfy-output:ro
+      # ComfyUI output share: music + upscale read finished files here. Point COMFY_OUTPUT_DIR at
+      # the output dir of whatever ComfyUI COMFY_URL names.
+      - ${COMFY_OUTPUT_DIR:-D:/lab-data/media/comfyui}:/comfy-output:ro
     expose: ["8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]

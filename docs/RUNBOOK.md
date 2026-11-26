@@ -1,0 +1,285 @@
+# RUNBOOK
+
+Durable how-to for `C:\lab`. Rules, secrets: `AGENTS.md`. Services, URLs, dated state: `README.md`.
+Every command goes through `C:\lab\lab.ps1` (`lab.ps1 help`); `scripts\admin\*.ps1` need an elevated shell.
+
+Contents: Wiring · Rebuild from bare Windows · Restore · Known traps · Changing things · content-factory · Media lanes · Agent tooling
+
+## Wiring
+
+### Networks
+
+| Network | Created by | Members | Internet |
+|---|---|---|---|
+| `core_edge` | first `up` of `compose/core` | caddy, uptime-kuma, vaultwarden, garage, n8n, litellm, ollama, content-factory, open-webui, searxng, tts, whisper-asr | yes |
+| `core_data` | first `up` of `compose/core` (`internal: true`) | postgres, redis, n8n, content-factory | **no** |
+| `core_render` | by hand: `docker network create core_render` | browserless, content-factory | yes (plain bridge) |
+
+- content-factory is the only container on `core_render` + `core_data`; `lint` fails any other bridge and any non-`core_render` network on browserless.
+- `core_render` isolation is name isolation (no DNS for edge/data names), not a firewall.
+
+### Routing
+
+- Caddy is the only front door: 8 sites, `tls internal`, `admin off`. `config/caddy/Caddyfile` + gitignored `config/caddy/auth.caddyfile` (bcrypt snippets, imported first).
+- Site -> upstream: `lab.internal` static `config/caddy/index.html` · `kuma` uptime-kuma:3001 · `vault` vaultwarden:80 · `n8n` n8n:5678 · `factory` content-factory:8000 · `llm` litellm:4000 · `search` searxng:8080 · `chat` open-webui:8080.
+- No vhost on purpose: whisper-asr:9000, tts:8880, browserless:3000, ollama (loopback `127.0.0.1:11434` only), postgres, redis, garage.
+- Local names: `scripts\admin\hosts-admin.ps1` writes the 8 names to the hosts file (`lint` checks Caddyfile <-> hosts parity).
+- Tailnet names: `scripts\lab-dns.js` (task `lab-dns`) answers `*.lab.internal` A -> `100.83.176.115` on UDP 53, REFUSED for anything else.
+- Firewall (`scripts\admin\tailnet-firewall.ps1`): `lab-tailnet-dns` UDP/53 + `lab-tailnet-https` TCP/443 from `100.64.0.0/10` only.
+- Root CA for CLI tools: `docker cp caddy:/data/caddy/pki/authorities/local/root.crt D:\lab-data\exports\root.crt`.
+
+### Data layout
+
+| Where | What | Backed up as |
+|---|---|---|
+| named volumes on the Docker VHD (C:) | `core_pgdata`, `core_redisdata`, `core_kumadata`, `core_vaultdata`, `core_caddy_data` (internal CA), `core_caddy_config`, `work_n8ndata`, `apps_ttsdata` | `vol-*` tars (`core_*`/`work_*` minus `caddy_config`, `pgdata`); Postgres = the dump; ttsdata never |
+| `D:\lab-data\models\ollama` | Ollama models | no (re-pull) |
+| `D:\lab-data\media\content-factory` | `/media`: renders, uploads, music, upscales, stock | `dir-content-factory` |
+| `D:\lab-data\objects\{data,meta}` | Garage S3 objects | `dir-data`, `dir-meta` |
+| `D:\lab-data\open-webui` | open-webui data (`webui.db`) | `dir-open-webui` (minus `cache\`) + SQLite copy |
+| `D:\lab-data\searxng\settings.yml` | generated live SearXNG settings | `dir-searxng` |
+| `D:\lab-data\whisper\ggml-small.bin` | Whisper model (ro) | no (download, see Rebuild step 4) |
+| `D:\lab-data\backups\staging` | nightly generations | offsite restic |
+| `D:\lab-data\exports` | credentials, CA, push URLs, restic password | inside `secrets-*.tar.gz.aes` (except `restic-pass.txt`) |
+
+- Unused leftovers of removed apps (`models\comfyui`, `media\{comfyui,twenty,postiz}`, `changedetection`, `phoenix`, `perplexica`, `temporal`): delete by hand if unwanted. C: and D: share one SSD.
+
+## Rebuild from bare Windows
+
+Inputs: the repo (`git clone https://github.com/xb3sox/lab.git C:\lab`, or `git clone repo-<stamp>.bundle C:\lab`), one backup generation (whole `staging` folder, or the offsite restic repo), and `restic-pass.txt` from offline storage. `C:\lab` is hardcoded everywhere.
+
+| # | Step | Check |
+|---|---|---|
+| 1 | Docker Desktop (WSL2) + NVIDIA driver; `.wslconfig` `[wsl2]` `memory=20GB processors=10 swap=4GB networkingMode=mirrored dnsTunneling=true autoMemoryReclaim=gradual sparseVhd=true`, `[experimental] hostAddressLoopback=true`; `wsl --shutdown` | `docker info` shows 10 CPUs / ~21 GB |
+| 2 | Tailscale up with `100.83.176.115`; WARP disconnected | `tailscale ip -4`; `warp-cli status` = Disconnected |
+| 3 | Node.js, PowerShell 7, git, restic (`winget install restic.restic`); `cd C:\lab\scripts; npm install socket.io-client@4.8.4` (Kuma scripts, no package.json) | versions print |
+| 4 | Data dirs: `models\ollama`, `media\content-factory`, `objects\data`, `objects\meta`, `whisper`, `open-webui`, `searxng`, `backups\staging`, `exports`, `reports\trivy` under `D:\lab-data`. Whisper model: `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin` -> `D:\lab-data\whisper\` (sha256 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`) | all paths exist |
+| 5 | Secrets: `lab.ps1 secrets -Mode Decrypt -In <staging>\secrets-<stamp>.tar.gz.aes -Dest <dir>`, copy each file back to its path; re-apply the ACL recipe (`AGENTS.md`) to each | `.env` files exist in `compose\core`, `compose\work`, `compose\apps\{content-factory,searxng,open-webui}`; `auth.caddyfile`, `garage.toml` exist |
+| 6 | SearXNG live settings: restore `dir-searxng`, or regenerate from `config/searxng/settings.yml` replacing `ultrasecretkey` with `SEARXNG_SECRET` from its `.env` (never echo it), write `D:\lab-data\searxng\settings.yml` UTF-8 no BOM, ACL-lock | file exists (not a directory) |
+| 7 | `docker network create core_render` (only this one by hand) | `docker network ls` |
+| 8 | Elevated: `scripts\admin\hosts-admin.ps1`, `scripts\admin\tailnet-firewall.ps1`; optional `rdp-lockdown.ps1 -Mode TailnetOnly`, `windows-rdp-harden.ps1` | hosts file has the 8 names on `127.0.0.1` |
+| 9 | Restore volumes + Postgres + host dirs ([Restore](#restore)) | drill-style counts match |
+| 10 | `lab.ps1 lint`, then `lab.ps1 up core` | 6 containers; `https://lab.internal/` 200 |
+| 11 | `lab.ps1 up work`; pull the 4 LiteLLM aliases: `docker exec ollama ollama pull` `qwen3.5:4b` (local), `qwen3:4b-instruct-2507-q4_K_M` (local-fast), `qwen2.5:0.5b` (local-tiny), `qwen3-embedding:0.6b` (embed) | `docker exec ollama nvidia-smi -L` shows the GPU |
+| 12 | Local builds, then the rest: `docker compose --project-directory C:\lab\compose\apps up -d --build content-factory whisper-asr open-webui`; `lab.ps1 up apps` | 15 containers, none unhealthy, ports only on caddy |
+| 13 | `lab.ps1 sync n8n` | `n8n workflows match the repo.` (3 workflows, each with `settings.errorWorkflow`) |
+| 14 | Kuma ([Monitoring setup](#monitoring-setup)); `lab.ps1 alerts` | all monitors UP |
+| 15 | Tasks: `lab.ps1 tasks` (lab-tick, lab-nightly), then register `lab-dns` by hand (below); Tailscale console: nameserver `100.83.176.115` for `lab.internal` + search domain | `Resolve-DnsName x.lab.internal` -> `100.83.176.115` |
+| 16 | `lab.ps1 test`, `lab.ps1 backup`, `lab.ps1 drill`, `lab.ps1 offsite -Repo 'G:\My Drive\lab-restic' -Init` (fresh repo only) | `RESTORE DRILL PASSED` |
+
+`lab-dns` task (not created by `lab.ps1 tasks`):
+
+```powershell
+$a = New-ScheduledTaskAction -Execute 'C:\Windows\System32\conhost.exe' -Argument '--headless "C:\Program Files\nodejs\node.exe" "C:\lab\scripts\lab-dns.js"'
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName lab-dns -Action $a -Trigger $t -Settings $s
+```
+
+### Monitoring setup
+
+- Channel first: `node scripts\kuma-alert.cjs` with `KUMA_URL`, `KUMA_USER`, `KUMA_PASS` (from `exports\kuma-admin.txt`), `TG_TOKEN`, `NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt`. Updates the single `telegram` channel by name.
+- `node scripts\kuma-monitors.cjs`: creates ollama, searxng, open-webui, whisper, tts; deletes monitors of removed services.
+- By hand in the Kuma UI (HTTP, 60 s, container names, notify `telegram`): `n8n` `http://n8n:5678`, `vaultwarden` `http://vaultwarden:80`, `litellm` `http://litellm:4000/health/liveliness`, `factory` `http://content-factory:8000/health`.
+- Push monitors `factory-worker` + `backup-freshness`: `lab.ps1 alerts` (idempotent; writes `exports\kuma-push.json`).
+- Host-side coverage (`lab.ps1 tick`, every 5 min): kuma-watchdog (Kuma, every vhost, backup age), worker-watchdog (expires jobs queued > 24 h), backup-monitor (re-triggers `lab-nightly`), canary-push (healthchecks.io).
+
+## Restore
+
+What `lab.ps1 drill` proves on the newest generation (`-Stamp`/`-Staging` pick another): dump loads into a throwaway pgvector container and matches `counts-<stamp>.json` (DBs, RAG + workflow counts, vector version); every SQLite copy passes `integrity_check`; the secrets archive decrypts and holds `N8N_ENCRYPTION_KEY` and not `restic-pass.txt`; `git bundle verify` passes. Live stack untouched; save the transcript under `D:\lab-data\reports\restore\`.
+
+Generation = one `<stamp>` (`yyyyMMdd-HHmm`): `pg-`, `counts-`, `sqlite-`, `vol-<volume>-`, `dir-<leaf>-`, `secrets-…aes`, `repo-…bundle`. Kept 7 days; prune refuses if the newest generation lacks a class.
+
+Set once (pwsh 7, so the SQL filter is written without a BOM):
+
+```powershell
+$b = 'D:\lab-data\backups\staging'
+$stamp = (Get-ChildItem $b -Filter 'pg-*.sql.gz' | Sort-Object LastWriteTime -Desc | Select-Object -First 1).Name -replace '^pg-|\.sql\.gz$',''
+```
+
+| What | How |
+|---|---|
+| Named volumes | per `core_caddy_data core_kumadata core_redisdata core_vaultdata work_n8ndata`: `docker volume create $v; docker run --rm -v "${v}:/data" -v "D:/lab-data/backups/staging:/backup:ro" alpine:3.21 tar xzf "/backup/vol-$v-$stamp.tar.gz" -C /data` (before the owning stack starts) |
+| Postgres | `docker compose --project-directory C:\lab\compose\core up -d postgres`; extract `pg-$stamp.sql.gz` with `tar.exe -xzf`; drop the lines `DROP ROLE IF EXISTS postgres;` and `CREATE ROLE postgres;`; `docker cp` it in; `docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql`; then start work/apps |
+| Prove Postgres | `select extversion from pg_extension where extname='vector'` in `factory` (0.8.7); `select count(*) from rag_chunks` equals `counts-$stamp.json` |
+| SQLite (authoritative over the volume tar copy) | extract `sqlite-$stamp.tar.gz`; with the owner stopped, replace `kuma.db` in `core_kumadata`, `db.sqlite3` in `core_vaultdata`, `webui.db` in `D:\lab-data\open-webui`, deleting any `-wal`/`-shm` beside it |
+| Host dirs | `tar.exe -xzf "$b\dir-<leaf>-$stamp.tar.gz" -C <parent>`: `content-factory` -> `D:\lab-data\media`; `data`, `meta` -> `D:\lab-data\objects`; `open-webui`, `searxng` -> `D:\lab-data` |
+| Secrets | `lab.ps1 secrets -Mode Decrypt -In "$b\secrets-$stamp.tar.gz.aes" -Dest <dir>` (password = `restic-pass.txt`), copy back, re-ACL |
+| Repo | `git clone "$b\repo-$stamp.bundle" C:\lab` (or `git fetch` from it into an existing clone) |
+
+From offsite (repo `G:\My Drive\lab-restic`, tag `lab-nightly`, retention 7d/4w/6m):
+
+```powershell
+$env:RESTIC_REPOSITORY = 'G:\My Drive\lab-restic'
+$env:RESTIC_PASSWORD_FILE = 'D:\lab-data\exports\restic-pass.txt'
+restic restore latest --target D:\restore          # restic keeps the source path under the target
+lab.ps1 drill -Staging <restored staging dir>      # prove it, then restore from that dir as above
+```
+
+- RPO 24 h. Losing `restic-pass.txt` makes the offsite repo and the secrets archive unrecoverable.
+
+## Known traps
+
+| Trap | Effect | Fix |
+|---|---|---|
+| Missing bind-mounted secret file (`auth.caddyfile`, `garage.toml`, searxng `settings.yml`) | Docker creates a directory there; container crash-loops | restore the files before the first `up`; delete the directory |
+| Missing `.env` | `${VAR}` interpolates blank; services fail auth | restore it; `config --quiet` must not warn "variable is not set" |
+| Hand-made `core_edge`/`core_data` | plain bridge, no `internal: true`, no compose labels | `docker network rm` them, let `compose/core` create them |
+| Restored dump carries role hashes | `POSTGRES_PASSWORD` only matters at `initdb`; services fail auth if `.env` passwords differ | keep the old `.env` values, or `ALTER ROLE <r> PASSWORD …` |
+| Caddy `admin off` | config edits do nothing | `docker restart caddy` after any Caddyfile/auth change |
+| Tenant fragments | `docker compose --project-directory compose\apps\<tenant> up` starts a second project and clashes on `container_name` | `lab.ps1 up <tenant>` or `--project-directory C:\lab\compose\apps up -d <service>`; never add `name:` to a fragment (renames volumes) |
+| `lab.ps1 up` does not build | local images (`content-factory:0.1.0`, `whisper-cpp:local`, `open-webui:local`) stay stale | `docker compose --project-directory C:\lab\compose\apps up -d --build <service>`; a plain restart keeps the old env too |
+| Tailscale IP is literal | new tailnet IP breaks ingress + DNS | edit caddy `ports:` in `compose/core/compose.yaml` and `LAB_DNS_ADDR` / default in `scripts/lab-dns.js` |
+| n8n 2.x | no activate toggle; CLI in the container collides on broker port 5679 | `n8n publish:workflow --id=<id>`; CLI runs add `-e N8N_RUNNERS_BROKER_PORT=5699` |
+| SearXNG settings | in-container edits are lost | edit the template, regenerate the host file, `lab.ps1 restart searxng` |
+| ghcr.io throttled from this host | pulls stall | local builds (whisper, open-webui) against Docker Hub bases |
+| `curl.exe` on Windows | schannel cannot check revocation for the private CA | `--ssl-no-revoke`; node tools use `NODE_EXTRA_CA_CERTS` |
+| agent-browser | cannot read the Windows CA store, hangs | always `--ignore-https-errors` |
+| Host tasks | run as the interactive user: nothing runs while logged off | known; the external canary alerts on silence |
+| `lab.ps1 backup` | `backup.ps1` runs under Windows PowerShell on purpose | call it through `lab.ps1`, not `pwsh -File` |
+| `docker image prune` / `system prune --all` | digest-pinned images look dangling and get deleted; re-pull is unreliable | never run them |
+| First TLS call after `docker restart caddy` | Windows client may fail once | retry |
+| Docker vhdx never shrinks | disk fills | `scripts\admin\compact-docker-disk.ps1` (elevated; stops Docker) |
+| Missed scheduled trigger | no run, result 0 | `backup-monitor` starts `lab-nightly` when the dump is >26 h old |
+
+## Changing things
+
+### Add a tenant
+
+1. Copy `compose/apps/_template` to `compose/apps/<name>`; digest-pinned image, `expose:` only, `networks: [edge, data]` (data only if it needs Postgres/Redis), no `name:`.
+2. Add `- <name>/compose.yaml` to `include:` in `compose/apps/compose.yaml`.
+3. DB: `pwsh -File scripts\new-tenant.ps1 -Name <name>` (own DB + role, `REVOKE ALL FROM PUBLIC`); it prints the generated password once: put it in `compose/apps/<name>/.env`, ACL-lock, add the file to the allowlist in `scripts/lab-secrets.ps1`.
+4. Data dir `D:\lab-data\<name>` (or `media\<name>`) + its entry in `scripts/backup.ps1` step 4.
+5. Caddy block in `config/caddy/Caddyfile` (gate with `import lab-auth` if the app has no auth), name in `scripts/admin/hosts-admin.ps1` (re-run elevated), monitor in `scripts/kuma-monitors.cjs`.
+6. `lab.ps1 lint` -> `lab.ps1 up <name>` -> `docker restart caddy` -> `node scripts\kuma-monitors.cjs` -> `lab.ps1 test`.
+
+Park instead of delete: list it under `parked` in `config/lab-tier.json`.
+
+### Bump an image
+
+1. One image per change. `lab.ps1 backup` first when it owns data (n8n, postgres, kuma, vaultwarden).
+2. Resolve the new `tag@sha256` (never `:latest`), edit the compose file, `lab.ps1 lint` + `config --quiet`.
+3. `lab.ps1 pull <tier>` -> `lab.ps1 up <tier|tenant>`; for local builds rebuild with `--build` (Dockerfiles pin bases by digest).
+4. Prove: `lab.ps1 test`; n8n also `lab.ps1 sync n8n`; litellm also an `embed` call + `/rag/ask`; postgres also `lab.ps1 drill`.
+5. `lab.ps1 scan -Targets <container>` and compare.
+
+CVE ledger: there is no hand-kept ledger; `lab.ps1 scan` (Trivy 0.58.1, cached DB) writes per-image JSON to `D:\lab-data\reports\trivy\<stamp>\`.
+It exits 1 when any CRITICAL has a fix available: that is the prompt to bump.
+An empty scan result is a failure, never "clean".
+
+### n8n workflows as code
+
+1. Edit `apps/verify/workflow-*.json` (keep `id`; keep `settings.errorWorkflow` = error-handler).
+2. Commit.
+3. `lab.ps1 sync n8n`: imports `git show HEAD:<path>`, `publish:workflow`, restarts n8n, diffs nodes/params/connections/settings against Postgres.
+
+| Workflow | id | Does |
+|---|---|---|
+| error-handler | `e9h8NdLr7Qa2Xb4Z` | Telegram on any failed run |
+| rag-daily | `VXsUQNzrQdCqbXqC` | 04:00 `POST content-factory:8000/rag/ingest-due`; Telegram only on a failed source |
+| verify-live | `vIsSWirr6zZe0s8d` | `POST https://n8n.lab.internal/webhook/verify` (`x-verify-key`, `{url,expect}`) -> `/verify`; Telegram on failure |
+
+Manual run: `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=<id>`.
+
+## content-factory
+
+FastAPI, `content-factory:8000`; job worker + 5-minute maintenance tick run in-process.
+
+### Auth
+
+- `x-api-key: <API_TOKEN>` or cookie `cf_token`; only `/health` and `/health/comfy` are open. Blank `API_TOKEN` = container refuses to start.
+- Browser: `/login` takes the key and sets `cf_token` (httpOnly, Secure, SameSite=Strict, 30 days); `/logout` clears it.
+- Cookie writes must be same-origin (`Origin`/`Referer` = `Host`) or 403; `x-api-key` callers are exempt.
+- Times without an offset are Asia/Riyadh (`SCHEDULE_TZ`); explicit offsets are kept.
+
+### Operator flow
+
+| Step | Call | Body / result |
+|---|---|---|
+| Create | `POST /creator/content` | `{title, script, channel}` (youtube/instagram/tiktok/linkedin/x/threads) -> `{content_version_id}`, status `review` |
+| Attach asset | `POST /creator/asset-attach` (form) | `content_version_id`, `asset_id`; do it before approving (snapshot hashes title, script, channel, asset_ids) |
+| Caption | `POST /creator/caption` | `{content_version_id}` saves `meta.copy`; `{script, channel}` returns copy only; ~30-50 s; does not change the hash |
+| Approve / reject | `POST /creator/approve/{id}`, `/creator/reject/{id}` (form `note=`) | 303; approval snapshot valid 24 h |
+| Schedule | `POST /creator/schedule/{id}` | `{due_at?}` (omit = asap) -> `{publication_id, state:"scheduled"}`; 422 if approval missing/expired/changed |
+| Render | `POST /creator/render/{id}` | `{force, music_asset_id, music_brief, music_seconds=30, subtitles=true}` -> `{job_id}`; needs >= 1 image; not gated on approval |
+| Render status | `GET /creator/render/{id}` | `found, status, render_status, render_error, subtitles, rendered, path, url` |
+| Publications | `GET /creator/publications/summary` | counts per state + `processing_dryrun`, `processing_stale`, `oldest_processing_at` |
+| Lanes | `GET /creator/providers` | configured booleans + env names, never values |
+| Health | `GET /creator/health` | db, schema, counts, errors |
+| Legacy review | `GET /review`; `POST /drafts/{id}/review`, `/assets/{id}/review` | `{status, note}`, status = approved / rejected / pending |
+| RAG | `POST /ingest {url, limit}`, `/rag/ask {question, k, model}`, `/rag/sources {url}`, `/rag/ingest-due {limit}` | public URLs only; `/rag/ask` single-flight (429) |
+
+Files: `/media` = `D:\lab-data\media\content-factory`; renders at `renders\<id>.mp4` (+ `.png`, `.wav`, `.srt`), URL `/media/renders/<id>.mp4`.
+
+Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brands, Design, Assets, Pipeline; data from `/api/home`, `/api/review`. Dev: `npm --prefix apps/factory-web run dev:mock`; tests: `… test`. Old `/creator` pages remain.
+
+### Publishing
+
+- Approved + unscheduled posts get the next free slot (`AUTO_SCHEDULE=1`, `AUTO_SCHEDULE_SLOTS=09:00,18:00`, `AUTO_SCHEDULE_DAYS=1-7`), one per channel per slot, >= 30 min ahead. `GET /creator/autoschedule`.
+- Dispatcher re-checks the approval, then posts through Buffer (`BUFFER_TOKEN`, `PUBLISH_DRY_RUN=0`; channel ids via `BUFFER_CHANNEL_<NETWORK>` or the brand's `plan.buffer_channels`). A channel with no mapping fails closed.
+- Posts with media go to the owner's Telegram instead (Buffer needs public URLs): row `confirmed`, `provider_id=telegram:<msg>` = delivered, the owner taps Share.
+- `PUBLISH_DRY_RUN=1`: rows stop at `processing` with `provider_id=dryrun:…`, never `confirmed`.
+- A `processing` row older than 24 h becomes `unknown`: inspect `last_error`, never re-post blindly.
+
+### Autopilot and Telegram approval
+
+- `autopilot.py` runs on the tick at most every `AUTOPILOT_EVERY_S` (3600), model `AUTOPILOT_MODEL` (`local-fast`).
+- Per brand (`POST /brands {name, tone, kit, plan}` or the Brands page): `plan.autopilot`, `per_day` (0-5), `max_queue` (10), `mix`, `networks`, `buffer_channels`, `blackout`, `dry_run` (default true = stores `ideation`, not approvable).
+- Visuals from free sources only (Pexels -> Pixabay -> Cloudflare Workers AI). Every post lands in Review.
+- `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Drafts left in review > 7 days are archived.
+- Telegram approval (`TELEGRAM_APPROVE=1`): each autopilot post arrives with Approve/Reject buttons; only `TELEGRAM_CHAT_ID` can decide; buttons are HMAC-signed, single-use, long-poll (no webhook).
+
+### Stop switches
+
+| Stop | Set in `compose/apps/content-factory/.env`, then recreate |
+|---|---|
+| All publishing | `PUBLISH_DRY_RUN=1` |
+| Autopilot | `AUTOPILOT_PAUSED=1` |
+| Telegram buttons | `TELEGRAM_APPROVE=0` |
+| Auto-scheduling | `AUTO_SCHEDULE=0` |
+
+Recreate = `docker compose --project-directory C:\lab\compose\apps up -d content-factory`. Whole-lab stop: `lab.ps1 stop apps; lab.ps1 stop work`.
+
+Proofs:
+- `lab.ps1 test full`: gate + CreatorOS E2E (real render, dry-run publish), providers, schema; deletes its own rows.
+- `lab.ps1 test golive [-Require buffer]`: lane-by-lane owner checklist.
+
+## Media lanes
+
+Every lane fails closed: missing env = `503 … not configured: <ENV>` (names, never values). Keys go in the content-factory `.env`, then recreate.
+
+| Lane | Enabled by | Status | Cost |
+|---|---|---|---|
+| Voice (Kokoro) | `TTS_URL` (default `http://tts:8880`), opt. `TTS_API_KEY`, `TTS_VOICE` | live | free, CPU |
+| Subtitles (whisper.cpp small) | `WHISPER_URL` (default `http://whisper-asr:9000`) | live; render still succeeds if ASR fails | free |
+| Captions / hashtags / alt | `LITELLM_URL` + `LITELLM_KEY` (`local-fast`) | live | free, local |
+| Render (ffmpeg, 1080x1920 h264/aac) | built in | live | free |
+| Sound effects (Openverse) | none; opt. `OPENVERSE_CLIENT_ID/SECRET` for rate limit | live (anonymous) | free |
+| Beat grid / onsets | `grid` built in; onsets need librosa in the image | live after rebuild | free |
+| Stock (Pexels, Pixabay; photo + video) | `PEXELS_API_KEY`, `PIXABAY_API_KEY` | fail-closed until a key | free |
+| Image (Cloudflare Workers AI FLUX schnell) | `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AI_TOKEN` | fail-closed | free tier, errors instead of billing |
+| Video (HF ZeroGPU LTX-Video) | `HF_TOKEN` | fail-closed; licence not on allowlist yet | free 5 GPU-min/day |
+| Image recipes, music (ACE-Step), upscale 4x | `COMFY_URL` (empty); music also via `MUSIC_URL` (REST, none deployed) | fail-closed; any ComfyUI re-enables; workflows in `apps/content-factory/comfy-workflows/` | free, GPU |
+| Motion: kie Kling 3.0 | `KIE_API_KEY` | provisional, never called live; i2v needs a public image URL | $0.0755/s 720p |
+| Motion: WaveSpeed Seedance 2.5 | `WAVESPEED_API_KEY` | provisional | from $0.18/s |
+| Motion: fal | `FAL_KEY` (+ `FAL_MODEL`) | provisional | ~$0.095/s |
+| Motion: Replicate | `REPLICATE_API_TOKEN` (+ `REPLICATE_MODEL`) | provisional | ~$0.10/s |
+| Lipsync: Hedra | `HEDRA_API_KEY` | provisional | ~$0.05-0.15/s |
+| Modal Wan 2.2, Kaggle, Fish TTS | `MODAL_TOKEN_*`, `KAGGLE_*`, `FISH_API_KEY` | registry entry only, no adapter | credits / ~$0.015/min |
+| Publish | `BUFFER_TOKEN` + `PUBLISH_DRY_RUN=0` | live (LinkedIn, X, Instagram) | free plan |
+
+- ComfyUI recipes refuse `cost != 0`, licences off the allowlist (openrail++, apache-2.0, bsd-3-clause) and `vram_mb > 6000` before any GPU work. Pass a non-zero seed for reproducibility.
+- Upscale copies results from a `/comfy-output` mount: re-enabling it with an external ComfyUI also needs that output shared (`COMFY_OUTPUT_DIR`).
+
+## Agent tooling
+
+- One manifest: `config/agents/toolchain.json` (`servers`, `skills`, `cli`, `unmanaged`, `pluginOwned`).
+- Render: `lab.ps1 sync agents -Mcp -Skills` writes Claude Code, Cursor, Codex, VS Code and DSH configs and junctions skills.
+- Skills: `C:\lab\skills` (lab-owned) + `~/.agents/skills` (third party), junctioned into `~/.claude/skills` and `~/.cursor/skills`; junctions point at real dirs, never at another junction.
+- `enabled:false` = written disabled to DSH, removed from the CLI agents.
+- Authenticated servers need both `headerSource` and `headerEnv`; set the User env var, then sync from a fresh shell to rotate a key.
+- Codex reaches `stitch` through `scripts/stitch-bridge.cmd` (the one allowed second transport).
+- CLI-only on purpose: playwright, agent-browser, agent-desktop, appium.
+- After any tool installs a skill pack into `~/.agents/skills`, run `lab.ps1 sync agents -Skills`.
+- Verify: `lab.ps1 test agents` (= `sync-agents.ps1 -Verify` + `e2e.ps1 -Verify`; writes nothing).
+- Never hand-edit an agent's MCP config or copy a skill: edit the manifest and render.

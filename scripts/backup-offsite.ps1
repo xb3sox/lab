@@ -7,7 +7,7 @@
   and host-dir tars) to a restic repository on a USB drive, then applies a retention policy.
   restic encrypts the repository itself, so the drive is unreadable without the password file.
 
-  This is the offsite half that does not exist yet: docs/ARCHITECTURE.md -> Step 9, trap 14. It
+  The offsite half of the backup (docs/RUNBOOK.md -> Restore). It
   never replaces scripts/backup.ps1 - it copies that script's output off the machine.
 .PARAMETER Repo
   Repository target. Either a directory on a mounted drive (for example E:\restic-lab) or an rclone

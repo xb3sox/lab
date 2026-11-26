@@ -50,8 +50,6 @@ router_settings:
 litellm_settings:
   drop_params: true
   num_retries: 2
-  # Export OpenTelemetry spans to Phoenix (OTLP/HTTP via OTEL_EXPORTER_OTLP_ENDPOINT).
-  callbacks: ["otel"]
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

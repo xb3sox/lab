@@ -4,7 +4,7 @@
 #   - <name>/compose.yaml
 #
 # Never add a `name:` here or in the copy: include merges the file into the `apps`
-# project, and renaming a project renames its volumes (compose/README.md rule 1).
+# project, and renaming a project renames its volumes (AGENTS.md, New service).
 
 networks:
   edge:

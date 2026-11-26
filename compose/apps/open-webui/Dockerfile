@@ -7,7 +7,7 @@
 # mount) and the two Docker Hub base images pinned by digest. Docker Hub, GitHub and PyPI are fast
 # from this host; nothing here touches ghcr.io.
 # A locally built image has no registry digest to pin; same documented exception as whisper-cpp:local
-# and content-factory:0.1.0 in docs/OPERATIONS.md. Rebuild with:
+# and content-factory:0.1.0 in docs/RUNBOOK.md. Rebuild with:
 #   docker compose --project-directory C:\lab\compose\apps\open-webui build
 # Bump = change OPEN_WEBUI_VERSION + the base digests, then re-scan and update the ledger.
 

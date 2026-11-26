@@ -17,7 +17,7 @@ services:
       TZ: Asia/Riyadh
     volumes:
       # Host-generated from config/searxng/settings.yml, with server.secret_key set to the
-      # real SEARXNG_SECRET (bootstrap: docs/ARCHITECTURE.md). Absolute path on purpose: this dir
+      # real SEARXNG_SECRET (bootstrap: docs/RUNBOOK.md). Absolute path on purpose: this dir
       # is two levels below C:\lab\compose, so ../../config would land in C:\lab\compose\config.
       # Writable: the image entrypoint rewrites settings.yml when it is missing.
       - D:/lab-data/searxng/settings.yml:/etc/searxng/settings.yml

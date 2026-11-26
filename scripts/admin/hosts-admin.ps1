@@ -5,14 +5,10 @@ $names = @(
     'vault.lab.internal',
     'llm.lab.internal',
     'n8n.lab.internal',
-    'comfy.lab.internal'
-    'factory.lab.internal'
+    'factory.lab.internal',
     'lab.internal',
-    'twenty.lab.internal',
     'search.lab.internal',
-    'chat.lab.internal',
-    'stats.lab.internal',
-    'watch.lab.internal'
+    'chat.lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = @(Get-Content $hosts)

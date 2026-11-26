@@ -7,7 +7,7 @@
 # through the lab's telegram channel. Fallback if docker exec is unavailable: the same /health route
 # through Caddy (unauthenticated route) from the host.
 #
-# Runs every 5 min as scheduled task `lab-worker-watchdog` (scripts/alerting-setup.ps1 installs it).
+# Runs inside `lab.ps1 tick` (task lab-tick, 5 min).
 # Exit: 0 healthy+up · 1 unhealthy (pushed down) · 2 not configured · 3 kuma push failed.
 param(
     [int]$MaxBeatAgeS = 60,

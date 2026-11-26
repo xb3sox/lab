@@ -1,5 +1,5 @@
 # Invariant lint for the lab platform. Exits non-zero on any violation, so it can gate restarts.
-# Checks (see AGENTS.md "Hard rules" + docs/ARCHITECTURE.md "Routing"/"Networks"):
+# Checks (see AGENTS.md "Hard rules" + docs/RUNBOOK.md "Routing"/"Networks"):
 #   1. only caddy publishes ports
 #   2. every service has cap_drop: [ALL] and no-new-privileges
 #   3. no container mounts the Docker socket, nothing is privileged
@@ -7,7 +7,7 @@
 #   5. every *.lab.internal site in the Caddyfile has a hosts entry, and every hosts name has a site
 #   6. no .env / key material is tracked by git
 #   7. cap_add only the proven capabilities listed in $capAllow
-#   8. browserless only on core_render, comfyui only on core_gpu, core_data internal, and only
+#   8. browserless only on core_render, core_data internal, and only
 #      content-factory may bridge core_render and core_data
 #   9. every image carries @sha256 (locally built images have no registry digest and are exempt)
 # Run: C:\lab\scripts\lint.ps1   (add -Quiet for one-line output)
@@ -21,16 +21,15 @@ function Fail($msg) { $problems.Add($msg) | Out-Null; if (-not $Quiet) { Write-H
 
 # ---- compose files -------------------------------------------------------------------------
 # Proven capabilities, keyed <service>. Built from what the running stacks need:
-# caddy binds low ports; postgres/redis/comfyui chown+setuid their dirs; kuma does too.
+# caddy binds low ports; postgres/redis chown+setuid their dirs; kuma does too.
 $capAllow = @{
     'caddy'       = @('NET_BIND_SERVICE')
     'postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
-    'comfyui'     = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
 }
-# Network isolation: these services may sit on exactly one network (see docs/ARCHITECTURE.md "Routing").
-$singleNet = @{ browserless = 'core_render'; comfyui = 'core_gpu' }
+# Network isolation: these services may sit on exactly one network.
+$singleNet = @{ browserless = 'core_render' }
 # content-factory is the designed bridge: it talks to postgres (core_data) and browserless (core_render).
 # Nothing else may be on both - that is what keeps a rendered page from reaching the DB network.
 $renderBridge = @('content-factory')
@@ -91,7 +90,7 @@ foreach ($f in $composeFiles) {
 
 # ---- Caddyfile <-> hosts entries -----------------------------------------------------------
 # Site blocks can live in the Caddyfile or any imported *.caddyfile in the same directory
-# (comfy/llm are imported from auth.caddyfile, which is gitignored because it holds hashes).
+# (llm is imported from auth.caddyfile, which is gitignored because it holds hashes).
 $caddyDir = Join-Path $repo 'config\caddy'
 $caddySites = @()
 Get-ChildItem $caddyDir -File | Where-Object { $_.Name -eq 'Caddyfile' -or $_.Extension -eq '.caddyfile' } | ForEach-Object {
@@ -102,7 +101,7 @@ Get-ChildItem $caddyDir -File | Where-Object { $_.Name -eq 'Caddyfile' -or $_.Ex
         }
     }
 }
-$hostsAdmin = Get-Content (Join-Path $repo 'scripts\hosts-admin.ps1') -Raw
+$hostsAdmin = Get-Content (Join-Path $repo 'scripts\admin\hosts-admin.ps1') -Raw
 $hostsNames = @([regex]::Matches($hostsAdmin, "'([A-Za-z0-9*._-]+\.lab\.internal|\blab\.internal)'") | ForEach-Object { $_.Groups[1].Value })
 foreach ($s in $caddySites) {
     if ($hostsNames -notcontains $s) { Fail "Caddyfile has $s but hosts-admin.ps1 does not list it" }

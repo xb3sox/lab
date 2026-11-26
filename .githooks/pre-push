@@ -1,5 +1,4 @@
 #!/bin/sh
-# Lab change gate, offline half only: no restarts, no live probes, no secrets printed.
-# Enable it once per clone with:  git config core.hooksPath .githooks
-# A failing step blocks the push, because the gate exit code becomes this hook exit code.
-exec pwsh -NoProfile -File 'C:\lab\scripts\selftest.ps1' -SkipLive
+# Change gate, offline half: no restarts, no live probes, no secrets printed.
+# Enable once per clone:  git config core.hooksPath .githooks
+exec pwsh -NoProfile -File 'C:\lab\lab.ps1' test -SkipLive

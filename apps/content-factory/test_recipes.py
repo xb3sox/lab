@@ -12,7 +12,7 @@ import provenance
 import qc
 import recipes
 
-WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / "compose" / "heavy" / "workflows"
+WORKFLOWS = pathlib.Path(__file__).resolve().parent / "comfy-workflows"
 COMFY = sorted(r for r, v in recipes.RECIPES.items() if v.get("provider", "comfy") == "comfy")
 
 

@@ -2,7 +2,7 @@
 
 There is no new service: one content-factory asset is pushed into ComfyUI's input dir with
 ComfyUI's own ``POST /upload/image`` API, the committed 4x graph
-(``compose/heavy/workflows/upscale-4x.json``, inlined here as :data:`COMFY_WORKFLOW`) runs on
+(``apps/content-factory/comfy-workflows/upscale-4x.json``, inlined here as :data:`COMFY_WORKFLOW`) runs on
 the shared GTX 1060 (``--lowvram``), and the result is copied out of the read-only
 ``/comfy-output`` mount into ``MEDIA``. A failure never invents an asset row.
 
@@ -166,7 +166,7 @@ COMFY_LOCK = threading.Lock()
 _clock = time.monotonic
 _sleep = time.sleep
 
-#: The committed workflow (compose/heavy/workflows/upscale-4x.json) inlined as a template: the
+#: The committed workflow (apps/content-factory/comfy-workflows/upscale-4x.json) inlined as a template: the
 #: image build context does not include the compose tree, so there is deliberately no runtime
 #: file dependency. Node ids/values mirror the artifact exactly; the per-request overrides are
 #: applied by :func:`build_workflow` on a deep copy.

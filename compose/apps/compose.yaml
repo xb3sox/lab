@@ -1,21 +1,22 @@
-# One project for all tenants: `docker ps` and Docker Desktop show 4 stacks total
-# (core, work, heavy, apps) instead of 13. Each tenant keeps its own file below - include
-# merges them into this project, so per-app files stay small and reviewable.
-#
-# Per app:   docker compose --project-directory C:\lab\compose\apps up -d <service>
-# Whole tier: C:\lab\scripts\stack.ps1 up apps
-#
-# Do NOT add a `name:` to the included files: include would then split them into separate
-# projects and renaming a project renames its volumes (see compose/README.md rule 1).
+# One project for all tenants. Each tenant keeps its own file; include merges them here.
+# Per app: C:\lab\lab.ps1 up <tenant>    Whole tier: C:\lab\lab.ps1 up apps
+# Do NOT add `name:` to an included file: that splits the project and renames its volumes.
 name: apps
 
 include:
-  - changedetection/compose.yaml
   - content-factory/compose.yaml
   - open-webui/compose.yaml
-  - phoenix/compose.yaml
   - searxng/compose.yaml
   - tts/compose.yaml
-  - twenty/compose.yaml
-  - umami/compose.yaml
   - whisper/compose.yaml
+
+networks:
+  edge:
+    external: true
+    name: core_edge
+  data:
+    external: true
+    name: core_data
+  render:
+    external: true
+    name: core_render

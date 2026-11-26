@@ -1,5 +1,5 @@
 # Watchdog: alert on Telegram when Kuma itself is down (Kuma cannot alert about its own death).
-# One message per outage episode, one "recovered" message. Runs as scheduled task, every 5 min.
+# One message per outage episode, one "recovered" message. Runs inside `lab.ps1 tick` (task lab-tick, 5 min).
 # Token: D:\lab-data\exports\telegram-bot.txt - chat id cached: D:\lab-data\exports\telegram-chat.txt
 param(
   [string]$KumaUrl = 'https://kuma.lab.internal',
@@ -31,7 +31,7 @@ function Send-Telegram([string]$Text) {
   Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$token/sendMessage" -ContentType 'application/json' -Body $body | Out-Null
 }
 
-# Backup watchdog: nothing else notices a skipped lab-backup task or a stale/short dump.
+# Backup watchdog: nothing else notices a skipped lab-nightly task or a stale/short dump.
 $backupDir = 'D:\lab-data\backups\staging'
 $backupStateFile = Join-Path $exports 'kuma-watchdog.backup.state'
 
@@ -42,9 +42,9 @@ function Get-BackupProblem {
   $ageH = ((Get-Date) - $newest.LastWriteTime).TotalHours
   if ($ageH -gt 26) { return "newest dump $($newest.Name) is $([math]::Round($ageH, 1))h old" }
   if ($newest.Length -lt 1000) { return "newest dump $($newest.Name) is only $($newest.Length) bytes" }
-  try { $res = (Get-ScheduledTaskInfo -TaskName 'lab-backup').LastTaskResult } catch { return $null }
+  try { $res = (Get-ScheduledTaskInfo -TaskName 'lab-nightly').LastTaskResult } catch { return $null }
   # 0x41301 running, 0x41303 queued: not failures
-  if ($res -ne 0 -and $res -ne 0x41301 -and $res -ne 0x41303) { return "lab-backup last result 0x$($res.ToString('X'))" }
+  if ($res -ne 0 -and $res -ne 0x41301 -and $res -ne 0x41303) { return "lab-nightly last result 0x$($res.ToString('X'))" }
   return $null
 }
 
@@ -71,13 +71,8 @@ $edgeSites = [ordered]@{
   'n8n.lab.internal'     = 401
   'factory.lab.internal' = 401
   'llm.lab.internal'     = 401
-  'comfy.lab.internal'   = 401
-  'twenty.lab.internal'  = 200
   'search.lab.internal'  = 200
-  'stats.lab.internal'   = 200
-  'watch.lab.internal'   = 401
-  'chat.lab.internal'    = 200   # open-webui (local build since 2026-11-16)
-  # ask.lab.internal was removed with Vane (2026-11-15).
+  'chat.lab.internal'    = 200
 }
 # Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json) - expected, not an outage.
 $tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'

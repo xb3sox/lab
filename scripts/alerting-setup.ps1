@@ -6,7 +6,7 @@
 #      D:\lab-data\exports\kuma-push.json (protected; never printed).
 #   2. If the telegram channel is missing but D:\lab-data\exports\telegram-bot.txt exists, create it
 #      with scripts/kuma-alert.cjs (one test message), then re-run step 1 so the monitors link.
-#   3. Register/refresh scheduled tasks `lab-worker-watchdog` (5 min) and `lab-backup-monitor` (15 min)
+#   3. Register the host tasks via `lab.ps1 tasks` (lab-tick runs both checks every 5 min)
 #      through conhost.exe --headless, the lab's documented no-flash console pattern.
 #   4. Run both checks once so the first heartbeat is real, then read the beats back from Kuma.
 # Credentials are read from D:\lab-data\exports\kuma-admin.txt and never echoed.
@@ -82,27 +82,10 @@ if (Test-Path $pushFile) {
 }
 
 # ---- 3. scheduled tasks --------------------------------------------------------------------
+# Both checks run inside `lab.ps1 tick` (task lab-tick, 5 min); `lab.ps1 tasks` registers it.
 if (-not $SkipTasks) {
-    $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
-    $pwshExe = (Get-Command pwsh).Source
-    $tasks = @(
-        @{ Name = 'lab-worker-watchdog'; Script = 'worker-watchdog.ps1'; Minutes = 5
-           Desc = 'content-factory worker freshness -> Kuma push monitor factory-worker' },
-        @{ Name = 'lab-backup-monitor'; Script = 'backup-monitor.ps1'; Minutes = 15
-           Desc = 'backup freshness (<26 h pg dump) -> Kuma push monitor backup-freshness' }
-    )
-    foreach ($t in $tasks) {
-        $act = New-ScheduledTaskAction -Execute $conhost `
-            -Argument ('--headless "{0}" -NoProfile -File {1}' -f $pwshExe, (Join-Path $scripts $t.Script))
-        $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
-            -RepetitionInterval (New-TimeSpan -Minutes $t.Minutes)
-        $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
-            -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-        Register-ScheduledTask -TaskName $t.Name -Action $act -Trigger $trg -Settings $set `
-            -Description $t.Desc -Force | Out-Null
-        $state = (Get-ScheduledTask -TaskName $t.Name).State
-        Write-Host "task $($t.Name): $state, every $($t.Minutes) min -> $($t.Script)"
-    }
+    & (Get-Command pwsh).Source -NoProfile -File (Join-Path $repo 'lab.ps1') tasks | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "lab.ps1 tasks failed (exit $LASTEXITCODE): recurring monitoring is not installed" }
 }
 
 # ---- 4. first real heartbeat + read it back -------------------------------------------------

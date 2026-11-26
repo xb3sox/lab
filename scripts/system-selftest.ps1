@@ -8,11 +8,11 @@
 # token is read inside the content-factory container and only provider ids / configured booleans
 # leave it.
 #
-#   1. containers: content-factory and tts Up (healthy), comfyui Up
+#   1. containers: content-factory and tts Up (healthy)
 #   2. pwsh -File scripts\lint.ps1                    -> "lint: clean"
 #   3. pwsh -File scripts\selftest.ps1                -> "selftest: all steps PASS"
 #   4. CreatorOS E2E (creator-selftest.py piped into content-factory) -> "CREATOROS SELFTEST PASSED"
-#   5. provider registry from inside content-factory -> kokoro/ace_step/comfyui + caption configured;
+#   5. provider registry from inside content-factory -> kokoro + caption configured;
 #      stock/paid lanes may be unconfigured and are reported as INFO, never FAIL
 #   6. schema spot-check: exactly 11 CreatorOS tables in the public schema of database factory
 #   7. newest D:\lab-data\backups\staging\pg-*.sql.gz is < 26 h old and > 1 KB
@@ -93,7 +93,7 @@ function Skip([string]$Name) {
 }
 
 # ---- 1. containers -------------------------------------------------------------------------
-Check 'containers: content-factory + tts healthy, comfyui up' {
+Check 'containers: content-factory + tts healthy' {
     $r = Invoke-Native "docker ps --format '{{.Names}}|{{.Status}}'" {
         docker ps --format '{{.Names}}|{{.Status}}'
     }
@@ -110,10 +110,8 @@ Check 'containers: content-factory + tts healthy, comfyui up' {
         if ($state -notmatch '^Up ') { $bad += "$name $state"; continue }
         if ($state -notmatch '\(healthy\)') { $bad += "$name not healthy ($state)" }
     }
-    if (-not $status.ContainsKey('comfyui')) { $bad += 'comfyui not running' }
-    elseif ([string]$status['comfyui'] -notmatch '^Up ') { $bad += "comfyui $($status['comfyui'])" }
     if ($bad) { return ($bad -join '; ') }
-    $script:lastDetail = 'content-factory healthy, tts healthy, comfyui up'
+    $script:lastDetail = 'content-factory healthy, tts healthy'
     return $null
 }
 
@@ -167,7 +165,7 @@ Check 'CreatorOS E2E (creator-selftest.py -> "CREATOROS SELFTEST PASSED")' {
 }
 
 # ---- 5. provider registry ------------------------------------------------------------------
-Check 'provider registry (kokoro, ace_step, comfyui, caption configured)' {
+Check 'provider registry (kokoro, caption configured)' {
     # The token never leaves the container: the probe reads API_TOKEN from the container env itself
     # and only provider ids + configured booleans are printed.
     $probe = @'
@@ -195,7 +193,7 @@ print(json.dumps(payload, sort_keys=True))
     $data = $json | ConvertFrom-Json
     $names = @($data.providers.PSObject.Properties.Name)
     $bad = @()
-    foreach ($id in @('kokoro', 'ace_step', 'comfyui')) {
+    foreach ($id in @('kokoro')) {
         if ($names -notcontains $id) { $bad += "$id missing from the registry" }
         elseif (-not [bool]$data.providers.$id) { $bad += "$id unconfigured" }
     }
@@ -212,7 +210,7 @@ print(json.dumps(payload, sort_keys=True))
     }
     Info ("caption configured: {0}; music backend configured: {1}" -f [bool]$data.caption, [bool]$data.music)
     if ($bad) { return ($bad -join '; ') }
-    $script:lastDetail = 'kokoro, ace_step, comfyui, caption configured'
+    $script:lastDetail = 'kokoro, caption configured'
     return $null
 }
 
