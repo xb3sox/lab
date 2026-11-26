@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: lab-osint
 description: Username, domain and social-media reconnaissance on this host with one engine per job. Use when a task needs to find accounts behind a username, subdomains or DNS/WHOIS/certificate records for a domain, profile or post metadata from social platforms, or a passive footprint of a lab target before a security test. Covers the exact commands, artifact paths, scope gate and gotchas.
 ---
