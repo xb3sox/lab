@@ -630,6 +630,14 @@ async def creator_learning_add(request: Request):
 
 # ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----
 
+_MAINT_LOG = __import__("logging").getLogger("creator.maintenance")
+
+
+def _step_failed(step: str, exc: Exception) -> None:
+    """A maintenance step failed: log it (type only, no payload text) and keep the chain going."""
+    _MAINT_LOG.warning("maintenance step %s failed: %s", step, type(exc).__name__)
+
+
 def _maintenance_tick(payload: dict) -> None:
     """Sweep approvals + dispatch due publications, then re-arm itself 5 minutes out.
 
@@ -640,34 +648,34 @@ def _maintenance_tick(payload: dict) -> None:
     reconciled: dict = {}
     try:
         expired = creator_approval.expire_stale()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("expire", exc)
     autoscheduled = 0
     try:
         autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("autoschedule", exc)
     try:
         dispatched = creator_dispatch.dispatch_due()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("dispatch", exc)
     try:
         reconciled = creator_reconcile.reconcile_processing()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("reconcile", exc)
     try:
         staled = creator_reconcile.reconcile_stale()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("reconcile_stale", exc)
     try:
         _autopilot_maybe_run()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("autopilot", exc)
     try:
         # Self-heal: a stray enqueue must not become a permanent extra chain.
         creator_jobs.prune_duplicate_chains()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("prune", exc)
     creator_jobs.enqueue_if_absent(
         "maintenance",
         {
@@ -686,14 +694,42 @@ def _maintenance_tick(payload: dict) -> None:
 
 AUTOPILOT_EVERY_S = int(os.environ.get("AUTOPILOT_EVERY_S", "3600"))
 AUTOPILOT_MODEL = os.environ.get("AUTOPILOT_MODEL", "local-fast")
+AUTOPILOT_JUDGE_MODEL = os.environ.get("AUTOPILOT_JUDGE_MODEL", "")   # "" = no quality scoring
+SEARXNG_URL = os.environ.get("SEARXNG_URL", "").rstrip("/")            # "" = no trend headlines
 _autopilot_last = 0.0
 
 
-def _autopilot_chat(messages: list[dict]) -> str:
+def _llm_chat(model: str, messages: list[dict], max_tokens: int = 500) -> str:
     r = LLM_CLIENT.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"},
-                        json={"model": AUTOPILOT_MODEL, "messages": messages, "max_tokens": 500})
+                        json={"model": model, "messages": messages, "max_tokens": max_tokens})
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
+
+
+def _autopilot_chat(messages: list[dict]) -> str:
+    return _llm_chat(AUTOPILOT_MODEL, messages)
+
+
+def _autopilot_judge(messages: list[dict]) -> str:
+    return _llm_chat(AUTOPILOT_JUDGE_MODEL, messages, max_tokens=300)
+
+
+def _autopilot_context(brand: dict, pillar: str) -> dict:
+    """Lessons (newest learning notes) + this week's news headlines for the pillar. Best effort."""
+    out: dict = {"learnings": [], "trends": []}
+    try:
+        out["learnings"] = [n["title"] for n in creator_learning.top_learnings(5) if n.get("title")]
+    except Exception as exc:
+        _step_failed("autopilot.learnings", exc)
+    if SEARXNG_URL and pillar:
+        try:
+            r = httpx.get(f"{SEARXNG_URL}/search", timeout=8,
+                          params={"q": pillar, "format": "json", "categories": "news", "time_range": "week"})
+            r.raise_for_status()
+            out["trends"] = [x.get("title") for x in (r.json().get("results") or [])[:5] if x.get("title")]
+        except Exception as exc:
+            _step_failed("autopilot.trends", exc)
+    return out
 
 
 def _autopilot_create(brand, title, script, network, meta, status) -> str:
@@ -765,7 +801,9 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     return creator_autopilot.run(
         query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
-        write=creator_autopilot.llm_writer(_autopilot_chat),
+        write=creator_autopilot.llm_writer(
+            _autopilot_chat, context=_autopilot_context,
+            judge=_autopilot_judge if AUTOPILOT_JUDGE_MODEL else None),
         create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz())
 
 
@@ -1626,6 +1664,8 @@ def brands_page(request: Request):
 <input type="text" name="chan_twitter" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for twitter"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_instagram" value="1"> <span>Instagram</span></label>
 <input type="text" name="chan_instagram" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for instagram"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_facebook" value="1"> <span>Facebook Page</span></label>
+<input type="text" name="chan_facebook" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for facebook"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_tiktok" value="1"> <span>TikTok</span></label>
 <input type="text" name="chan_tiktok" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for tiktok"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_youtube" value="1"> <span>YouTube</span></label>

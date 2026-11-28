@@ -28,7 +28,7 @@ def test_mix_must_sum_100():
 
 def test_bad_network():
     with pytest.raises(ValidationError):
-        BrandPlan(networks=["facebook"])
+        BrandPlan(networks=["myspace"])
 
 
 def test_networks_dedup():
@@ -86,3 +86,7 @@ def test_roundtrip_dump():
     p = BrandPlan(networks=["linkedin"], per_day=2)
     assert parse_plan(p.model_dump()) == p
     assert brandplan.NETWORKS[0] == "linkedin"
+
+
+def test_facebook_is_a_network():
+    assert BrandPlan(networks=["facebook"], buffer_channels={"facebook": "abc"}).networks == ["facebook"]

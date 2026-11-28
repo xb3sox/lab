@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-Network = Literal["linkedin", "twitter", "instagram", "tiktok", "youtube", "pinterest"]
-NETWORKS: tuple[str, ...] = ("linkedin", "twitter", "instagram", "tiktok", "youtube", "pinterest")
+Network = Literal["linkedin", "twitter", "instagram", "facebook", "tiktok", "youtube", "pinterest"]
+NETWORKS: tuple[str, ...] = ("linkedin", "twitter", "instagram", "facebook", "tiktok", "youtube", "pinterest")
 _CHANNEL_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MIX_KEYS = ("design", "reel", "text")

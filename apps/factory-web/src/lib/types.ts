@@ -1,7 +1,7 @@
 // Shapes returned by the content-factory JSON API (see apps/content-factory/*.py).
 
-export type Network = 'linkedin' | 'twitter' | 'instagram' | 'tiktok' | 'youtube' | 'pinterest'
-export const NETWORKS: Network[] = ['linkedin', 'twitter', 'instagram', 'tiktok', 'youtube', 'pinterest']
+export type Network = 'linkedin' | 'twitter' | 'instagram' | 'facebook' | 'tiktok' | 'youtube' | 'pinterest'
+export const NETWORKS: Network[] = ['linkedin', 'twitter', 'instagram', 'facebook', 'tiktok', 'youtube', 'pinterest']
 export type MixKey = 'design' | 'reel' | 'text'
 export type Mix = Record<MixKey, number>
 

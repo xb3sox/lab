@@ -87,7 +87,9 @@ services:
       TELEGRAM_APPROVE: ${TELEGRAM_APPROVE:-1}
       # Autopilot (autopilot.py): per-brand settings live on the Brands page. 1 = pause every brand.
       AUTOPILOT_PAUSED: ${AUTOPILOT_PAUSED:-0}
-      AUTOPILOT_MODEL: ${AUTOPILOT_MODEL:-local-fast}
+      AUTOPILOT_MODEL: ${AUTOPILOT_MODEL:-writer}
+      AUTOPILOT_JUDGE_MODEL: ${AUTOPILOT_JUDGE_MODEL:-judge}
+      SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
       AUTOPILOT_EVERY_S: ${AUTOPILOT_EVERY_S:-3600}
       # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its
       # API shape has never been exercised against a live account. See docs/RUNBOOK.md.
