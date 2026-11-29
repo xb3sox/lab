@@ -5,6 +5,8 @@ that), so "waiting for the owner" must be derived, never read from the status al
 """
 from __future__ import annotations
 
+TELEGRAM_HANDOFF_SQL = "coalesce(starts_with(p.provider_id, 'telegram:'), false)"
+
 
 def awaiting_decision(alias: str = "cv") -> str:
     """SQL predicate: in review, never scheduled, and its latest approval is undecided.
@@ -29,9 +31,14 @@ def stage_sql(alias: str = "cv") -> str:
                   WHERE ap.workspace_id = {a}.workspace_id AND ap.content_version_id = {a}.id
                   ORDER BY ap.created_at DESC, ap.id DESC LIMIT 1)"""
     return f"""CASE
-  WHEN {a}.status <> 'review' THEN {a}.status
+  WHEN {a}.status NOT IN ('review', 'published') THEN {a}.status
   WHEN EXISTS (SELECT 1 FROM publication p WHERE p.workspace_id = {a}.workspace_id
-                 AND p.content_version_id = {a}.id AND p.state = 'confirmed') THEN 'published'
+                 AND p.content_version_id = {a}.id AND p.state = 'confirmed'
+                 AND NOT {TELEGRAM_HANDOFF_SQL}) THEN 'published'
+  WHEN EXISTS (SELECT 1 FROM publication p WHERE p.workspace_id = {a}.workspace_id
+                 AND p.content_version_id = {a}.id AND p.state = 'confirmed'
+                 AND {TELEGRAM_HANDOFF_SQL}) THEN 'handed_off'
+  WHEN {a}.status = 'published' THEN {a}.status
   WHEN EXISTS (SELECT 1 FROM publication p WHERE p.workspace_id = {a}.workspace_id
                  AND p.content_version_id = {a}.id AND p.state <> 'failed') THEN 'scheduled'
   WHEN {latest} = 'rejected' THEN 'archived'

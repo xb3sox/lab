@@ -669,7 +669,8 @@ def _maintenance_tick(payload: dict) -> None:
         _step_failed("expire", exc)
     autoscheduled = 0
     try:
-        autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
+        if not _automation_paused():
+            autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
     except Exception as exc:
         _step_failed("autoschedule", exc)
     try:
@@ -954,6 +955,8 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     global _autopilot_last, _autopilot_deadline
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
+    if _automation_paused():
+        return {"paused": True, "brands": []}
     q = lambda sql, p: creator_db.query(creator_db.WS, sql, p)
     x = lambda sql, p: creator_db.execute(creator_db.WS, sql, p)
     # Postgres claim: one run per window across restarts/workers; manual runs at most once a minute.
@@ -974,13 +977,13 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
             judge=_autopilot_judge if AUTOPILOT_JUDGE_MODEL else None,
             time_left=_autopilot_time_left),
         create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz(),
-        time_left=_autopilot_time_left)
+        time_left=_autopilot_time_left, runtime_paused=_automation_paused)
 
 
 def _autopilot_enqueue() -> None:
     """Maintenance only queues the hourly run: autopilot is its own job (with its own
     300 s watchdog), so slow LLM calls can never stall the maintenance chain."""
-    if time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
+    if time.time() - _autopilot_last < AUTOPILOT_EVERY_S or _automation_paused():
         return
     creator_jobs.enqueue_if_absent("autopilot", {"reason": "tick"})
 
@@ -1027,6 +1030,36 @@ def _autopilot_tz():
         return ZoneInfo(os.environ.get("SCHEDULE_TZ") or "Asia/Riyadh")  # same default as autoschedule
     except Exception:
         return ZoneInfo("UTC")
+
+
+def _automation_paused() -> bool:
+    rows = creator_db.query(creator_db.WS, "select automation_paused from workspace where id = %s",
+                            (creator_db.WS,))
+    if not rows:
+        raise HTTPException(503, "Workspace automation state is unavailable.")
+    return rows[0]["automation_paused"]
+
+
+class AutomationPauseIn(BaseModel):
+    paused: StrictBool
+
+
+@app.get("/api/automation/pause")
+def automation_pause_status():
+    return {"paused": _automation_paused()}
+
+
+@app.put("/api/automation/pause")
+def set_automation_pause(change: AutomationPauseIn):
+    rows = creator_db.query(
+        creator_db.WS,
+        "update workspace set automation_paused = %s, updated_at = now() where id = %s "
+        "returning automation_paused",
+        (change.paused, creator_db.WS),
+    )
+    if not rows:
+        raise HTTPException(503, "Workspace automation state is unavailable.")
+    return {"paused": rows[0]["automation_paused"]}
 
 
 @app.post("/creator/autopilot/run")

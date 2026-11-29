@@ -450,7 +450,7 @@ def record_telegram_reject_reason(approval_id: str, text: str) -> None:
         raise ValueError("This rejection is no longer waiting for a reason.")
 
 
-def is_valid(approval_id: str) -> bool:
+def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
     """True only for an approved, unexpired approval whose snapshot still matches.
 
     Recomputes the content hash from the current ``content_version`` row, so any
@@ -475,9 +475,16 @@ def is_valid(approval_id: str) -> bool:
         stored = str(approval_row.get("snapshot_sha256") or "")
         if not stored:
             return False
+        if expected_snapshot is not None and not hmac.compare_digest(stored, expected_snapshot):
+            return False
         content_id = approval_row.get("content_version_id")
         if content_id is None:
             return False
+        if expected_snapshot is not None:
+            latest = query(WS, """SELECT id FROM approval WHERE workspace_id = %s::uuid
+                AND content_version_id = %s::uuid ORDER BY created_at DESC, id DESC LIMIT 1""", (WS, content_id))
+            if not latest or str(latest[0]["id"]) != target:
+                return False
         content_rows = query(WS, SELECT_CONTENT_SQL, (WS, str(content_id)))
         if not content_rows or is_practice(content_rows[0].get("meta")):
             return False
@@ -518,6 +525,10 @@ def practice_feedback(content_version_id: str, liked: bool, reason: str = "") ->
     """, (WS, cid, liked, reason, reason))
     if not rows:
         raise ValueError("This practice draft is no longer awaiting feedback.")
+
+
+def matches_snapshot(row: Mapping[str, Any], expected: str) -> bool:
+    return snapshot_sha256(_content_from_row(row)) == expected
 
 
 def expire_stale() -> int:
