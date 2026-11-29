@@ -216,6 +216,28 @@ describe('review page and shared count', () => {
     vi.spyOn(api, 'brands').mockResolvedValue([])
   })
 
+  it('shows a retry only for known failures and dismisses uncertain posts', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    const home = vi.spyOn(api, 'home').mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 0, spend: null },
+      brands: [], errors: [], activity: [],
+      publication_issues: [
+        { id: 'a', state: 'failed', title: 'Queue full', reason: 'Buffer reached its limit.', can_retry: true },
+        { id: 'b', state: 'unknown', title: 'Timed out', reason: 'Delivery could not be confirmed.', can_retry: true },
+      ],
+    })
+    const resolve = vi.spyOn(api, 'resolvePublicationIssue').mockResolvedValue({ status: 'dismissed' })
+    render(<App at="/" />)
+    expect(await screen.findByText('Buffer reached its limit.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Retry once' })).toHaveLength(1)
+    home.mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 0, spend: null },
+      brands: [], errors: [], activity: [], publication_issues: [],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(resolve).toHaveBeenCalledWith('b', 'dismiss')
+  })
+
   it('shows a Retry alert for partial data, and the badge and page use one fetch', async () => {
     const review = vi.spyOn(api, 'review').mockResolvedValue(queueOf(ITEMS, { errors: ['images'], total: 3 }))
     render(<App />)

@@ -97,6 +97,8 @@ class FakeDB:
             return self.t.get("runs", [])
         if "from approval a join content_version" in text:
             return self.t.get("approvals", [])
+        if " as can_retry " in text:
+            return self.t.get("publication_issues", [])
         if "from publication p join content_version" in text:
             return self.t.get("publications", [])
         if "from workspace" in text:
@@ -262,7 +264,7 @@ class Home(unittest.TestCase):
         db = FakeDB(approvals=[{"at": T1, "outcome": "approved", "title": "x", "brand": "A"}],
                     fail={"from publication p"})
         out = self.run_home(db)
-        self.assertEqual(out["errors"], ["activity"])
+        self.assertEqual(out["errors"], ["activity", "publication issues"])
         self.assertEqual([e["type"] for e in out["activity"]], ["approval"])
 
     def test_clean_home_has_no_errors(self):
