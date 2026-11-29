@@ -882,8 +882,33 @@ class TestHandlePublish(PublisherTestCase):
         self.assertIs(caught.exception, error)
         params = self.fake_db.executes[0][2]
         self.assertEqual(params[0], publisher.RETRYABLE_PREFIX + "PublishError: rate limited")
-        self.assertEqual(params[1], WS)
-        self.assertEqual(params[2], PUB_ID)
+        self.assertEqual(params[1:], (False, WS, PUB_ID))
+
+    def test_owner_retry_rechecks_approval_before_sending(self):
+        row = publication_row()
+        self.load_row(row)
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher.approval, "is_valid", return_value=False) as valid:
+            with self.assertRaisesRegex(publisher.PublishError, "approval is no longer valid"):
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        valid.assert_called_once_with("", expected_snapshot=row["snapshot_sha256"])
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
+
+    def test_owner_retry_after_rate_limit_never_schedules_another_attempt(self):
+        row = publication_row(content_channel="buffer-channel-1")
+        row["snapshot_sha256"] = publisher.approval.snapshot_sha256(publisher.approval._content_from_row(row))
+        self.load_row(row)
+        adapter = publisher.BufferPublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher.approval, "is_valid", return_value=True), \
+                patch.object(adapter, "create_post", side_effect=publisher.PublishError("rate limited", retryable=True)) as send:
+            with self.assertRaisesRegex(publisher.PublishError, "rate limited") as caught:
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        send.assert_called_once()
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(self.fake_db.executes[0][2], ("PublishError: rate limited", False, WS, PUB_ID))
 
     def test_terminal_failure_marks_failed_and_reraises(self):
         self.load_row(publication_row())

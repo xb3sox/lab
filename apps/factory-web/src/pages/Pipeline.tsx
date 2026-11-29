@@ -14,7 +14,8 @@ const COLUMNS: { status: ContentStatus; label: string; hint: string }[] = [
   { status: 'producing', label: 'Being made', hint: 'visuals in progress' },
   { status: 'review', label: 'Waiting for you', hint: 'approve in Review' },
   { status: 'scheduled', label: 'Scheduled', hint: 'queued to post' },
-  { status: 'published', label: 'Published', hint: 'live' },
+  { status: 'handed_off', label: 'Sent to you to share', hint: 'waiting for you to share' },
+  { status: 'published', label: 'Posted', hint: 'live' },
 ]
 
 export default function PipelinePage() {
@@ -24,7 +25,9 @@ export default function PipelinePage() {
   const brandById = useMemo(() => new Map((brands.data ?? []).map((b) => [b.id, b])), [brands.data])
   const grouped = useMemo(() => {
     const m = new Map<ContentStatus, ContentRow[]>()
-    for (const r of content.data ?? []) m.set(r.status, [...(m.get(r.status) ?? []), r])
+    for (const row of content.data ?? []) {
+      m.set(row.status, [...(m.get(row.status) ?? []), row])
+    }
     return m
   }, [content.data])
 
@@ -35,7 +38,7 @@ export default function PipelinePage() {
         {content.error && !content.data ? (
           <ErrorState message={content.error.message} onRetry={content.reload} />
         ) : !content.data ? (
-          <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
+          <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
             {COLUMNS.map((c) => <Skeleton key={c.status} className="h-96 rounded-xl" />)}
           </div>
         ) : content.data.length === 0 ? (
@@ -44,7 +47,7 @@ export default function PipelinePage() {
           </EmptyState>
         ) : (
           <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-            <div className="grid min-w-[900px] grid-cols-5 gap-3">
+            <div className="grid min-w-[1080px] grid-cols-6 gap-3">
               {COLUMNS.map((c) => {
                 const rows = grouped.get(c.status) ?? []
                 return (

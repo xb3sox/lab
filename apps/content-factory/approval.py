@@ -452,6 +452,11 @@ def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
         content_id = approval_row.get("content_version_id")
         if content_id is None:
             return False
+        if expected_snapshot is not None:
+            latest = query(WS, """SELECT id FROM approval WHERE workspace_id = %s::uuid
+                AND content_version_id = %s::uuid ORDER BY created_at DESC, id DESC LIMIT 1""", (WS, content_id))
+            if not latest or str(latest[0]["id"]) != target:
+                return False
         content_rows = query(WS, SELECT_CONTENT_SQL, (WS, str(content_id)))
         if not content_rows:
             return False
@@ -461,6 +466,10 @@ def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
         return False
 
     return hmac.compare_digest(stored, expected)
+
+
+def matches_snapshot(row: Mapping[str, Any], expected: str) -> bool:
+    return snapshot_sha256(_content_from_row(row)) == expected
 
 
 def expire_stale() -> int:
