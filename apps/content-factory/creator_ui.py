@@ -36,6 +36,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 # The one DB seam: every read goes through db.query(WS, sql, params).
 # creator_schema is intentionally not imported: this router never runs DDL.
 from db import query, WS
+from stage import TELEGRAM_HANDOFF_SQL
 
 try:  # Week 2 module: tolerate its absence so the dashboard still renders.
     import approval
@@ -106,8 +107,8 @@ _KPI_SCHEDULED_SQL = (
     "where workspace_id = %s::uuid and state = 'scheduled'"
 )
 _KPI_PUBLISHED_SQL = (
-    "select count(*)::int as n from publication "
-    "where workspace_id = %s::uuid and state = 'confirmed'"
+    "select count(*)::int as n from publication p "
+    f"where workspace_id = %s::uuid and state = 'confirmed' and not {TELEGRAM_HANDOFF_SQL}"
 )
 _KPI_SPEND_SQL = (
     "select currency, coalesce(sum(settled_minor), 0)::bigint as minor "

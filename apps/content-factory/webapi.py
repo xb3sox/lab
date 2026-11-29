@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 import creator_ui
 import dispatch
 from db import WS, query
-from stage import awaiting_decision
+from stage import TELEGRAM_HANDOFF_SQL, awaiting_decision
 
 router = APIRouter()
 
@@ -101,8 +101,9 @@ select a.updated_at as at, a.status as outcome, cv.title, b.name as brand
  order by a.updated_at desc
  limit 12
 """
-_ACTIVITY_PUBLICATIONS_SQL = """
-select p.updated_at as at, p.state as outcome, p.channel, cv.title, b.name as brand
+_ACTIVITY_PUBLICATIONS_SQL = f"""
+select p.updated_at as at, p.state as outcome, p.channel, cv.title, b.name as brand,
+       (p.state = 'confirmed' and {TELEGRAM_HANDOFF_SQL}) as handed_off
   from publication p
   join content_version cv on cv.id = p.content_version_id and cv.workspace_id = p.workspace_id
   left join brand b on b.id = cv.brand_id
@@ -379,6 +380,7 @@ def _activity(errors: list[str]) -> list[dict]:
         (_ACTIVITY_PUBLICATIONS_SQL, (WS,), lambda r: {
             "type": "publication", "at": _iso(r.get("at")), "brand": r.get("brand"),
             "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200),
+            "handed_off": r.get("handed_off") is True,
             "detail": _text(r.get("channel"), 40)}),
     )
     for sql, params, shape in reads:
