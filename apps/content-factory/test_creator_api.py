@@ -703,7 +703,7 @@ class ListContentTest(ApiFixture):
         first = body[0]
         self.assertEqual(set(first), {
             "content_version_id", "brand_id", "title", "script", "channel",
-            "status", "stage", "version", "asset_ids", "created_at", "updated_at",
+            "status", "version", "asset_ids", "created_at", "updated_at",
         })
         self.assertEqual(first["created_at"], BASE.isoformat())
         self.assertEqual(first["asset_ids"], [3, 1])
@@ -713,7 +713,7 @@ class ListContentTest(ApiFixture):
         query = self.calls_with("from content_version")[0]
         sql = query["sql"].lower()
         self.assertIn("workspace_id = %s", sql)
-        self.assertIn("order by created_at desc", sql)
+        self.assertIn("order by cv.created_at desc", sql)
         self.assertIn("limit 50", sql)
         self.assertEqual(query["params"], (WS,))
 

@@ -525,6 +525,15 @@ class CreatePublicationTests(DispatchTestCase):
         with self.assertRaises(RuntimeError):
             dispatch.create_publication(CVID)
 
+    def test_approval_is_extended_to_cover_the_slot(self):
+        self.prepare_create()
+        dispatch.create_publication(CVID, "2026-12-20T09:00:00+00:00")
+        extends = [e for e in self.db.executes if e[1] == dispatch.EXTEND_APPROVAL_SQL]
+        self.assertEqual(len(extends), 1)
+        _ws, sql, params = extends[0]
+        self.assertIn("status = 'approved'", sql)
+        self.assertEqual(params[1:], (WS, APPROVAL_ID))
+
     def test_all_statements_are_workspace_scoped_and_ids_are_parameters(self):
         self.prepare_create()
         dispatch.create_publication(CVID)

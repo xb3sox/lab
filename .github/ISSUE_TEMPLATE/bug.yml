@@ -1,0 +1,23 @@
+name: "🐛 Bug"
+description: One focused change. Title is a Conventional Commit.
+title: "fix(scope): "
+labels: ["type:bug", "needs-triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes: {label: "🎯 Goal", description: "One or two lines, user-visible."}
+    validations: {required: true}
+  - type: textarea
+    id: acceptance
+    attributes: {label: "✅ Acceptance", value: "- [ ] \n- [ ] "}
+    validations: {required: true}
+  - type: textarea
+    id: files
+    attributes: {label: "📁 Files", description: "Where the work is."}
+  - type: textarea
+    id: verify
+    attributes: {label: "🔍 Verify", description: "Command or screen that proves it."}
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes: {label: "🤖 Notes", value: "- **Epic:** #\n- **Model:** Fable | Opus | Sonnet | Haiku | Human\n- **Owner:** agent-ready | human\n- **Depends on:** none"}

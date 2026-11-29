@@ -1,7 +1,9 @@
 // Shapes returned by the content-factory JSON API (see apps/content-factory/*.py).
 
-export type Network = 'linkedin' | 'twitter' | 'instagram' | 'tiktok' | 'youtube' | 'pinterest'
-export const NETWORKS: Network[] = ['linkedin', 'twitter', 'instagram', 'tiktok', 'youtube', 'pinterest']
+export type Network = 'linkedin' | 'twitter' | 'instagram' | 'facebook' | 'tiktok' | 'youtube' | 'pinterest'
+export const NETWORKS: Network[] = ['linkedin', 'twitter', 'instagram', 'facebook', 'tiktok', 'youtube', 'pinterest']
+/** Networks the lab can publish to on the current Buffer plan (the others need a paid plan). */
+export const PUBLISHABLE: Network[] = ['linkedin', 'twitter', 'instagram', 'facebook']
 export type MixKey = 'design' | 'reel' | 'text'
 export type Mix = Record<MixKey, number>
 
@@ -23,6 +25,7 @@ export interface BrandPlan {
   autopilot: boolean
   dry_run: boolean
   blackout: string[]
+  facts?: string[]
   tier: 'local' | 'free' | 'paid'
   monthly_budget_usd: number
 }
@@ -62,6 +65,8 @@ export interface ReviewItem {
   format: 'design' | 'reel' | 'text'
   media: Media | null
   autopilot: boolean
+  /** Autopilot editor score (1-10) and its suggested fix; absent when unscored. */
+  quality?: { score: number; fix: string; design?: string[] } | null
   created_at: string | null
 }
 
@@ -130,10 +135,9 @@ export interface AssetRow {
 }
 
 export type ContentStatus =
-  | 'ideation' | 'producing' | 'review' | 'approved' | 'scheduled' | 'published' | 'archived'
+  | 'ideation' | 'producing' | 'review' | 'approved' | 'scheduled' | 'published' | 'archived' | 'handed_off'
 
 export interface ContentRow {
-  stage?: ContentStatus | 'handed_off'
   content_version_id: string
   brand_id: number | null
   title: string
@@ -148,7 +152,7 @@ export interface ContentRow {
 
 export interface DesignIn {
   brand: string
-  template: 'bold' | 'photo'
+  template: 'bold' | 'minimal' | 'photo' | 'split'
   size: 'feed' | 'story' | 'square'
   headline: string
   body: string
@@ -167,4 +171,13 @@ export interface AutopilotReport {
   paused?: boolean
   skipped?: string
   brands?: { brand: string; outcome: string; detail: string }[]
+}
+
+export interface Learning {
+  id: string
+  title: string
+  body: string
+  tags: string[]
+  source: string
+  created_at: string | null
 }
