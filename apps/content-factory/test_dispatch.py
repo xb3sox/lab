@@ -676,7 +676,9 @@ class DispatchDueTests(DispatchTestCase):
         self.assertIn("j.payload->>'publication_id' = p.id::text", sql)
         self.assertIn("ORDER BY p.due_at", sql)
         self.assertIn("LIMIT %s::integer", sql)
-        self.assertIn("workspace_id = %s::uuid", sql)
+        self.assertIn("workspace_scope AS (SELECT %s::uuid AS id)", sql)
+        self.assertIn("p.workspace_id = (SELECT id FROM workspace_scope)", sql)
+        self.assertIn("AND NOT p.owner_retry_used", sql)
 
     def test_claim_uses_for_update_skip_locked_and_rechecks_due_state(self):
         sql = dispatch.LOCK_DUE_SQL
@@ -818,7 +820,10 @@ class DispatchDueTests(DispatchTestCase):
         dispatch.dispatch_due()
         for ws, sql, _params in self.db.all_statements():
             self.assertEqual(ws, WS)
-            self.assertIn("workspace_id = %s::uuid", sql)
+            if sql == dispatch.SELECT_DUE_SQL:
+                self.assertEqual(sql.count("p.workspace_id = (SELECT id FROM workspace_scope)"), 2)
+            else:
+                self.assertIn("workspace_id = %s::uuid", sql)
 
     def test_candidate_rows_without_an_id_are_skipped(self):
         self.prepare_candidates({"id": None, "approval_id": APPROVAL_ID})
