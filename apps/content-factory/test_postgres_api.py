@@ -1,0 +1,82 @@
+"""Real SQL coverage. Run with scripts/test-postgres-api.ps1."""
+
+import os
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+
+if os.environ.get("LAB_DISPOSABLE_API_TEST") != "1":
+    raise unittest.SkipTest("Requires the disposable PostgreSQL runner")
+
+import psycopg
+from fastapi.testclient import TestClient
+
+from creator_schema import ensure_creator_schema, seed_workspace
+from db import WS, execute, query
+from main import app
+
+
+class PostgresApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        dsn = os.environ["DATABASE_URL"]
+        if dsn != "postgresql://postgres@127.0.0.1/lab_api_test":
+            raise RuntimeError("The API test requires its disposable database")
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            # The real migration starts after the legacy brand and asset tables exist.
+            cur.execute("create table brand (id serial primary key, name text not null)")
+            cur.execute("create table asset (id serial primary key)")
+            ensure_creator_schema(cur)
+            seed_workspace(conn)
+        # The production lifespan starts background worker chains.
+        cls.client = TestClient(app, headers={
+            "x-api-key": "api-test-fixture", "accept": "application/json",
+        })
+        cls.addClassCleanup(cls.client.close)
+
+    def create_content(self, title):
+        response = self.client.post("/creator/content", json={"title": title, "script": "Fixture", "channel": "linkedin"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["content_version_id"]
+
+    def approve(self, cid):
+        response = self.client.post(f"/creator/approve/{cid}", data={"note": "fixture approval"})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_approved_content_is_scheduled_once_and_visible_through_api(self):
+        cid = self.create_content("Approved fixture")
+        self.approve(cid)
+        path = f"/creator/schedule/{cid}"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: self.client.post(path, json={}), range(2)))
+        self.assertEqual(sorted(response.status_code for response in responses), [200, 422],
+                         [response.text for response in responses])
+        detail = self.client.get(f"/creator/content/{cid}")
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["approval"]["status"], "approved")
+        self.assertEqual([p["state"] for p in detail.json()["publications"]], ["scheduled"])
+
+    def test_edit_after_approval_prevents_scheduling(self):
+        cid = self.create_content("Editable fixture")
+        self.approve(cid)
+        execute(WS, "update content_version set script = %s where workspace_id = %s and id = %s",
+                ("Edited after approval", WS, cid))
+        response = self.client.post(f"/creator/schedule/{cid}", json={})
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(query(WS, "select id from publication where workspace_id = %s and content_version_id = %s",
+                               (WS, cid)), [])
+
+    def test_foreign_workspace_cannot_be_read_or_scheduled(self):
+        tenant, cid = str(uuid4()), str(uuid4())
+        execute(tenant, "insert into workspace (id, name) values (%s, 'Other workspace')", (tenant,))
+        execute(tenant, "insert into content_version (id, workspace_id, status) values (%s, %s, 'review')",
+                (cid, tenant))
+        self.assertEqual(self.client.get(f"/creator/content/{cid}").status_code, 404)
+        self.assertEqual(self.client.post(f"/creator/schedule/{cid}", json={}).status_code, 404)
+        listing = self.client.get("/creator/content")
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertNotIn(cid, {row["content_version_id"] for row in listing.json()})
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
