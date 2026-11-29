@@ -43,6 +43,7 @@ STATEMENTS: tuple[str, ...] = (
         updated_at timestamptz NOT NULL DEFAULT now()
     )
     """,
+    "ALTER TABLE workspace ADD COLUMN IF NOT EXISTS automation_paused boolean NOT NULL DEFAULT false",
     # -- content: one row per version of a post the pipeline moves ------------------
     """
     CREATE TABLE IF NOT EXISTS content_version (
@@ -100,6 +101,9 @@ STATEMENTS: tuple[str, ...] = (
         updated_at         timestamptz NOT NULL DEFAULT now()
     )
     """,
+    "ALTER TABLE publication ADD COLUMN IF NOT EXISTS owner_retry_safe boolean NOT NULL DEFAULT false",
+    "ALTER TABLE publication ADD COLUMN IF NOT EXISTS owner_retry_used boolean NOT NULL DEFAULT false",
+    "ALTER TABLE publication ADD COLUMN IF NOT EXISTS issue_dismissed boolean NOT NULL DEFAULT false",
     # -- jobs: Postgres-backed queue (claimed FOR UPDATE SKIP LOCKED by jobs.py) ----
     """
     CREATE TABLE IF NOT EXISTS jobs (

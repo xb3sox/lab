@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import PipelinePage from '../Pipeline'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { ReviewItem, ReviewQueue } from '@/lib/types'
 import { ApiError, api } from '@/lib/api'
@@ -50,6 +51,7 @@ function App({ at = '/review' }: { at?: string }) {
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="review" element={<ReviewPage />} />
+          <Route path="pipeline" element={<PipelinePage />} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -228,6 +230,61 @@ describe('review page and shared count', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(api, 'brands').mockResolvedValue([])
+  })
+
+  it('shows a retry only for known failures and dismisses uncertain posts', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    const home = vi.spyOn(api, 'home').mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 0, spend: null },
+      brands: [], errors: [], activity: [],
+      publication_issues: [
+        { id: 'a', state: 'failed', title: 'Queue full', reason: 'Buffer reached its limit.', can_retry: true },
+        { id: 'b', state: 'unknown', title: 'Timed out', reason: 'Delivery could not be confirmed.', can_retry: true },
+      ],
+    })
+    const resolve = vi.spyOn(api, 'resolvePublicationIssue').mockResolvedValue({ status: 'dismissed' })
+    render(<App at="/" />)
+    expect(await screen.findByText('Buffer reached its limit.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Retry once' })).toHaveLength(1)
+    home.mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 0, spend: null },
+      brands: [], errors: [], activity: [], publication_issues: [],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(resolve).toHaveBeenCalledWith('b', 'dismiss')
+  })
+
+  it('describes a Telegram delivery as a handoff and a confirmed Buffer post as posted', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    vi.spyOn(api, 'home').mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 1, spend: null },
+      brands: [], errors: [],
+      activity: [
+        { type: 'publication', at: null, brand: null, outcome: 'confirmed', title: 'Media handoff', detail: 'instagram', handed_off: true },
+        { type: 'publication', at: null, brand: null, outcome: 'confirmed', title: 'Live post', detail: 'linkedin' },
+      ],
+    })
+    render(<App at="/" />)
+    expect(await screen.findByText(/Sent to you to share.*Media handoff/)).toBeInTheDocument()
+    expect(screen.getByText(/Posted.*Live post/)).toBeInTheDocument()
+    expect(screen.queryByText(/Posted.*Media handoff/)).not.toBeInTheDocument()
+  })
+
+  it('counts handoffs and posted content in separate Pipeline columns', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    const row = { brand_id: null, script: '', channel: '', status: 'review' as const,
+      version: 1, asset_ids: [], created_at: null, updated_at: null }
+    vi.spyOn(api, 'content').mockResolvedValue([
+      { ...row, content_version_id: 'handoff', status: 'handed_off', title: 'Media handoff' },
+      { ...row, content_version_id: 'posted', status: 'published', title: 'Live post' },
+    ])
+    render(<App at="/pipeline" />)
+    const handoffs = within(await screen.findByRole('region', { name: 'Sent to you to share' }))
+    const posted = within(screen.getByRole('region', { name: 'Posted' }))
+    expect(handoffs.getByText('Media handoff')).toBeInTheDocument()
+    expect(handoffs.getByText('1')).toBeInTheDocument()
+    expect(posted.getByText('Live post')).toBeInTheDocument()
+    expect(posted.getByText('1')).toBeInTheDocument()
   })
 
   it('shows a Retry alert for partial data, and the badge and page use one fetch', async () => {

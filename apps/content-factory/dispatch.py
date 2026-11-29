@@ -40,6 +40,7 @@ workspace-scoped, and no content body / credential is ever logged.
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, time as dt_time, timezone
 from typing import Any
@@ -149,6 +150,7 @@ SELECT p.id, p.approval_id, p.content_version_id
 FROM publication AS p
 WHERE p.workspace_id = %s::uuid
   AND p.state = 'scheduled'
+  AND EXISTS (SELECT 1 FROM workspace AS w WHERE w.id = p.workspace_id AND NOT w.automation_paused)
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
   AND NOT EXISTS (
@@ -171,6 +173,7 @@ FROM publication AS p
 WHERE p.workspace_id = %s::uuid
   AND p.id = %s::uuid
   AND p.state = 'scheduled'
+  AND EXISTS (SELECT 1 FROM workspace AS w WHERE w.id = p.workspace_id AND NOT w.automation_paused)
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
 FOR UPDATE SKIP LOCKED
@@ -453,6 +456,59 @@ def _claim_and_enqueue(publication_id: str) -> bool:
             return False
         jobs.enqueue(PUBLISH_JOB_KIND, {"publication_id": publication_id})
     return True
+
+
+OWNER_RETRY_ELIGIBLE_SQL = """p.state = 'failed' AND p.owner_retry_safe AND NOT p.owner_retry_used
+    AND p.provider_id IS NULL AND NOT p.issue_dismissed
+    AND NOT EXISTS (
+        SELECT 1 FROM publication sibling
+        WHERE sibling.workspace_id = p.workspace_id AND sibling.content_version_id = p.content_version_id
+          AND (
+              (sibling.id <> p.id AND (sibling.state <> 'failed' OR sibling.provider_id IS NOT NULL
+                                      OR (sibling.created_at, sibling.id) > (p.created_at, p.id)))
+              OR EXISTS (SELECT 1 FROM jobs j WHERE j.workspace_id = sibling.workspace_id
+                  AND j.kind = 'publish' AND j.status IN ('queued', 'running')
+                  AND j.payload->>'publication_id' = sibling.id::text)
+          )
+    )"""
+
+
+def retry_once(publication_id: str) -> None:
+    target = _uuid_text(publication_id, "publication_id")
+    with tx(WS) as cur:
+        cur.execute("""SELECT content_version_id FROM publication
+            WHERE workspace_id = %s::uuid AND id = %s::uuid""", (WS, target))
+        publication = cur.fetchone()
+        if not publication:
+            raise ValueError("This post cannot be retried.")
+        cur.execute(LOCK_CONTENT_SQL, (WS, publication["content_version_id"]))
+        if not cur.fetchone():
+            raise ValueError("This post cannot be retried.")
+        cur.execute(f"""SELECT p.approval_id, p.snapshot_sha256 FROM publication p
+            WHERE p.workspace_id = %s::uuid AND p.id = %s::uuid AND {OWNER_RETRY_ELIGIBLE_SQL}
+            FOR UPDATE OF p""", (WS, target))
+        row = cur.fetchone()
+        if not row:
+            raise ValueError("This post cannot be retried.")
+        valid = approval.is_valid(str(row["approval_id"] or ""), expected_snapshot=str(row["snapshot_sha256"] or ""))
+        if valid:
+            cur.execute("""UPDATE publication SET state = 'scheduled', owner_retry_used = true, updated_at = now()
+                WHERE workspace_id = %s::uuid AND id = %s::uuid""", (WS, target))
+            cur.execute(jobs.ENQUEUE_SQL, (WS, PUBLISH_JOB_KIND,
+                                           json.dumps({"publication_id": target, "owner_retry": True}), None))
+        else:
+            cur.execute("""UPDATE publication SET owner_retry_safe = false
+                WHERE workspace_id = %s::uuid AND id = %s::uuid""", (WS, target))
+    if not valid:
+        raise ValueError("The approval is no longer valid. Review the post again.")
+
+
+def dismiss_issue(publication_id: str) -> None:
+    target = _uuid_text(publication_id, "publication_id")
+    changed = execute(WS, """UPDATE publication SET issue_dismissed = true
+        WHERE workspace_id = %s::uuid AND id = %s::uuid AND state IN ('failed', 'unknown')""", (WS, target))
+    if not changed:
+        raise ValueError("This post no longer has an issue to dismiss.")
 
 
 def dispatch_due(limit: int = 20) -> int:

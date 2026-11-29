@@ -23,7 +23,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from unittest import mock
+from unittest.mock import patch
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -772,16 +772,33 @@ class TestBufferTransport(PublisherTestCase):
 
 
 class TestHandlePublish(PublisherTestCase):
+    def setUp(self):
+        super().setUp()
+        self.valid_approval = self.enterContext(patch.object(publisher.approval, "is_valid", return_value=True))
+
+    def load_row(self, row):
+        self.fake_db.rows = [[row]]
+
     def test_practice_draft_cannot_publish_even_if_a_job_exists(self):
         self.load_row(publication_row(meta={"dry_run": True}))
-        with mock.patch.object(publisher, "get_publisher") as get_publisher:
+        with patch.object(publisher, "get_publisher") as get_publisher:
             with self.assertRaisesRegex(publisher.PublishError, "Practice drafts cannot be published"):
                 publisher.handle_publish({"publication_id": PUB_ID})
         get_publisher.assert_not_called()
         self.assertNoNetwork()
 
-    def load_row(self, row):
-        self.fake_db.rows = [[row]]
+    def test_queued_post_with_expired_approval_never_reaches_adapter(self):
+        row = publication_row(approval_id=PUB_ID)
+        self.load_row(row)
+        self.valid_approval.return_value = False
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with self.assertRaisesRegex(publisher.PublishError, "Review it again") as caught:
+            publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once_with(PUB_ID, expected_snapshot=row["snapshot_sha256"])
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
 
     def test_payload_validation(self):
         for payload in (None, {}, {"publication_id": "  "}, {"publication_id": []}):
@@ -873,8 +890,33 @@ class TestHandlePublish(PublisherTestCase):
         self.assertIs(caught.exception, error)
         params = self.fake_db.executes[0][2]
         self.assertEqual(params[0], publisher.RETRYABLE_PREFIX + "PublishError: rate limited")
-        self.assertEqual(params[1], WS)
-        self.assertEqual(params[2], PUB_ID)
+        self.assertEqual(params[1:], (False, WS, PUB_ID))
+
+    def test_owner_retry_rechecks_approval_before_sending(self):
+        row = publication_row()
+        self.load_row(row)
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher.approval, "is_valid", return_value=False) as valid:
+            with self.assertRaisesRegex(publisher.PublishError, "approval is no longer valid"):
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        valid.assert_called_once_with("", expected_snapshot=row["snapshot_sha256"])
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
+
+    def test_owner_retry_after_rate_limit_never_schedules_another_attempt(self):
+        row = publication_row(content_channel="buffer-channel-1")
+        row["snapshot_sha256"] = publisher.approval.snapshot_sha256(publisher.approval._content_from_row(row))
+        self.load_row(row)
+        adapter = publisher.BufferPublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher.approval, "is_valid", return_value=True), \
+                patch.object(adapter, "create_post", side_effect=publisher.PublishError("rate limited", retryable=True)) as send:
+            with self.assertRaisesRegex(publisher.PublishError, "rate limited") as caught:
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        send.assert_called_once()
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(self.fake_db.executes[0][2], ("PublishError: rate limited", False, WS, PUB_ID))
 
     def test_terminal_failure_marks_failed_and_reraises(self):
         self.load_row(publication_row())
