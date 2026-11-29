@@ -23,6 +23,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
+from unittest.mock import patch
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -771,8 +772,25 @@ class TestBufferTransport(PublisherTestCase):
 
 
 class TestHandlePublish(PublisherTestCase):
+    def setUp(self):
+        super().setUp()
+        self.valid_approval = self.enterContext(patch.object(publisher.approval, "is_valid", return_value=True))
+
     def load_row(self, row):
         self.fake_db.rows = [[row]]
+
+    def test_queued_post_with_expired_approval_never_reaches_adapter(self):
+        row = publication_row(approval_id=PUB_ID)
+        self.load_row(row)
+        self.valid_approval.return_value = False
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with self.assertRaisesRegex(publisher.PublishError, "Review it again") as caught:
+            publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once_with(PUB_ID, expected_snapshot=row["snapshot_sha256"])
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
 
     def test_payload_validation(self):
         for payload in (None, {}, {"publication_id": "  "}, {"publication_id": []}):

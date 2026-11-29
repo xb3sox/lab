@@ -141,6 +141,7 @@ SELECT p.id, p.approval_id, p.content_version_id
 FROM publication AS p
 WHERE p.workspace_id = %s::uuid
   AND p.state = 'scheduled'
+  AND EXISTS (SELECT 1 FROM workspace AS w WHERE w.id = p.workspace_id AND NOT w.automation_paused)
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
   AND NOT EXISTS (
@@ -163,6 +164,7 @@ FROM publication AS p
 WHERE p.workspace_id = %s::uuid
   AND p.id = %s::uuid
   AND p.state = 'scheduled'
+  AND EXISTS (SELECT 1 FROM workspace AS w WHERE w.id = p.workspace_id AND NOT w.automation_paused)
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
 FOR UPDATE SKIP LOCKED

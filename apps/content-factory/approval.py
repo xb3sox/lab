@@ -403,7 +403,7 @@ def decide(
     return updated
 
 
-def is_valid(approval_id: str) -> bool:
+def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
     """True only for an approved, unexpired approval whose snapshot still matches.
 
     Recomputes the content hash from the current ``content_version`` row, so any
@@ -427,6 +427,8 @@ def is_valid(approval_id: str) -> bool:
             return False
         stored = str(approval_row.get("snapshot_sha256") or "")
         if not stored:
+            return False
+        if expected_snapshot is not None and not hmac.compare_digest(stored, expected_snapshot):
             return False
         content_id = approval_row.get("content_version_id")
         if content_id is None:

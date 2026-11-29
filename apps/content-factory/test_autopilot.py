@@ -82,6 +82,16 @@ class MakePost(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_runtime_pause_is_checked_before_each_brand(self):
+        pause_checks = iter([False, True])
+        report = ap.run(
+            query=lambda *args: [{"id": 1, "name": "fixture", "plan": PLAN}],
+            execute=lambda *args: None,
+            write=lambda *args: self.fail("paused run must not generate"),
+            create=None, decorate=None, runtime_paused=lambda: next(pause_checks),
+        )
+        self.assertEqual(report, {"paused": True, "brands": []})
+
     def test_pause_switch(self):
         os.environ[ap.PAUSE_ENV] = "1"
         try:

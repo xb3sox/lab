@@ -4,7 +4,7 @@ from typing import Literal
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 import httpx
 import datetime as dt
 import asyncio
@@ -644,7 +644,8 @@ def _maintenance_tick(payload: dict) -> None:
         pass
     autoscheduled = 0
     try:
-        autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
+        if not _automation_paused():
+            autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
     except Exception:
         pass
     try:
@@ -751,6 +752,8 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     global _autopilot_last
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
+    if _automation_paused():
+        return {"paused": True, "brands": []}
     q = lambda sql, p: creator_db.query(creator_db.WS, sql, p)
     x = lambda sql, p: creator_db.execute(creator_db.WS, sql, p)
     # Postgres claim: one run per window across restarts/workers; manual runs at most once a minute.
@@ -766,7 +769,8 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
         query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
         write=creator_autopilot.llm_writer(_autopilot_chat),
-        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz())
+        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz(),
+        runtime_paused=_automation_paused)
 
 
 def _autopilot_tz():
@@ -775,6 +779,36 @@ def _autopilot_tz():
         return ZoneInfo(os.environ.get("SCHEDULE_TZ") or "Asia/Riyadh")  # same default as autoschedule
     except Exception:
         return ZoneInfo("UTC")
+
+
+def _automation_paused() -> bool:
+    rows = creator_db.query(creator_db.WS, "select automation_paused from workspace where id = %s",
+                            (creator_db.WS,))
+    if not rows:
+        raise HTTPException(503, "Workspace automation state is unavailable.")
+    return rows[0]["automation_paused"]
+
+
+class AutomationPauseIn(BaseModel):
+    paused: StrictBool
+
+
+@app.get("/api/automation/pause")
+def automation_pause_status():
+    return {"paused": _automation_paused()}
+
+
+@app.put("/api/automation/pause")
+def set_automation_pause(change: AutomationPauseIn):
+    rows = creator_db.query(
+        creator_db.WS,
+        "update workspace set automation_paused = %s, updated_at = now() where id = %s "
+        "returning automation_paused",
+        (change.paused, creator_db.WS),
+    )
+    if not rows:
+        raise HTTPException(503, "Workspace automation state is unavailable.")
+    return {"paused": rows[0]["automation_paused"]}
 
 
 @app.post("/creator/autopilot/run")

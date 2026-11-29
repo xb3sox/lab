@@ -43,6 +43,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
+import approval
 import jobs
 from db import execute, query, tx, WS
 
@@ -968,13 +969,17 @@ def handle_publish(payload: dict) -> dict | None:
         log.info("publish: publication %s was claimed by another worker; skipping", publication_id)
         return None
 
-    adapter = get_publisher()
-    adapter_payload = _adapter_payload(row)
-    if adapter_payload.get("media_files") and not dry_run_enabled() \
-            and isinstance(adapter, BufferPublisher):
-        # Buffer needs public media URLs the lab does not have: hand the post to the owner.
-        adapter = TelegramHandoff()
     try:
+        if not approval.is_valid(str(row.get("approval_id") or ""),
+                                 expected_snapshot=str(row.get("snapshot_sha256") or "")):
+            raise PublishError("Approval expired, was revoked, or no longer matches this post. Review it again.",
+                               retryable=False)
+        adapter = get_publisher()
+        adapter_payload = _adapter_payload(row)
+        if adapter_payload.get("media_files") and not dry_run_enabled() \
+                and isinstance(adapter, BufferPublisher):
+            # Buffer needs public media URLs the lab does not have: hand the post to the owner.
+            adapter = TelegramHandoff()
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:
