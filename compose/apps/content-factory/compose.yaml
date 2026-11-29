@@ -92,6 +92,7 @@ services:
       AUTOPILOT_JUDGE_MODEL: ${AUTOPILOT_JUDGE_MODEL-judge}
       SEARXNG_URL: ${SEARXNG_URL-http://searxng:8080}
       AUTOPILOT_BUDGET_S: ${AUTOPILOT_BUDGET_S:-240}
+      AUTOPILOT_VISION_MODEL: ${AUTOPILOT_VISION_MODEL-vision}
       AUTOPILOT_EVERY_S: ${AUTOPILOT_EVERY_S:-3600}
       # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its
       # API shape has never been exercised against a live account. See docs/RUNBOOK.md.

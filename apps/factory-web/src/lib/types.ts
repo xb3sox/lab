@@ -63,7 +63,7 @@ export interface ReviewItem {
   media: Media | null
   autopilot: boolean
   /** Autopilot editor score (1-10) and its suggested fix; absent when unscored. */
-  quality?: { score: number; fix: string } | null
+  quality?: { score: number; fix: string; design?: string[] } | null
   created_at: string | null
 }
 
@@ -148,7 +148,7 @@ export interface ContentRow {
 
 export interface DesignIn {
   brand: string
-  template: 'bold' | 'photo'
+  template: 'bold' | 'minimal' | 'photo' | 'split'
   size: 'feed' | 'story' | 'square'
   headline: string
   body: string

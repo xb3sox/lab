@@ -115,3 +115,12 @@ def test_all_fail_returns_none(monkeypatch):
 def test_broken_lane_does_not_raise(monkeypatch):
     monkeypatch.setitem(photos.LANES, "stock", lambda *a: 1 / 0)
     assert photos.pick_photo("q", brand_id=1, ladder=["stock"], now=NOW) is None
+
+
+
+def test_pick_stock_prefers_sharp_portrait():
+    import photos
+    rows = [{"id": 1, "width": 6000, "height": 800}, {"id": 2, "width": 1200, "height": 1800},
+            {"id": 3, "width": 900, "height": 1200}]
+    assert photos.pick_stock(rows)["id"] == 2
+    assert photos.pick_stock([{"id": 9, "width": 0, "height": 0}])["id"] == 9

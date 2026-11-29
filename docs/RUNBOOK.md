@@ -242,6 +242,14 @@ Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brand
   `OPENROUTER_API_KEY` go in `compose/work/.env`; FREE plans only, no card on file (no budget guard yet).
 - **Restart order:** recreate `litellm` BEFORE rebuilding `content-factory` (the aliases must exist first).
 - Owner alerts (Telegram, at most every 6 h per kind): autopilot failed for every brand; a publish failed.
+- Designs (`design.py` v2): layouts bold / minimal / photo / split, rotated per post; safe padding per
+  size (feed clears the Instagram 3:4 grid crop, story/reel clear the UI bands); text auto-fits in the
+  browser and QC flags `text_overflow`; the photo scrim is solved per photo for >= 6:1 text contrast;
+  photos under 720 px are refused, under 1080 px flagged `soft_photo`.
+- Autopilot visuals: design posts on LinkedIn/Instagram become carousels (`POST /creator/carousel`:
+  PNG slides + a PDF in `meta.carousel_pdf`); reels get a 9:16 design and a story render with boxed
+  captions. `AUTOPILOT_VISION_MODEL` (`vision` = z.ai GLM-4.6V-Flash, free; empty = off) flags design
+  problems on the review card and in Telegram; it never blocks a post.
 - Per brand (`POST /brands {name, tone, kit, plan}` or the Brands page): `plan.autopilot`, `per_day` (0-5), `max_queue` (10), `mix`, `networks`, `buffer_channels`, `blackout`, `dry_run` (default true = stores `ideation`, not approvable).
 - Visuals from free sources only (Pexels -> Pixabay -> Cloudflare Workers AI). Every post lands in Review.
 - `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Undecided drafts left > 7 days are

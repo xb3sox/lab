@@ -238,8 +238,9 @@ class Quality(unittest.TestCase):
 
     def test_parse_score_mean_and_clamp(self):
         import json
-        q = ap.parse_score(json.dumps({"hook": 12, "value": 6, "clarity": 6, "brand_fit": 6, "cta": 6, "fix": "x"}))
-        self.assertEqual(q["score"], 6.8)
+        q = ap.parse_score(json.dumps({**{k: 6 for k in ap.RUBRIC}, "hook": 12, "fix": "x"}))
+        self.assertEqual(q["score"], 7.0)   # hook clamps to 10 and weighs 25 of 100
+        self.assertEqual(sum(ap.RUBRIC_WEIGHTS.values()), 100)
         with self.assertRaises(ValueError):
             ap.parse_score('{"hook": 5}')
 
@@ -298,3 +299,42 @@ class Budget(unittest.TestCase):
                      create=lambda *a: "cid", decorate=lambda *a: None,
                      time_left=lambda: ap.BRAND_MIN_S - 1)
         self.assertEqual([b["detail"] for b in rep["brands"]], ["time budget used; next run"] * 2)
+
+
+class Craft(unittest.TestCase):
+    """2026 research rules: slides for carousels, no AI slop, no links where they cost reach."""
+
+    def _post(self, **kw):
+        import json
+        return json.dumps({"title": "Ship faster", "headline": "h", "script": "s", **kw})
+
+    def test_slides_only_on_carousel_networks(self):
+        self.assertTrue(ap.wants_slides("linkedin", "design"))
+        self.assertTrue(ap.wants_slides("instagram", "design"))
+        self.assertFalse(ap.wants_slides("x", "design"))
+        self.assertFalse(ap.wants_slides("linkedin", "text"))
+        self.assertIn('"slides"', ap.build_prompt({"name": "b"}, "p", "instagram", "design", [])[0]["content"])
+        self.assertNotIn('"slides"', ap.build_prompt({"name": "b"}, "p", "x", "design", [])[0]["content"])
+
+    def test_slides_parsed_capped_and_checked(self):
+        slides = [{"headline": f"Point {i}", "body": "b"} for i in range(15)]
+        post = ap.parse_post(self._post(slides=slides), "linkedin")
+        self.assertEqual(len(post["slides"]), ap.MAX_SLIDES)
+        self.assertNotIn("slides", ap.parse_post(self._post(slides=slides[:2]), "linkedin"))
+        with self.assertRaises(ValueError):
+            ap.parse_post(self._post(slides=[{"headline": "Guaranteed wins"}] * 3), "linkedin")
+
+    def test_slop_and_links(self):
+        for script in ("Let's delve into it", "A real game-changer", "In today's fast-paced world we ship"):
+            with self.subTest(script=script), self.assertRaises(ValueError):
+                ap.parse_post(self._post(script=script))
+        with self.assertRaises(ValueError):
+            ap.parse_post(self._post(script="read www.example.com"), "x")
+        self.assertEqual(ap.parse_post(self._post(script="read www.example.com"), "instagram")["script"],
+                         "read www.example.com")
+
+    def test_prompt_asks_for_proof_and_saves(self):
+        sysmsg = ap.build_prompt({"name": "b"}, "p", "linkedin", "text", [])[0]["content"]
+        self.assertIn("ONE concrete proof", sysmsg)
+        self.assertIn("save or send", sysmsg)
+        self.assertIn("No links", sysmsg)

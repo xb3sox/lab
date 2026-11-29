@@ -728,7 +728,8 @@ def _llm_chat(model: str, messages: list[dict], max_tokens: int = 500,
 
 
 def _autopilot_chat(messages: list[dict]) -> str:
-    return _llm_chat(AUTOPILOT_MODEL, messages, timeout=_autopilot_call_timeout())
+    # 1200 tokens: room for a carousel's slides as well as the caption.
+    return _llm_chat(AUTOPILOT_MODEL, messages, max_tokens=1200, timeout=_autopilot_call_timeout())
 
 
 def _autopilot_judge(messages: list[dict]) -> str:
@@ -763,18 +764,81 @@ def _autopilot_create(brand, title, script, network, meta, status) -> str:
     return rows[0]["id"]
 
 
+VISION_MODEL = os.environ.get("AUTOPILOT_VISION_MODEL", "")   # "" = no design critic
+
+# Binary questions work better than one 1-10 score for vision critics (AesEval-Bench 2026);
+# the critic only flags, it never blocks a post.
+DESIGN_CHECKS = {
+    "text_readable": "Is every piece of text fully readable (no clipped, cut-off or overlapping text)?",
+    "contrast_ok": "Does all text have strong contrast against what is behind it?",
+    "clear_hierarchy": "Is there one clear headline that reads first?",
+    "clean_layout": "Is the layout aligned and uncluttered, with breathing room at the edges?",
+    "no_artifacts": "Is the image free of AI artifacts (warped hands, faces, garbled text in the picture)?",
+    "on_topic": "Does the image fit the headline's topic?",
+}
+
+
+def _design_check(image_path) -> list[str]:
+    """Ask the vision critic the binary questions; return the failed ones (best effort, [] on any error)."""
+    if not VISION_MODEL or _autopilot_time_left() < 30 or not image_path:
+        return []
+    try:
+        import base64 as _b64
+        data = _b64.b64encode(pathlib.Path(image_path).read_bytes()).decode()
+        keys = ", ".join(f'"{k}": true|false' for k in DESIGN_CHECKS)
+        questions = " ".join(f"{k}: {q}" for k, q in DESIGN_CHECKS.items())
+        msgs = [{"role": "user", "content": [
+            {"type": "text", "text": f"You review a social media design. Answer each question. {questions} "
+                                     f"Return ONLY JSON: {{{keys}}}."},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}]}]
+        raw = _llm_chat(VISION_MODEL, msgs, max_tokens=200, timeout=min(45.0, _autopilot_call_timeout()))
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        answers = json.loads(m.group(0)) if m else {}
+        return [k for k in DESIGN_CHECKS if answers.get(k) is False]
+    except Exception as exc:
+        _step_failed("autopilot.design_check", exc)
+        return []
+
+
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
+    """Visuals for one autopilot post, chosen by format and network:
+    design on LinkedIn/Instagram -> carousel (PNG slides + LinkedIn PDF); design elsewhere -> one
+    image in a rotated layout; reel -> a 9:16 design (caption-safe) rendered to a story MP4."""
     image = None
-    if fmt == "design":
-        pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
-        image = creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
-                                photo_asset_id=pic["asset_id"] if pic else None,
-                                headline=post.get("headline") or post["title"], content_version_id=cid))
+    rows = creator_db.query(creator_db.WS, "select channel from content_version where workspace_id = %s::uuid "
+                            "and id = %s::uuid", (creator_db.WS, cid))
+    channel = str((rows[0].get("channel") if rows else "") or "")
+    slides = post.get("slides") or []
+    if fmt == "design" and creator_autopilot.wants_slides(channel, fmt) and len(slides) >= 3:
+        res = creator_carousel(CarouselIn(
+            brand=brand["name"], slides=[SlideIn(**sl) for sl in slides[:12]], content_version_id=cid,
+            template="minimal" if creator_design_mod.pick_layout(cid, False) == "minimal" else "bold"))
+        image = MEDIA / res["slides"][0]["file"]
+    elif fmt in ("design", "reel"):
+        pic = creator_photos.pick_photo(post.get("headline") or post["title"], brand_id=brand["id"])  # free lanes only
+        body = re.split(r"(?<=[.!?])\s", str(post.get("script") or "").strip(), maxsplit=1)[0][:200]
+        out = creator_design(DesignIn(
+            brand=brand["name"], template=creator_design_mod.pick_layout(cid, bool(pic)),
+            size="reel" if fmt == "reel" else "feed", photo_asset_id=pic["asset_id"] if pic else None,
+            headline=post.get("headline") or post["title"], body=body, content_version_id=cid))
+        image = MEDIA / out["file"]
+        if fmt == "reel":
+            try:
+                creator_render.enqueue_render(cid, style="story", subtitles=True)
+            except Exception as exc:
+                _step_failed("autopilot.reel_render", exc)
+    issues = _design_check(image)
+    if issues:
+        post.setdefault("quality", {})["design"] = issues
+        creator_db.execute(creator_db.WS,
+            "update content_version set meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('quality', "
+            "coalesce(meta->'quality','{}'::jsonb) || jsonb_build_object('design', %s::jsonb)) "
+            "where workspace_id = %s::uuid and id = %s::uuid", (json.dumps(issues), creator_db.WS, cid))
     try:
         creator_caption.generate_for_content(cid)
     except Exception:
         pass  # caption can be made later from Review
-    _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
+    _tg_offer(cid, brand, post, image)
 
 
 def quality_note(q) -> str:
@@ -782,7 +846,10 @@ def quality_note(q) -> str:
     if not isinstance(q, dict) or q.get("score") is None:
         return ""
     fix = " ".join(str(q.get("fix") or "").split())[:200]
-    return f"Editor score {q['score']}/10" + (f" · fix: {fix}" if fix else "")
+    note = f"Editor score {q['score']}/10" + (f" · fix: {fix}" if fix else "")
+    if q.get("design"):
+        note += " · design check: " + ", ".join(str(x).replace("_", " ") for x in q["design"][:6])
+    return note
 
 
 def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
@@ -2128,8 +2195,8 @@ def _asset_path(asset_id: int):
 
 class DesignIn(BaseModel):
     brand: str
-    template: Literal["bold", "photo"] = "bold"
-    size: Literal["feed", "story", "square"] = "feed"
+    template: Literal["bold", "photo", "split", "minimal"] = "bold"
+    size: Literal["feed", "story", "square", "reel"] = "feed"
     headline: str = Field("", max_length=120)    # empty + content_version_id -> the draft's title
     body: str = Field("", max_length=280)
     content_version_id: str | None = None           # attach the design to this draft
@@ -2141,9 +2208,8 @@ class DesignIn(BaseModel):
     photo_asset_id: int | None = None
 
 
-@app.post("/creator/design")
-def creator_design(d: DesignIn):
-    """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
+def _design_inputs(d: "DesignIn") -> tuple[int, str | None]:
+    """Fill the request from the brand kit and the draft; return (brand_id, logo data URI)."""
     with db() as c, c.cursor() as cur:
         cur.execute("select id, kit from brand where name=%s", (d.brand,))
         row = cur.fetchone()
@@ -2174,29 +2240,55 @@ def creator_design(d: DesignIn):
         if not d.body:
             first = re.split(r"(?<=[.!?])\s", str(cv[0].get("script") or "").strip(), maxsplit=1)[0]
             d.body = first[:280]
-    photo, mime = None, "image/png"
-    if d.photo_asset_id:
-        p = _asset_path(d.photo_asset_id)
-        if not p:
-            raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
-        mime = "image/jpeg"
-    t0 = time.time()
+    return bid, logo
+
+
+def _render_design(d: "DesignIn", logo: str | None, *, counter: str = "", swipe: bool = False,
+                   check: bool = True) -> tuple[bytes, str, dict]:
+    """Render one design; returns (png, html, checks). Checks: photo resolution, text contrast
+    over the photo (scrim solved per photo), and whether the text fits (in-browser fit)."""
+    checks: dict = {}
+    photo, mime, scrim = None, "image/png", 0.92
+    if d.template in creator_design_mod.PHOTO_TEMPLATES and not d.photo_asset_id:
+        d.template = "bold"   # a photo layout without a photo falls back, never fails
     try:
         if d.photo_asset_id:
-            photo = creator_design_mod.fit_photo(str(p), d.size)
+            p = _asset_path(d.photo_asset_id)
+            if not p:
+                raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
+            checks.update(creator_design_mod.check_photo(str(p)))
+            share = creator_design_mod.SPLIT_SHARE if d.template == "split" else 1.0
+            photo, mime = creator_design_mod.fit_photo(str(p), d.size, height_share=share), "image/jpeg"
+            if d.template == "photo":
+                checks.update(creator_design_mod.scrim_for(photo))
+                scrim = checks["scrim"]
         doc = creator_design_mod.build_html(
             d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
-            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo)
+            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo, scrim=scrim,
+            counter=counter, swipe=swipe)
+        if check:
+            checks.update(creator_design_mod.check_layout(BROWSERLESS_CLIENT, doc, d.size))
         png = creator_design_mod.render_png(BROWSERLESS_CLIENT, doc, d.size)
     except creator_design_mod.DesignError as e:
         raise HTTPException(400 if "render" not in str(e) else 502, str(e))
     except httpx.HTTPError as e:
         raise _http_error(e, "render")
+    return png, doc, checks
+
+
+def _save_design(d: "DesignIn", bid: int, png: bytes, doc: str, checks: dict) -> dict:
+    """Write the PNG, record the asset (pending) with QC + design checks, attach to the draft."""
     w, h = creator_design_mod.SIZES[d.size]
     MEDIA.mkdir(parents=True, exist_ok=True)
     dst = MEDIA / f"cf_{bid}_{uuid.uuid4().hex[:8]}.png"
     dst.write_bytes(png)
     qc = creator_qc.safe(creator_qc.check_image, str(dst), width=w, height=h)
+    problems = [k for k, bad in (("text_overflow", checks.get("fit") == "overflow"),
+                                 ("soft_photo", checks.get("soft")),
+                                 ("low_contrast", checks.get("contrast", 99) < 4.5)) if bad]
+    qc = {**qc, "design": checks, "design_problems": problems}
+    if problems:
+        qc["ok"] = False
     run = f"design-{d.template}@{creator_design_mod.VERSION}"
     prompt = f"[design:{d.template}] {d.headline} | {d.body}".strip()
     with db() as c, c.cursor() as cur:
@@ -2213,7 +2305,75 @@ def creator_design(d: DesignIn):
         except ValueError as e:
             raise HTTPException(404, str(e))
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run,
-            "content_version_id": d.content_version_id, "qc": qc, "seconds": round(time.time() - t0, 1)}
+            "content_version_id": d.content_version_id, "qc": qc}
+
+
+@app.post("/creator/design")
+def creator_design(d: DesignIn):
+    """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
+    bid, logo = _design_inputs(d)
+    t0 = time.time()
+    png, doc, checks = _render_design(d, logo)
+    out = _save_design(d, bid, png, doc, checks)
+    return {**out, "seconds": round(time.time() - t0, 1)}
+
+
+@app.post("/creator/design/preview")
+def creator_design_preview(d: DesignIn):
+    """The real render as a PNG, nothing saved (the Create page preview)."""
+    d.content_version_id = None
+    _bid, logo = _design_inputs(d)
+    png, _doc, checks = _render_design(d, logo, check=False)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+class SlideIn(BaseModel):
+    headline: str = Field(..., min_length=1, max_length=120)
+    body: str = Field("", max_length=280)
+
+
+class CarouselIn(BaseModel):
+    brand: str
+    slides: list[SlideIn] = Field(..., min_length=3, max_length=12)
+    template: Literal["bold", "minimal"] = "bold"
+    content_version_id: str | None = None
+    cta: str = Field("", max_length=40)
+
+
+CAROUSEL_SIZE = "feed"   # 4:5 works for Instagram carousels and LinkedIn documents alike
+
+
+@app.post("/creator/carousel")
+def creator_carousel(c: CarouselIn):
+    """Carousel: one PNG per slide (hook + swipe cue first, CTA last) plus a PDF for LinkedIn."""
+    t0 = time.time()
+    n = len(c.slides)
+    out, pngs = [], []
+    for i, slide in enumerate(c.slides):
+        last = i == n - 1
+        d = DesignIn(brand=c.brand, template=c.template, size=CAROUSEL_SIZE, headline=slide.headline,
+                     body=slide.body, content_version_id=c.content_version_id,
+                     cta=c.cta if last else "", tag="")
+        bid, logo = _design_inputs(d)
+        if not last:
+            d.cta, d.footer = "", ""          # the button and footer belong on the last slide only
+        png, doc, checks = _render_design(d, logo, counter=f"{i + 1}/{n}", swipe=(i == 0))
+        out.append(_save_design(d, bid, png, doc, checks))
+        pngs.append(png)
+    pdf_url = None
+    try:
+        pdf = creator_design_mod.pdf_from_pngs(BROWSERLESS_CLIENT, pngs, CAROUSEL_SIZE)
+        dst = MEDIA / f"cf_{bid}_{uuid.uuid4().hex[:8]}.pdf"
+        dst.write_bytes(pdf)
+        pdf_url = f"/media/{dst.name}"
+        if c.content_version_id:
+            creator_db.execute(creator_db.WS,
+                "update content_version set meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('carousel_pdf', %s::text), "
+                "updated_at = now() where workspace_id = %s::uuid and id = %s::uuid",
+                (dst.name, creator_db.WS, c.content_version_id))
+    except (creator_design_mod.DesignError, httpx.HTTPError) as e:
+        _MAINT_LOG.warning("carousel pdf failed: %s", type(e).__name__)   # PNG slides still stand
+    return {"slides": out, "pdf_url": pdf_url, "seconds": round(time.time() - t0, 1)}
 
 
 class AskIn(BaseModel):

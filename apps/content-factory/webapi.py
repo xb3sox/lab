@@ -147,7 +147,11 @@ def _quality(value: Any) -> dict | None:
         score = float(value.get("score"))
     except (TypeError, ValueError):
         return None
-    return {"score": round(max(0.0, min(10.0, score)), 1), "fix": _text(value.get("fix"), 200)}
+    design = value.get("design")
+    out = {"score": round(max(0.0, min(10.0, score)), 1), "fix": _text(value.get("fix"), 200)}
+    if isinstance(design, list) and design:
+        out["design"] = [_text(x, 40) for x in design[:6]]
+    return out
 
 
 def _int(value: Any) -> int | None:

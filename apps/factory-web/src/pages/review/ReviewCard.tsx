@@ -149,6 +149,11 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                 {item.text}
               </p>
             )}
+            {item.quality?.design?.length ? (
+              <p className="mt-2 text-xs text-destructive">
+                Design check: {item.quality.design.map((x) => x.replace(/_/g, ' ')).join(', ')}
+              </p>
+            ) : null}
             {item.quality?.fix && (
               <p className={cn('mt-2 text-xs', item.quality.score < 7 ? 'text-destructive' : 'text-muted-foreground')}>
                 Suggested fix: {item.quality.fix}

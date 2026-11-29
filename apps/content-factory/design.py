@@ -17,9 +17,27 @@ import pathlib
 from typing import Any
 
 FONTS = pathlib.Path(__file__).with_name("fonts")
-SIZES = {"feed": (1080, 1350), "story": (1080, 1920), "square": (1080, 1080)}
-TEMPLATES = ("bold", "photo")
-VERSION = 1
+SIZES = {"feed": (1080, 1350), "story": (1080, 1920), "square": (1080, 1080), "reel": (1080, 1920)}
+# Layout families: bold (dark + glow), photo (text over photo), split (photo top, text on a solid
+# panel), minimal (light paper). Autopilot rotates them per post (pick_layout) so a feed never
+# repeats one look; type and colour tokens stay fixed, so the brand still reads as one.
+TEMPLATES = ("bold", "photo", "split", "minimal")
+PHOTO_TEMPLATES = ("photo", "split")
+SPLIT_SHARE = 0.46               # photo height share in the split layout
+VERSION = 2
+
+# Safe padding (top, right, bottom, left) in px, from the 2026 platform specs:
+# feed 4:5 is shown as a centre 3:4 crop on the Instagram grid (~45 px off top and bottom);
+# story/reel keep text out of the top ~14% and the bottom ~35% (UI, captions, action rail).
+# "reel" also leaves a caption band below the text block.
+SAFE_PAD = {
+    "feed": (140, 88, 140, 88),
+    "square": (96, 88, 96, 88),
+    "story": (270, 150, 640, 110),
+    "reel": (270, 150, 820, 110),
+}
+MIN_PHOTO_SHORT_SIDE = 720       # below this a photo is refused (it would be visibly soft)
+GOOD_PHOTO_SHORT_SIDE = 1080     # below this it is used but flagged in QC
 PNG_MAGIC = bytes([0x89]) + b"PNG"
 
 
@@ -67,19 +85,21 @@ def _headline(text: str) -> str:
 # Headline/body auto-fit. Each row is (max characters, share of the base size); text longer
 # than the last row keeps the last share. Characters are counted after stripping the `*` accent
 # markers. Results never go below the floor. Tables are fixed, so the same input gives the same px.
-HEADLINE_BASE = {"bold": 148, "photo": 132}
+HEADLINE_BASE = {"bold": 148, "photo": 132, "split": 120, "minimal": 140}
 HEADLINE_FLOOR_PX = 64
 HEADLINE_STEPS = {
     "feed": ((20, 1.00), (40, 0.84), (60, 0.70), (80, 0.60), (110, 0.52)),
     "square": ((20, 1.00), (40, 0.80), (60, 0.66), (80, 0.56), (110, 0.48)),
     "story": ((20, 1.00), (40, 0.88), (60, 0.76), (80, 0.66), (110, 0.58)),
+    "reel": ((20, 0.90), (40, 0.80), (60, 0.70), (80, 0.60), (110, 0.52)),
 }
 BODY_BASE_PX = 36
-BODY_FLOOR_PX = 26
+BODY_FLOOR_PX = 30
 BODY_STEPS = {
     "feed": ((80, 1.00), (160, 0.86), (240, 0.74), (320, 0.64)),
     "square": ((80, 1.00), (140, 0.86), (200, 0.74), (260, 0.64)),
     "story": ((80, 1.00), (160, 0.90), (240, 0.80), (320, 0.70)),
+    "reel": ((80, 1.00), (160, 0.90), (240, 0.80), (320, 0.70)),
 }
 
 
@@ -98,13 +118,13 @@ BASE_CSS = """
 *{margin:0;box-sizing:border-box}
 body{width:%(w)dpx;height:%(h)dpx;background:#0d0f0e;color:#f2efe8;font-family:'Sans',sans-serif;
  overflow:hidden;position:relative;-webkit-font-smoothing:antialiased}
-.wrap{position:relative;padding:96px 88px;height:100%%;display:flex;flex-direction:column}
+.wrap{position:relative;padding:%(pad)s;height:100%%;display:flex;flex-direction:column}
 .tag{display:inline-flex;gap:12px;align-items:center;font-size:24px;font-weight:600;letter-spacing:.14em;
  text-transform:uppercase;color:var(--a)}
 .tag i{width:12px;height:12px;border-radius:50%%;background:var(--a);box-shadow:0 0 20px var(--a)}
-h1{font-family:'Serif',serif;font-weight:400;line-height:.92;letter-spacing:-.02em;overflow-wrap:anywhere}
+h1{font-family:'Serif',serif;font-weight:400;line-height:.96;letter-spacing:-.02em;overflow-wrap:break-word;text-wrap:balance}
 h1 em{color:var(--a)}
-p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px;overflow-wrap:anywhere}
+p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px;overflow-wrap:break-word;text-wrap:pretty}
 .cards{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:20px}
 .c{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:28px;padding:32px}
 .c b{display:block;font-size:64px;font-weight:800;letter-spacing:-.03em}
@@ -112,7 +132,9 @@ p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px;overflow-wrap:an
 .cta{display:flex;justify-content:space-between;align-items:center}
 .btn{background:var(--a);color:#0d0f0e;font-weight:800;font-size:32px;padding:28px 48px;border-radius:999px}
 .url{font-size:26px;color:#9a978e}
-.logo{position:absolute;top:88px;right:88px;max-width:240px;max-height:96px;z-index:2}
+.logo{position:absolute;top:%(logo_top)dpx;right:88px;max-width:240px;max-height:96px;z-index:2}
+.count{position:absolute;top:%(logo_top)dpx;left:88px;font-size:24px;font-weight:600;letter-spacing:.08em;color:var(--mut,#9a978e);z-index:2}
+.swipe{position:absolute;right:88px;bottom:%(swipe_bottom)dpx;font-size:28px;font-weight:700;color:var(--a);z-index:2}
 """
 
 BOLD_CSS = """
@@ -123,18 +145,63 @@ h1{margin-top:80px} p{margin-top:48px}
 .cards{margin-top:auto}.cta{margin-top:56px}
 """
 
+# The scrim strength (--s) is computed from the photo itself (scrim_for), so text over a bright
+# photo still reaches WCAG 4.5:1; a dark photo keeps more of its picture.
 PHOTO_CSS = """
 .bg{position:absolute;inset:0;background-size:cover;background-position:center}
-.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.55) 0%,rgba(13,15,14,0) 30%,rgba(13,15,14,.35) 45%,rgba(13,15,14,.92) 68%)}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,15,14,.5) 0%,rgba(13,15,14,0) 22%,
+ rgba(13,15,14,calc(var(--s) * .75)) 36%,rgba(13,15,14,var(--s)) 52%)}
 h1{margin-top:auto} p{margin-top:36px}
 .cards{margin-top:48px}.cta{margin-top:48px}
 """
+
+SPLIT_CSS = """
+.bg{position:absolute;left:0;right:0;top:0;height:46%;background-size:cover;background-position:center}
+.panel{position:absolute;left:0;right:0;bottom:0;top:46%;background:#0d0f0e}
+h1{margin-top:0} p{margin-top:28px}
+.cards{margin-top:auto}.cta{margin-top:auto}
+"""
+
+MINIMAL_CSS = """
+body{background:#f4f1ea;color:#141414;--mut:#5c5a55}
+p{color:#3d3b37}
+h1{margin-top:auto}
+h1 em{color:inherit;font-style:italic;background:linear-gradient(transparent 62%,var(--a) 62%)}
+.rule{width:120px;height:8px;background:var(--a);margin-top:40px}
+p{margin-top:36px}
+.c{border-color:rgba(0,0,0,.12);background:rgba(0,0,0,.04)}
+.c span,.url{color:#5c5a55}
+.btn{color:#141414}
+.cards{margin-top:48px}.cta{margin-top:48px}
+.tag{color:#141414}
+.swipe{color:#141414}
+"""
+
+# In-browser fit: after fonts load, shrink the headline/body in 6% steps (never below the floors)
+# until the column fits inside the safe padding; then mark body[data-fit] so the renderer can
+# wait for it and QC can read the outcome (ok | overflow) and the final sizes.
+FIT_JS = """<script>
+(async()=>{try{await document.fonts.ready}catch(e){}
+const w=document.querySelector('.wrap'),h=document.querySelector('h1'),p=document.querySelector('.wrap>p');
+const over=()=>w.scrollHeight>w.clientHeight+1||[...w.children].some(c=>c.scrollWidth>c.clientWidth+1);
+let i=0;while(over()&&i<40){i++;const hp=parseFloat(h.style.fontSize),pp=p?parseFloat(p.style.fontSize):0;
+if(hp>%(hf)d){h.style.fontSize=Math.max(%(hf)d,Math.floor(hp*.94))+'px'}else if(p&&pp>%(bf)d){p.style.fontSize=Math.max(%(bf)d,Math.floor(pp*.94))+'px'}else break}
+const b=document.body;b.dataset.hpx=parseFloat(h.style.fontSize);b.dataset.bpx=p?parseFloat(p.style.fontSize):0;
+b.dataset.fit=over()?'overflow':'ok'})();
+</script>"""
+
+
+def pick_layout(key: str, has_photo: bool) -> str:
+    """Deterministic layout rotation per post (same post -> same layout, the feed still varies)."""
+    options = PHOTO_TEMPLATES if has_photo else ("bold", "minimal")
+    return options[int(hashlib.sha256(str(key).encode()).hexdigest(), 16) % len(options)]
 
 
 def build_html(template: str, size: str = "feed", *, headline: str, body: str = "", tag: str = "",
                cta: str = "", footer: str = "", stats: list[list[str]] | None = None,
                accent: str = "#d9ff3f", photo: bytes | None = None, photo_mime: str = "image/png",
-               logo: str | None = None) -> str:
+               logo: str | None = None, scrim: float = 0.92, counter: str = "",
+               swipe: bool = False) -> str:
     if template not in TEMPLATES:
         raise DesignError(f"unknown template {template!r}; one of {', '.join(TEMPLATES)}")
     if size not in SIZES:
@@ -144,8 +211,8 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
     if not (accent.startswith("#") and len(accent) in (4, 7)
             and all(ch in "0123456789abcdefABCDEF" for ch in accent[1:])):
         raise DesignError("accent must be a hex colour like #d9ff3f")
-    if template == "photo" and not photo:
-        raise DesignError("template 'photo' needs photo_asset_id")
+    if template in PHOTO_TEMPLATES and not photo:
+        raise DesignError(f"template '{template}' needs photo_asset_id")
     w, h = SIZES[size]
     head_px = fit_px(headline, HEADLINE_BASE[template], HEADLINE_FLOOR_PX, HEADLINE_STEPS[size])
     body_px = fit_px(body, BODY_BASE_PX, BODY_FLOOR_PX, BODY_STEPS[size])
@@ -154,26 +221,97 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
                                               for v, l in stats) + "</div>") if stats else ""
     cta_html = (f"<div class='cta'>{f'<div class=btn>{_e(cta)}</div>' if cta else '<span></span>'}"
                 f"<div class='url'>{_e(footer)}</div></div>") if (cta or footer) else ""
+    scrim = max(0.55, min(0.97, float(scrim)))
     if template == "bold":
         deco, css = "<div class='glow g1'></div><div class='glow g2'></div><div class='grain'></div>", BOLD_CSS
+    elif template == "minimal":
+        deco, css = "", MINIMAL_CSS
     else:
         src = f"data:{photo_mime};base64,{base64.b64encode(photo).decode()}"
-        deco, css = f"<div class='bg' style=\"background-image:url('{src}')\"></div><div class='shade'></div>", PHOTO_CSS
+        bg = f"<div class='bg' style=\"background-image:url('{src}')\"></div>"
+        deco, css = ((bg + "<div class='shade'></div>", PHOTO_CSS) if template == "photo"
+                     else (bg + "<div class='panel'></div>", SPLIT_CSS))
+    top, right, bottom, left = SAFE_PAD[size]
+    fmt = {"w": w, "h": h, "pad": f"{top}px {right}px {bottom}px {left}px",
+           "logo_top": max(56, top - 64), "swipe_bottom": max(56, bottom - 72)}
     return ("<!doctype html><html><head><meta charset='utf-8'><style>" + _font_css()
-            + (BASE_CSS % {"w": w, "h": h}) + css + f"</style></head><body style='--a:{accent}'>"
+            + (BASE_CSS % fmt) + css + f"</style></head><body style='--a:{accent};--s:{scrim:.2f}'>"
             + deco
             + (f"<img class='logo' alt='' src='{logo}'>" if logo and logo.startswith("data:image/png;base64,") else "")
-            + "<div class='wrap'>"
+            + (f"<div class='count'>{_e(counter)}</div>" if counter else "")
+            + (f"<div class='wrap' style='padding-top:{int(h * SPLIT_SHARE) + 56}px'>" if template == "split" else "<div class='wrap'>")
             + (f"<div class='tag'><i></i>{_e(tag)}</div>" if tag else "")
             + f"<h1 style='font-size:{head_px}px'>{_headline(headline)}</h1>"
+            + ("<div class='rule'></div>" if template == "minimal" else "")
             + (f"<p style='font-size:{body_px}px'>{_e(body)}</p>" if body else "")
-            + cards + cta_html + "</div></body></html>")
+            + cards + cta_html + "</div>"
+            + ("<div class='swipe'>Swipe &rarr;</div>" if swipe else "")
+            + (FIT_JS % {"hf": HEADLINE_FLOOR_PX, "bf": BODY_FLOOR_PX})
+            + "</body></html>")
 
 
-def fit_photo(path: str, size: str) -> bytes:
-    """Cover-crop a photo to the canvas as JPEG (a 4x upscale is ~10 MB: too big to inline)."""
+def photo_size(path: str) -> tuple[int, int]:
+    """(width, height) of an image via ffprobe; (0, 0) when unreadable."""
+    import subprocess
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height", "-of", "csv=p=0:s=x", path],
+                         capture_output=True, text=True, timeout=30)
+    try:
+        w, h = (int(x) for x in out.stdout.strip().split("x")[:2])
+        return w, h
+    except ValueError:
+        return 0, 0
+
+
+def check_photo(path: str) -> dict:
+    """Resolution gate: refuse soft sources, flag merely small ones."""
+    w, h = photo_size(path)
+    short = min(w, h)
+    if short and short < MIN_PHOTO_SHORT_SIDE:
+        raise DesignError(f"photo is too small ({w}x{h}); upscale it first (short side >= {MIN_PHOTO_SHORT_SIDE}px)")
+    return {"source_px": [w, h], "soft": bool(short) and short < GOOD_PHOTO_SHORT_SIDE}
+
+
+TEXT_V = 0.94          # sRGB value of the light text colour (#f2efe8), as gray
+SCRIM_V = 0.05         # sRGB value of the scrim colour (#0d0f0e), as gray
+
+
+def _lin(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def contrast(text_v: float, bg_v: float) -> float:
+    a, b = _lin(text_v), _lin(bg_v)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def scrim_for(photo_jpeg: bytes, target: float = 6.0, band: tuple[float, float] = (0.36, 1.0)) -> dict:
+    """Scrim opacity that gives the text band >= ``target`` contrast against its BRIGHTEST pixels.
+
+    Samples the photo's grey levels in the band where text sits (90th percentile, so a bright
+    patch behind a letter counts), then solves the blend ``bg*(1-a) + scrim*a`` for the
+    smallest opacity that passes. Returns ``{"scrim", "contrast", "bg_p90"}``.
+    """
+    import subprocess
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf",
+         f"crop=iw:ih*{band[1] - band[0]:.3f}:0:ih*{band[0]:.3f},scale=96:-2,format=gray",
+         "-f", "rawvideo", "pipe:1"], input=photo_jpeg, capture_output=True, timeout=30)
+    pixels = sorted(out.stdout) if out.returncode == 0 and out.stdout else []
+    bg = (pixels[int(len(pixels) * 0.9)] / 255) if pixels else 1.0
+    alpha = 0.55
+    while alpha < 0.97 and contrast(TEXT_V, bg * (1 - alpha) + SCRIM_V * alpha) < target:
+        alpha = round(alpha + 0.02, 2)
+    return {"scrim": alpha, "contrast": round(contrast(TEXT_V, bg * (1 - alpha) + SCRIM_V * alpha), 2),
+            "bg_p90": round(bg, 3)}
+
+
+def fit_photo(path: str, size: str, *, height_share: float = 1.0) -> bytes:
+    """Cover-crop a photo to the canvas (or its top share, for split) as JPEG."""
     import subprocess
     w, h = SIZES[size]
+    h = max(2, int(h * height_share) // 2 * 2)
     out = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", path, "-vf",
          f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
@@ -207,7 +345,45 @@ def render_png(client, doc: str, size: str) -> bytes:
     r = client.post("/screenshot", json={
         "html": doc, "options": {"type": "png", "fullPage": False},
         "viewport": {"width": w, "height": h, "deviceScaleFactor": 1},
-        "gotoOptions": {"waitUntil": "load"}})
+        "gotoOptions": {"waitUntil": "load"},
+        "waitForSelector": {"selector": "body[data-fit]", "timeout": 10000}})
     if r.status_code != 200 or not r.content.startswith(b"\x89PNG"):
         raise DesignError(f"render failed: {r.status_code}")
+    return r.content
+
+
+def check_layout(client, doc: str, size: str) -> dict:
+    """Run the page and read what the fit script measured: {fit, head_px, body_px}.
+
+    ``fit == "overflow"`` means text still does not fit at the minimum sizes (QC flags it).
+    Best effort: any failure returns ``{"fit": "unknown"}`` and never blocks the design.
+    """
+    import re
+    w, h = SIZES[size]
+    try:
+        r = client.post("/content", json={
+            "html": doc, "viewport": {"width": w, "height": h, "deviceScaleFactor": 1},
+            "gotoOptions": {"waitUntil": "load"},
+            "waitForSelector": {"selector": "body[data-fit]", "timeout": 10000}})
+        text = r.text if r.status_code == 200 else ""
+    except Exception:
+        text = ""
+    m = re.search(r"<body[^>]*>", text)
+    attrs = dict(re.findall(r'data-(\w+)="([^"]*)"', m.group(0))) if m else {}
+    if "fit" not in attrs:
+        return {"fit": "unknown"}
+    return {"fit": attrs["fit"], "head_px": float(attrs.get("hpx") or 0), "body_px": float(attrs.get("bpx") or 0)}
+
+
+def pdf_from_pngs(client, pngs: list[bytes], size: str) -> bytes:
+    """One PDF page per slide, pixel-exact (LinkedIn document carousels)."""
+    w, h = SIZES[size]
+    pages = "".join(f"<img src='data:image/png;base64,{base64.b64encode(p).decode()}'>" for p in pngs)
+    doc = (f"<!doctype html><html><head><style>@page{{size:{w}px {h}px;margin:0}}*{{margin:0}}"
+           f"img{{display:block;width:{w}px;height:{h}px;page-break-after:always}}</style></head>"
+           f"<body>{pages}</body></html>")
+    r = client.post("/pdf", json={"html": doc, "options": {"width": f"{w}px", "height": f"{h}px",
+                                                          "printBackground": True, "preferCSSPageSize": True}})
+    if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+        raise DesignError(f"pdf failed: {r.status_code}")
     return r.content

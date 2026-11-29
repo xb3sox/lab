@@ -188,6 +188,19 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
     await wait(1200)
     return json({ paused: false, brands: [{ brand: 'Northwind Coffee', outcome: 'skipped', detail: 'daily limit reached' }] })
   }
+  if (p === '/creator/design/preview') {
+    const d = JSON.parse(String(init?.body ?? '{}'))
+    const size = d.size === 'story' ? [1080, 1920] : d.size === 'square' ? [1080, 1080] : [1080, 1350]
+    const b = brands.find((x) => x.name === d.brand)
+    const lines = String(d.headline || 'Your headline').replace(/\*/g, '').split(' ').reduce<string[]>((acc, w, i) => {
+      if (i % 2 === 0) acc.push(w)
+      else acc[acc.length - 1] += ' ' + w
+      return acc
+    }, [])
+    const url = poster({ w: size[0], h: size[1], accent: b?.kit.accent || '#d9ff3f', bg: d.template === 'minimal' ? '#f4f1ea' : '#0c0d0a', tag: b?.kit.tag || 'New', lines, hi: 0, cta: d.cta || b?.kit.cta || 'Learn more', foot: b?.kit.footer || '', photo: d.template === 'photo' || d.template === 'split' })
+    const blob = await (await fetch(url)).blob()
+    return new Response(blob, { status: 200, headers: { 'Content-Type': blob.type } })
+  }
   if (p === '/creator/design') {
     const d = JSON.parse(String(init?.body ?? '{}'))
     const size = d.size === 'story' ? [1080, 1920] : d.size === 'square' ? [1080, 1080] : [1080, 1350]

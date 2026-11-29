@@ -54,6 +54,12 @@ model_list:
       model: openrouter/google/gemma-4-31b-it:free   # must keep the :free suffix (no :free = billed)
       api_key: os.environ/OPENROUTER_API_KEY
 
+  - model_name: vision               # z.ai GLM-4.6V-Flash: free vision model (design critic, flags only)
+    litellm_params:
+      model: openai/glm-4.6v-flash
+      api_base: https://api.z.ai/api/paas/v4
+      api_key: os.environ/ZAI_API_KEY
+
   # role aliases used by content-factory autopilot (AUTOPILOT_MODEL / AUTOPILOT_JUDGE_MODEL)
   - model_name: writer
     litellm_params:
