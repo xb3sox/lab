@@ -89,6 +89,7 @@ export const api = {
   home: () => request<HomeData>('/api/home'),
   review: () => request<ReviewQueue>('/api/review'),
   brands: () => request<Brand[]>('/brands'),
+  bufferChannels: () => request<{ id: string; service: string; name: string }[]>('/brands/buffer-channels'),
   saveBrand: (b: BrandIn) => request<{ id: number; name: string }>('/brands', json(b)),
   assets: (status: 'pending' | 'approved' | 'rejected') =>
     request<AssetRow[]>('/assets?' + new URLSearchParams({ status }).toString()),

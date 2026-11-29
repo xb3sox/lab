@@ -20,6 +20,7 @@ import socket
 import sys
 import types
 import unittest
+from unittest.mock import call, patch
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
@@ -409,6 +410,34 @@ class TestBufferGraphQL(PublisherTestCase):
 
         adapter._graphql = fake_graphql
         return adapter, calls
+
+    def test_list_channels_only_reads_organization_and_channels(self):
+        adapter = publisher.BufferPublisher(token=TOKEN)
+        channels = [{"id": "a", "service": "twitter", "displayName": "Acme"}]
+        responses = [
+            {"data": {"account": {"organizations": [{"id": "org"}]}}},
+            {"data": {"channels": channels}},
+        ]
+        with patch.dict(os.environ, {"BUFFER_ORGANIZATION_ID": ""}), \
+                patch.object(adapter, "_graphql", side_effect=responses) as graphql:
+            self.assertEqual(adapter.list_channels(), channels)
+        self.assertEqual(graphql.call_args_list, [
+            call(publisher.ACCOUNT_ORGANIZATIONS_QUERY, None, write=False),
+            call(publisher.CHANNELS_QUERY, {"organizationId": "org"}, write=False),
+        ])
+
+    def test_queue_limit_has_actionable_message(self):
+        adapter, _ = self.make_adapter({"data": {"createPost": {"__typename": "LimitReachedError"}}})
+        with self.assertRaisesRegex(publisher.PublishError, "Check the channel's queue and plan limits") as error:
+            adapter.create_post({"text": "fixture"})
+        self.assertFalse(error.exception.retryable)
+        self.assertFalse(error.exception.unknown)
+
+    def test_invalid_channel_list_has_clear_error(self):
+        adapter, _ = self.make_adapter({"data": {"channels": ["invalid"]}})
+        with patch.dict(os.environ, {"BUFFER_ORGANIZATION_ID": "org"}):
+            with self.assertRaisesRegex(publisher.PublishError, "invalid channel list"):
+                adapter.list_channels()
 
     def test_create_post_processing(self):
         response = {"data": {"createPost": {

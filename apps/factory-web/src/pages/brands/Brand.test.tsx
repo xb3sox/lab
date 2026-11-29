@@ -89,6 +89,28 @@ describe('validate', () => {
 })
 
 describe('BrandEditor', () => {
+  it('shows connected Buffer accounts and saves the selected account for each network', async () => {
+    const listing = vi.spyOn(api, 'bufferChannels').mockResolvedValue([
+      { id: 'abc_1', service: 'instagram', name: 'Acme Instagram' },
+      { id: 'acme_li', service: 'linkedin', name: 'Acme LinkedIn' },
+      { id: 'acme_x', service: 'twitter', name: 'Acme X' },
+      { id: 'other_x', service: 'twitter', name: 'Alternate X' },
+    ])
+    const save = vi.spyOn(api, 'saveBrand').mockResolvedValue({ id: 1, name: 'Acme' })
+    const brand: Brand = { ...BRAND, plan: { ...BRAND.plan!, networks: ['instagram', 'linkedin', 'twitter'],
+      buffer_channels: { instagram: 'abc_1', linkedin: 'acme_li', twitter: 'acme_x' } } }
+    render(<BrandEditor open onOpenChange={() => {}} brand={brand} existingNames={[]} onSaved={() => {}} />)
+    await userEvent.click(screen.getByRole('tab', { name: 'Channels' }))
+    await waitFor(() => expect(screen.getAllByText('✓ Connected')).toHaveLength(3))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^X Buffer account$/i }), 'other_x')
+    await userEvent.click(screen.getByRole('button', { name: /save brand/i }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      plan: expect.objectContaining({ buffer_channels: { instagram: 'abc_1', linkedin: 'acme_li', twitter: 'other_x' } }),
+    })))
+    listing.mockRestore()
+    save.mockRestore()
+  })
+
   it('blocks save and jumps to the tab with the problem', async () => {
     const save = vi.spyOn(api, 'saveBrand')
     render(<BrandEditor open onOpenChange={() => {}} brand={null} existingNames={[]} onSaved={() => {}} />)
