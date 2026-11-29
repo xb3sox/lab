@@ -422,6 +422,27 @@ def _learn_from_reject(row: dict, note: str, decider: str) -> None:
         log.info("approval: reject note not saved as a learning (%s)", type(error).__name__)
 
 
+def record_telegram_reject_reason(approval_id: str, text: str) -> None:
+    """Save a reason once, without changing the already-rejected decision."""
+    aid = _uuid_text(approval_id, "approval_id")
+    reason = " ".join(text.split())
+    if reason.lower() in _NOT_A_REASON or len(reason) > 193 or "\x00" in reason:
+        raise ValueError("Reply with a reason of 1–193 characters.")
+    rows = query(WS, """
+        WITH recorded AS (
+            UPDATE approval SET note = %s, updated_at = now()
+            WHERE workspace_id = %s::uuid AND id = %s::uuid
+              AND status = 'rejected' AND decided_by = 'owner:telegram' AND note = 'via Telegram'
+            RETURNING workspace_id, content_version_id
+        )
+        INSERT INTO learning_note (workspace_id, content_version_id, title, tags, source)
+        SELECT workspace_id, content_version_id, %s, ARRAY['reject'], 'review'
+        FROM recorded RETURNING id
+    """, (reason, WS, aid, f"Avoid: {reason}"))
+    if not rows:
+        raise ValueError("This rejection is no longer waiting for a reason.")
+
+
 def is_valid(approval_id: str) -> bool:
     """True only for an approved, unexpired approval whose snapshot still matches.
 

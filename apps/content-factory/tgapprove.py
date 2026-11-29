@@ -32,6 +32,7 @@ from typing import Callable
 log = logging.getLogger("creator.tgapprove")
 API = "https://api.telegram.org"
 PREFIX = "ap"
+REJECT_REASON_PROMPT = "Rejected. Optional: reply with one line about what to avoid.\n"
 
 
 def _token() -> str:
@@ -134,7 +135,7 @@ def send_for_approval(cid: str, *, brand: str, network: str, title: str, text: s
 
 
 # ------------------------------------------------------------------ handle one tap
-def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Callable = _call) -> str:
+def handle_callback(cq: dict, *, decide: Callable[[str, bool], str | None], call: Callable = _call) -> str:
     """Decide one callback query. Returns a short outcome word (for tests and logs)."""
     tok, owner = _token(), _owner()
     msg = cq.get("message") or {}
@@ -156,7 +157,7 @@ def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Call
         return "invalid"
     action, cid = parsed
     try:
-        decide(cid, action == "a")
+        approval_id = decide(cid, action == "a")
         outcome = "approved" if action == "a" else "rejected"
     except ValueError as exc:   # e.g. no longer in review, expired
         answer(str(exc)[:190] or "Cannot decide this post.")
@@ -168,17 +169,50 @@ def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Call
                                         "reply_markup": {"inline_keyboard": []}})
     except Exception:
         pass
+    if outcome == "rejected" and approval_id:
+        fields = {"chat_id": chat, "text": REJECT_REASON_PROMPT + sign("reason", approval_id, tok),
+                  "reply_markup": {"force_reply": True}}
+        if msg.get("message_id"):
+            fields["reply_parameters"] = {"message_id": msg["message_id"], "allow_sending_without_reply": True}
+        call("sendMessage", fields)
     return outcome
+
+
+def _record_reason_reply(msg: dict, record_reason: Callable[[str, str], None], call: Callable) -> None:
+    owner, token = _owner(), _token()
+    if not owner or not token or any(str((msg.get(field) or {}).get("id") or "") != owner for field in ("chat", "from")):
+        return
+    reply = msg.get("reply_to_message") or {}
+    prompt = reply.get("text") or ""
+    if not (reply.get("from") or {}).get("is_bot") or not prompt.startswith(REJECT_REASON_PROMPT):
+        return
+    data = prompt.removeprefix(REJECT_REASON_PROMPT)
+    try:
+        aid = str(uuid.UUID(data.split(":")[2]))
+    except (IndexError, ValueError):
+        return
+    if not hmac.compare_digest(sign("reason", aid, token), data):
+        return
+    try:
+        record_reason(aid, msg.get("text") or "")
+    except ValueError as exc:
+        text = str(exc)
+    except Exception:
+        text = "Could not save the reason. Reply again to retry."
+    else:
+        text = "Saved to Brands → Lessons."
+    call("sendMessage", {"chat_id": owner, "text": text})
 
 
 # ------------------------------------------------------------------ poller
 class Poller:
-    def __init__(self, decide: Callable[[str, bool], None], call: Callable = _call):
+    def __init__(self, decide: Callable[[str, bool], str | None], call: Callable = _call, *, record_reason=None):
         self.decide, self.call, self.offset = decide, call, None
+        self.record_reason = record_reason
         self._stop = threading.Event()
 
     def once(self, timeout: int = 25) -> int:
-        fields = {"timeout": timeout, "allowed_updates": ["callback_query"]}
+        fields = {"timeout": timeout, "allowed_updates": ["callback_query", "message"]}
         if self.offset is not None:
             fields["offset"] = self.offset
         updates = self.call("getUpdates", fields, None, timeout + 10) or []
@@ -187,6 +221,8 @@ class Poller:
             cq = u.get("callback_query")
             if cq and str(cq.get("data") or "").startswith(PREFIX + ":"):
                 log.info("telegram approval: %s", handle_callback(cq, decide=self.decide, call=self.call))
+            elif self.record_reason and u.get("message"):
+                _record_reason_reply(u["message"], self.record_reason, self.call)
         return len(updates)
 
     def run(self) -> None:

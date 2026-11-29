@@ -40,6 +40,30 @@ class Signing(Base):
 
 
 class Callback(Base):
+    def test_reject_prompts_after_decision_and_only_signed_owner_reply_records(self):
+        approval_id = "10000000-0000-4000-8000-000000000001"
+        decide = mock.Mock(return_value=approval_id)
+        record = mock.Mock()
+        result = tg.handle_callback(self.cq(tg.sign("r", CID, TOKEN)), decide=decide, call=self.call)
+        self.assertEqual(result, "rejected")
+        decide.assert_called_once_with(CID, False)
+        fields = next(fields for method, fields in self.calls if method == "sendMessage")
+        self.assertEqual(fields["reply_markup"], {"force_reply": True})
+        self.assertEqual(fields["reply_parameters"]["message_id"], 7)
+        prompt = fields["text"]
+        reply = {"chat": {"id": int(OWNER)}, "from": {"id": 999},
+                 "text": "Too formal", "reply_to_message": {"from": {"is_bot": True}, "text": prompt}}
+        tg._record_reason_reply(reply, record, self.call)
+        reply["from"]["id"] = int(OWNER)
+        reply["reply_to_message"]["text"] = tg.REJECT_REASON_PROMPT + tg.sign("r", approval_id, TOKEN)
+        tg._record_reason_reply(reply, record, self.call)
+        record.assert_not_called()
+        reply["reply_to_message"]["text"] = prompt
+        call = mock.Mock(side_effect=lambda method, *args: [{"update_id": 1, "message": reply}]
+                         if method == "getUpdates" else {})
+        tg.Poller(decide, call=call, record_reason=record).once(timeout=0)
+        record.assert_called_once_with(approval_id, "Too formal")
+
     def test_owner_approves(self):
         seen = []
         out = tg.handle_callback(self.cq(tg.sign("a", CID, TOKEN)),

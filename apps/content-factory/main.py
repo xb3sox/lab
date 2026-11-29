@@ -906,16 +906,17 @@ def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
         pass  # /review still works; Telegram is a shortcut
 
 
-def _tg_decide(cid: str, approved: bool) -> None:
+def _tg_decide(cid: str, approved: bool) -> str:
     """The same approval path as the /review buttons."""
     aid = creator_ui._approval_id_for(cid, approved)
     if aid:
         creator_approval.decide(aid, approved, note="via Telegram", decided_by="owner:telegram")
+    return aid
 
 
 def _start_tg_poller() -> None:
     if creator_tg.enabled():
-        creator_tg.Poller(_tg_decide).start()
+        creator_tg.Poller(_tg_decide, record_reason=creator_approval.record_telegram_reject_reason).start()
 
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:
