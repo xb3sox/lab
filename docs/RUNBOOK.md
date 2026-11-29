@@ -253,6 +253,7 @@ Recreate = `docker compose --project-directory C:\lab\compose up -d content-fact
 
 Proofs:
 - `lab.ps1 test full`: gate + CreatorOS E2E (real render, dry-run publish), providers, schema; deletes its own rows.
+- For an isolated rehearsal, pass `-ContainerPrefix <prefix>` after `test full`. Use prefixed Content Factory, TTS, and Postgres containers on a private test network with disposable media. Host lint, live read-only probes, and backup checks still inspect the lab host.
 - `lab.ps1 test golive [-Require buffer]`: lane-by-lane owner checklist.
 
 ## Media lanes

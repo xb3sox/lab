@@ -21,12 +21,16 @@
 # Options:
 #   -SkipLabGate   skip checks 2-3 (lint + change gate) while iterating
 #   -Verbose       echo every external command before it runs
+#   -ContainerPrefix  target prefixed content-factory, tts and postgres containers for an isolated rehearsal
+#                     Host lint, change gate and backup checks still inspect the lab host.
+#                     Use disposable media storage and a private test network for the prefixed containers.
 #
 # Run: pwsh -File C:\lab\scripts\system-selftest.ps1 [-SkipLabGate] [-Verbose]
 
 param(
     [switch]$SkipLabGate,
-    [switch]$Verbose
+    [switch]$Verbose,
+    [string]$ContainerPrefix = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,7 +38,10 @@ $ErrorActionPreference = 'Stop'
 if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
-$repo = 'C:\lab'
+$repo = Split-Path -Parent $PSScriptRoot
+$factory = "${ContainerPrefix}content-factory"
+$tts = "${ContainerPrefix}tts"
+$postgres = "${ContainerPrefix}postgres"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $script:total = 8
 $script:checkNo = 0
@@ -104,14 +111,14 @@ Check 'containers: content-factory + tts healthy' {
         if ($p.Count -eq 2) { $status[$p[0]] = $p[1] }
     }
     $bad = @()
-    foreach ($name in @('content-factory', 'tts')) {
+    foreach ($name in @($factory, $tts)) {
         if (-not $status.ContainsKey($name)) { $bad += "$name not running"; continue }
         $state = [string]$status[$name]
         if ($state -notmatch '^Up ') { $bad += "$name $state"; continue }
         if ($state -notmatch '\(healthy\)') { $bad += "$name not healthy ($state)" }
     }
     if ($bad) { return ($bad -join '; ') }
-    $script:lastDetail = 'content-factory healthy, tts healthy'
+    $script:lastDetail = "$factory healthy, $tts healthy"
     return $null
 }
 
@@ -149,11 +156,28 @@ if ($SkipLabGate) {
 
 # ---- 4. CreatorOS E2E ----------------------------------------------------------------------
 Check 'CreatorOS E2E (creator-selftest.py -> "CREATOROS SELFTEST PASSED")' {
+    if ($ContainerPrefix) {
+        $verifyDb = @'
+import os
+import sys
+from psycopg.conninfo import conninfo_to_dict
+from db import dsn
+
+options = conninfo_to_dict(dsn())
+sys.exit(options.get("host") != sys.argv[1] or
+         bool(options.get("hostaddr") or os.getenv("PGHOSTADDR") or
+              options.get("service") or os.getenv("PGSERVICE")))
+'@
+        $target = Invoke-Native "check $factory uses $postgres" {
+            $verifyDb | docker exec -i $factory python - $postgres
+        }
+        if ($target.Code -ne 0) { return "$factory must use the prefixed Postgres hostname $postgres" }
+    }
     $e2e = Join-Path $repo 'scripts\creator-selftest.py'
     if (-not (Test-Path -LiteralPath $e2e)) { return "missing $e2e" }
     $payload = Get-Content -LiteralPath $e2e -Raw
-    $r = Invoke-Native 'docker exec -i content-factory python - < scripts\creator-selftest.py' {
-        $payload | docker exec -i content-factory python -
+    $r = Invoke-Native "docker exec -i $factory python - < scripts\creator-selftest.py" {
+        $payload | docker exec -i $factory python -
     }
     if ($r.Code -ne 0) { return "E2E exited $($r.Code): $(Shorten $r.Text)" }
     if ($r.Text -notmatch 'CREATOROS SELFTEST PASSED') {
@@ -184,8 +208,8 @@ payload = {
 }
 print(json.dumps(payload, sort_keys=True))
 '@
-    $r = Invoke-Native 'docker exec -i content-factory python - < provider-registry probe (token read inside the container)' {
-        $probe | docker exec -i content-factory python -
+    $r = Invoke-Native "docker exec -i $factory python - < provider-registry probe (token read inside the container)" {
+        $probe | docker exec -i $factory python -
     }
     if ($r.Code -ne 0) { return "providers probe exited $($r.Code): $(Shorten $r.Text)" }
     $json = @($r.Lines | Where-Object { ([string]$_).TrimStart().StartsWith('{') }) | Select-Object -Last 1
@@ -219,8 +243,8 @@ Check 'schema (exactly 11 CreatorOS tables in factory.public)' {
     $sql = "select count(*) from pg_tables where schemaname='public' and tablename in (" +
         "'workspace','content_version','approval','publication','jobs','usage_entry','learning_note'," +
         "'outbox','deletion_request','signal','commercial_event')"
-    $r = Invoke-Native 'docker exec postgres psql -U postgres -d factory -tAc <CreatorOS table count>' {
-        docker exec postgres psql -U postgres -d factory -tAc $sql
+    $r = Invoke-Native "docker exec $postgres psql -U postgres -d factory -tAc <CreatorOS table count>" {
+        docker exec $postgres psql -U postgres -d factory -tAc $sql
     }
     if ($r.Code -ne 0) { return "psql exited $($r.Code): $(Shorten $r.Text)" }
     $count = (($r.Lines | Where-Object { ([string]$_).Trim() -ne '' }) -join '').Trim()
@@ -244,15 +268,15 @@ Check 'backup freshness (newest pg-*.sql.gz < 26 h and > 1 KB)' {
 # ---- 8. report chain -----------------------------------------------------------------------
 Check 'report chain (report job queued/done)' {
     $sqlCount = "select count(*) from jobs where kind = 'report' and status in ('queued','done')"
-    $r = Invoke-Native 'docker exec postgres psql -U postgres -d factory -tAc <report job count>' {
-        docker exec postgres psql -U postgres -d factory -tAc $sqlCount
+    $r = Invoke-Native "docker exec $postgres psql -U postgres -d factory -tAc <report job count>" {
+        docker exec $postgres psql -U postgres -d factory -tAc $sqlCount
     }
     if ($r.Code -ne 0) { return "psql exited $($r.Code): $(Shorten $r.Text)" }
     $count = (($r.Lines | Where-Object { ([string]$_).Trim() -ne '' }) -join '').Trim()
     if ($count -eq '' -or $count -eq '0') { return 'no report job with status queued or done' }
     $sqlNext = "select coalesce(to_char(min(run_after), 'YYYY-MM-DD HH24:MI UTC'), 'none') from jobs where kind = 'report' and status = 'queued'"
-    $r2 = Invoke-Native 'docker exec postgres psql -U postgres -d factory -tAc <next report run>' {
-        docker exec postgres psql -U postgres -d factory -tAc $sqlNext
+    $r2 = Invoke-Native "docker exec $postgres psql -U postgres -d factory -tAc <next report run>" {
+        docker exec $postgres psql -U postgres -d factory -tAc $sqlNext
     }
     if ($r2.Code -ne 0) { return "psql exited $($r2.Code): $(Shorten $r2.Text)" }
     $next = (($r2.Lines | Where-Object { ([string]$_).Trim() -ne '' }) -join ' ').Trim()
