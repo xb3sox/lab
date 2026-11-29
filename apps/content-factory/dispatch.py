@@ -145,11 +145,28 @@ UPDATE approval
  WHERE workspace_id = %s::uuid AND id = %s::uuid AND status = 'approved' AND expires_at IS NOT NULL
 """
 
+# An owner retry is enqueued in the same transaction that marks it used. If no
+# job is active and it never claimed the publication, show a terminal failure.
 SELECT_DUE_SQL = """
+WITH workspace_scope AS (SELECT %s::uuid AS id),
+expired_owner_retries AS (
+    UPDATE publication AS p
+    SET state = 'failed', owner_retry_safe = false,
+        last_error = 'The requested retry ended before the post could be sent.', updated_at = now()
+    WHERE p.workspace_id = (SELECT id FROM workspace_scope)
+      AND p.state = 'scheduled' AND p.owner_retry_used
+      AND NOT EXISTS (
+          SELECT 1 FROM jobs AS j
+          WHERE j.workspace_id = p.workspace_id AND j.kind = 'publish'
+            AND j.status IN ('queued', 'running')
+            AND j.payload->>'publication_id' = p.id::text
+      )
+)
 SELECT p.id, p.approval_id, p.content_version_id
 FROM publication AS p
-WHERE p.workspace_id = %s::uuid
+WHERE p.workspace_id = (SELECT id FROM workspace_scope)
   AND p.state = 'scheduled'
+  AND NOT p.owner_retry_used
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
   AND NOT EXISTS (
@@ -172,6 +189,7 @@ FROM publication AS p
 WHERE p.workspace_id = %s::uuid
   AND p.id = %s::uuid
   AND p.state = 'scheduled'
+  AND NOT p.owner_retry_used
   AND p.due_at IS NOT NULL
   AND p.due_at <= now()
 FOR UPDATE SKIP LOCKED
