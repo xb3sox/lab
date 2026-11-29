@@ -854,3 +854,24 @@ class ApprovalFlowTests(StoreTestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class LearnFromReject(unittest.TestCase):
+    def test_owner_reason_becomes_an_avoid_lesson(self):
+        import learning
+        with mock.patch.object(learning, "add") as add:
+            approval._learn_from_reject({"content_version_id": None}, "  too salesy  ", "owner")
+            add.assert_called_once()
+            self.assertEqual(add.call_args[0][0], "Avoid: too salesy")
+
+    def test_labels_and_non_owner_decisions_are_ignored(self):
+        import learning
+        with mock.patch.object(learning, "add") as add:
+            approval._learn_from_reject({}, "via Telegram", "owner:telegram")
+            approval._learn_from_reject({}, "", "owner")
+            approval._learn_from_reject({}, "off brand", "system")
+            add.assert_not_called()
+
+    def test_a_failing_note_never_breaks_the_decision(self):
+        import learning
+        with mock.patch.object(learning, "add", side_effect=RuntimeError("db")):
+            approval._learn_from_reject({}, "off brand", "owner")

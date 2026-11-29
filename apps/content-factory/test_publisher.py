@@ -1136,3 +1136,44 @@ class TestPublishedTransition(PublisherTestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_attached_images_publish_unless_rejected():
+    """The post's approval covers its image (asset_ids are in the snapshot)."""
+    assert "a.status <> 'rejected'" in publisher.LOAD_SQL
+
+
+def test_public_urls_switch_reels_types_and_rollback(tmp_path, monkeypatch):
+    import publicmedia
+    for name in ("a.png", "b.png", "bed.flac"):
+        (tmp_path / name).write_bytes(name.encode())
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    deleted = []
+    monkeypatch.setattr(publicmedia, "delete", lambda key: deleted.append(key))
+    monkeypatch.setattr(publicmedia, "key_of", lambda url: url.rsplit("/", 1)[-1])
+
+    # off unless the owner switched it on
+    monkeypatch.setattr(publicmedia, "switched_on", lambda: False)
+    monkeypatch.setattr(publicmedia, "upload", lambda f: f"https://pub/{f.name}")
+    assert publisher._public_urls(["a.png"]) == []
+
+    monkeypatch.setattr(publicmedia, "switched_on", lambda: True)
+    assert publisher._public_urls(["a.png", "b.png"]) == ["https://pub/a.png", "https://pub/b.png"]
+    # reels keep the hand-off (their MP4 is not an attached asset)
+    assert publisher._public_urls(["a.png"], {"format": "reel"}) == []
+    assert publisher._public_urls(["a.png"], {"render": "renders/x.mp4"}) == []
+    # unsupported or missing files: nothing is uploaded at all
+    calls = []
+    monkeypatch.setattr(publicmedia, "upload", lambda f: calls.append(f) or f"https://pub/{f.name}")
+    assert publisher._public_urls(["a.png", "bed.flac"]) == []
+    assert publisher._public_urls(["a.png", "missing.png"]) == []
+    assert calls == []
+
+    # a later upload fails: the earlier one is deleted again
+    def flaky(f):
+        if f.name == "b.png":
+            raise RuntimeError("boom")
+        return f"https://pub/{f.name}"
+    monkeypatch.setattr(publicmedia, "upload", flaky)
+    assert publisher._public_urls(["a.png", "b.png"]) == []
+    assert deleted == ["a.png"]

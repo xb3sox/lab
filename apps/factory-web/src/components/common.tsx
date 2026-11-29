@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { networkLabel } from '@/lib/format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 
 export function EmptyState({
   icon: Icon,
@@ -19,26 +20,34 @@ export function EmptyState({
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col items-start rounded-xl border px-6 py-10', className)}>
-      <Icon className="mb-3 size-5 text-muted-foreground" aria-hidden="true" />
-      <h2 className="text-base font-semibold">{title}</h2>
-      {children && <div className="mt-1.5 max-w-sm text-muted-foreground">{children}</div>}
-      {action && <div className="mt-5">{action}</div>}
-    </div>
+    <Empty className={cn('border', className)}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon className="size-5" aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>
+          <h2 className="text-base font-semibold">{title}</h2>
+        </EmptyTitle>
+        {children && <EmptyDescription>{children}</EmptyDescription>}
+      </EmptyHeader>
+      {action && <EmptyContent>{action}</EmptyContent>}
+    </Empty>
   )
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 sm:flex-row sm:items-center">
-      <AlertCircle className="size-5 shrink-0 text-destructive" aria-hidden="true" />
-      <p className="flex-1">{message}</p>
-      {onRetry && (
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          <RotateCw /> Try again
-        </Button>
-      )}
-    </div>
+    <Alert variant="destructive">
+      <AlertCircle aria-hidden="true" />
+      <AlertDescription>
+        <p className="text-foreground">{message}</p>
+        {onRetry && (
+          <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={onRetry}>
+            <RotateCw /> Try again
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -105,18 +114,10 @@ export function NetworkBadge({ network }: { network: string | null }) {
   )
 }
 
-export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border bg-muted px-1 text-[11px] font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
-      {children}
-    </kbd>
-  )
-}
-
 export function SectionTitle({ children, aside, id }: { children: ReactNode; aside?: ReactNode; id?: string }) {
   return (
     <div className="mb-3 flex items-end justify-between gap-4">
-      <h2 id={id} className="text-[15px] font-semibold tracking-tight text-foreground">
+      <h2 id={id} className="text-title font-semibold tracking-tight text-foreground">
         {children}
       </h2>
       {aside}

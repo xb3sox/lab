@@ -234,10 +234,37 @@ Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brand
 
 ### Autopilot and Telegram approval
 
-- `autopilot.py` runs on the tick at most every `AUTOPILOT_EVERY_S` (3600), model `AUTOPILOT_MODEL` (`local-fast`).
+- `autopilot.py` runs as its own `autopilot` job (queued by the tick) at most every `AUTOPILOT_EVERY_S` (3600),
+  within `AUTOPILOT_BUDGET_S` (240). Writer `AUTOPILOT_MODEL` (`writer`), editor score `AUTOPILOT_JUDGE_MODEL`
+  (`judge`; empty = off), trend headlines from `SEARXNG_URL` (empty = off), lessons from learning notes.
+- LiteLLM aliases (`config/litellm/config.yaml`): `writer` = z.ai GLM-4.7-Flash, `judge` = Groq gpt-oss-120b,
+  both falling back to OpenRouter `:free`, then `local-fast`. Keys `ZAI_API_KEY`, `GROQ_API_KEY`,
+  `OPENROUTER_API_KEY` go in `compose/work/.env`; FREE plans only, no card on file (no budget guard yet).
+- **Restart order:** recreate `litellm` BEFORE rebuilding `content-factory` (the aliases must exist first).
+- Owner alerts (Telegram, at most every 6 h per kind): autopilot failed for every brand; a publish failed.
+- Designs (`design.py` v2): layouts bold / minimal / photo / split, rotated per post; safe padding per
+  size (feed clears the Instagram 3:4 grid crop, story/reel clear the UI bands); text auto-fits in the
+  browser and QC flags `text_overflow`; the photo scrim is solved per photo for >= 6:1 text contrast;
+  photos under 720 px are refused, under 1080 px flagged `soft_photo`.
+- Autopilot visuals: design posts on LinkedIn/Instagram become carousels (`POST /creator/carousel`:
+  PNG slides + a PDF in `meta.carousel_pdf`); reels get a 9:16 design and a story render with boxed
+  captions. `AUTOPILOT_VISION_MODEL` (`vision` = z.ai GLM-4.6V-Flash, free; empty = off) flags design
+  problems on the review card and in Telegram; it never blocks a post.
+- Design colours come from one accent (`design.palette`): accent text is lightened until it reads on dark,
+  button text is dark or white by contrast. Text that still overflows drops its body line once; a failed
+  vision check switches the layout once (the replaced asset is rejected, never posted).
+- Public media (`publicmedia.py`): set all five `R2_*` vars AND `PUBLISH_MEDIA_VIA=r2` in
+  `compose/apps/content-factory/.env` (free R2 bucket with public access; Cloudflare asks for a payment
+  method on file) and Buffer posts images/carousels itself. Default `telegram` keeps the hand-off. Reels,
+  non-image/video files and any failed upload (rolled back) always use the hand-off.
+- Lessons: a reject reason becomes an "Avoid: ..." learning note; Brands > Lessons lists/adds/deletes them
+  (`GET/POST/DELETE /creator/learning`). Autopilot writes only for LinkedIn/X/Instagram/Facebook, and only
+  for networks with a Buffer id once the brand has any. Brand `plan.facts` are the only numbers posts may use.
 - Per brand (`POST /brands {name, tone, kit, plan}` or the Brands page): `plan.autopilot`, `per_day` (0-5), `max_queue` (10), `mix`, `networks`, `buffer_channels`, `blackout`, `dry_run` (default true = stores `ideation`, not approvable).
 - Visuals from free sources only (Pexels -> Pixabay -> Cloudflare Workers AI). Every post lands in Review.
-- `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Drafts left in review > 7 days are archived.
+- `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Undecided drafts left > 7 days are
+  archived (never approved or scheduled ones). "Waiting for you" is derived from approval + publication rows (`stage.py`).
+- An approval lasts 24 h, then is extended to cover its scheduled slot when autoschedule books it.
 - Telegram approval (`TELEGRAM_APPROVE=1`): each autopilot post arrives with Approve/Reject buttons; only `TELEGRAM_CHAT_ID` can decide; buttons are HMAC-signed, single-use, long-poll (no webhook).
 
 ### Stop switches

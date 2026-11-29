@@ -71,12 +71,18 @@ const brands: Brand[] = [
   },
 ]
 
+let lessons = [
+  { id: 'l1', title: 'Avoid: too salesy in the first line', body: '', tags: ['reject'], source: 'review', created_at: ago(300) },
+  { id: 'l2', title: 'Short questions in the first line get more replies', body: '', tags: [], source: 'human', created_at: ago(2000) },
+]
+
 let review: ReviewItem[] = [
   {
     key: 'content:1b1f0a62-6d65-4e51-9c3e-1b0e4a7f0001', kind: 'content', id: '1b1f0a62-6d65-4e51-9c3e-1b0e4a7f0001',
     brand: 'Northwind Coffee', title: 'Slow mornings, *better* coffee',
     text: 'Our new Ethiopia Guji roast is here: bright, floral, a little like blueberries.\n\nBrew it at 94 °C, 1:16, and give it four minutes. Your mornings will thank you.',
     network: 'instagram', format: 'design', autopilot: true, created_at: ago(18),
+    quality: { score: 8.4, fix: 'Name the farm in the first line.' },
     media: { url: poster({ w: 1080, h: 1350, ...NW, tag: 'New roast', lines: ['Slow mornings,', 'better', 'coffee.'], hi: 1, cta: 'Order now →' }), kind: 'image', width: 1080, height: 1350 },
   },
   {
@@ -91,6 +97,7 @@ let review: ReviewItem[] = [
     brand: 'Northwind Coffee', title: 'Three brewing mistakes we all make',
     text: '1. Water too hot. 2. Grind too fine for a French press. 3. Old beans. Fix one this week and taste the difference.\n\nWhich one are you guilty of?',
     network: 'linkedin', format: 'text', autopilot: true, created_at: ago(140), media: null,
+    quality: { score: 6.2, fix: 'Open with the most common mistake, not a list.' },
   },
   {
     key: 'asset:41', kind: 'asset', id: '41', brand: 'Northwind Coffee', title: 'Fresh *beans*, every Monday',
@@ -188,9 +195,33 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
   }
   if (p === '/assets') return json(assets.filter((a) => a.status === url.searchParams.get('status')))
   if (p === '/creator/content') return json(content)
+  if (p === '/creator/learning' && method === 'GET') return json(lessons)
+  if (p === '/creator/learning' && method === 'POST') {
+    const b = JSON.parse(String(init?.body ?? '{}'))
+    const note = { id: String(Date.now()), title: b.title, body: '', tags: [], source: 'human', created_at: new Date().toISOString() }
+    lessons = [note, ...lessons]
+    return json({ note }, 201)
+  }
+  if (p.startsWith('/creator/learning/') && method === 'DELETE') {
+    lessons = lessons.filter((n) => n.id !== decodeURIComponent(p.split('/').pop() ?? ''))
+    return json({ deleted: true })
+  }
   if (p === '/creator/autopilot/run') {
     await wait(1200)
     return json({ paused: false, brands: [{ brand: 'Northwind Coffee', outcome: 'skipped', detail: 'daily limit reached' }] })
+  }
+  if (p === '/creator/design/preview') {
+    const d = JSON.parse(String(init?.body ?? '{}'))
+    const size = d.size === 'story' ? [1080, 1920] : d.size === 'square' ? [1080, 1080] : [1080, 1350]
+    const b = brands.find((x) => x.name === d.brand)
+    const lines = String(d.headline || 'Your headline').replace(/\*/g, '').split(' ').reduce<string[]>((acc, w, i) => {
+      if (i % 2 === 0) acc.push(w)
+      else acc[acc.length - 1] += ' ' + w
+      return acc
+    }, [])
+    const url = poster({ w: size[0], h: size[1], accent: b?.kit.accent || '#d9ff3f', bg: d.template === 'minimal' ? '#f4f1ea' : '#0c0d0a', tag: b?.kit.tag || 'New', lines, hi: 0, cta: d.cta || b?.kit.cta || 'Learn more', foot: b?.kit.footer || '', photo: d.template === 'photo' || d.template === 'split' })
+    const blob = await (await fetch(url)).blob()
+    return new Response(blob, { status: 200, headers: { 'Content-Type': blob.type } })
   }
   if (p === '/creator/design') {
     const d = JSON.parse(String(init?.body ?? '{}'))

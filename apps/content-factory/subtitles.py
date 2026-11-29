@@ -98,17 +98,21 @@ DEFAULT_MEDIA_DIR = "/media"
 #: frame. FontSize=8 (~45 px/line) over 2 explicit lines with MarginV=25 (~167 px from the
 #: bottom) lands the cue in the bottom band, where it belongs on a vertical short, and keeps
 #: the whole 84-character budget. DejaVu Sans is installed by fonts-dejavu-core.
+#: 2026 update (Reels best practice): bold captions on a semi-opaque box (BorderStyle=3, the
+#: box takes OutlineColour, alpha 0x60 ~ 62% opaque), ~50 px, and lifted out of the bottom ~35%
+#: of the frame where the Instagram/TikTok UI sits (MarginV=100 ~ 667 px from the bottom).
+#: Reel designs ("reel" size in design.py) keep their own text above this caption band.
 FONT_NAME = "DejaVu Sans"
-FONT_SIZE = 8
+FONT_SIZE = 9
 PRIMARY_COLOUR = "&H00FFFFFF"
-OUTLINE_COLOUR = "&H00000000"
-OUTLINE = 2
+OUTLINE_COLOUR = "&H60000000"
+OUTLINE = 6
 SHADOW = 0
-MARGIN_V = 25
+MARGIN_V = 100
 ALIGNMENT = 2
 FORCE_STYLE = (
-    f"FontName={FONT_NAME},FontSize={FONT_SIZE},PrimaryColour={PRIMARY_COLOUR},"
-    f"OutlineColour={OUTLINE_COLOUR},Outline={OUTLINE},Shadow={SHADOW},"
+    f"FontName={FONT_NAME},FontSize={FONT_SIZE},Bold=-1,PrimaryColour={PRIMARY_COLOUR},"
+    f"OutlineColour={OUTLINE_COLOUR},BorderStyle=3,Outline={OUTLINE},Shadow={SHADOW},"
     f"MarginV={MARGIN_V},Alignment={ALIGNMENT}"
 )
 

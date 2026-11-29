@@ -44,7 +44,12 @@ export default function App() {
             </Routes>
           </Suspense>
         </BrowserRouter>
-        <Toaster position="bottom-right" richColors={false} closeButton />
+        <Toaster
+          position="bottom-right"
+          richColors={false}
+          closeButton
+          mobileOffset={{ bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
+        />
       </TooltipProvider>
     </ThemeProvider>
   )

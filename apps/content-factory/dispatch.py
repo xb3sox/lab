@@ -136,6 +136,14 @@ RETURNING id, state
 
 # Due candidates. The NOT EXISTS is the first line of the double-enqueue guard: a publication
 # that already has a queued/running publish job is never handed a second one.
+# A post approved now but scheduled days out must not expire before its slot.
+EXTEND_APPROVAL_SQL = """
+UPDATE approval
+   SET expires_at = greatest(expires_at, coalesce(%s::timestamptz, now()) + interval '1 day'),
+       updated_at = now()
+ WHERE workspace_id = %s::uuid AND id = %s::uuid AND status = 'approved' AND expires_at IS NOT NULL
+"""
+
 SELECT_DUE_SQL = """
 SELECT p.id, p.approval_id, p.content_version_id
 FROM publication AS p
@@ -375,6 +383,10 @@ def create_publication(content_version_id: str, due_at=None) -> dict:
     state = str(publication.get("state") or "scheduled")
     if not publication_id:
         raise RuntimeError("create_publication: insert returned no publication id")
+    try:
+        execute(WS, EXTEND_APPROVAL_SQL, (due, WS, approval_id))
+    except Exception as error:  # noqa: BLE001 - the publication exists; dispatch re-checks the approval
+        log.warning("create_publication: could not extend approval %s (%s)", approval_id, type(error).__name__)
     log.info(
         "publication %s created content_version=%s state=%s", publication_id, content_id, state
     )

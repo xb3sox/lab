@@ -400,7 +400,26 @@ def decide(
         raise ValueError(f"approval {target} expired and cannot be decided")
     if updated is None:
         raise ValueError(f"approval {target} could not be updated")
+    if decision == "rejected":
+        _learn_from_reject(updated, note_text, decider)
     return updated
+
+
+#: Notes that are machine labels, not the owner's reasons.
+_NOT_A_REASON = {"", "via telegram"}
+
+
+def _learn_from_reject(row: dict, note: str, decider: str) -> None:
+    """A human reject reason becomes an "Avoid: ..." learning note (best effort, never raises)."""
+    reason = " ".join(str(note or "").split())
+    if reason.lower() in _NOT_A_REASON or not decider.startswith("owner"):
+        return
+    try:
+        import learning
+        learning.add(f"Avoid: {reason}"[:200], tags=["reject"], source="review",
+                     content_version_id=str(row.get("content_version_id") or "") or None)
+    except Exception as error:  # noqa: BLE001 - the decision already committed
+        log.info("approval: reject note not saved as a learning (%s)", type(error).__name__)
 
 
 def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
