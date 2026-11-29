@@ -194,3 +194,17 @@ Epics: #4 🚀 · #5 🎨 · #6 🔍 · #7 📊 · #8 🤖 · #9 🧰.
 Plan letter → issue: 3 #3, G #10, B #11, C #12, D #13, T #14, S #15, X #16, W #17, E #18, I #19, J #20, K #21, L1 #22, L2 #23, L3 #24, Y #25, M #26, N #27, O #28, P1 #29, P2 #30, U0 #31, U1 #32, U2 #33, U3 #34, U6 #35, U4 #36, U5 #37, Z0 #38, Z1 #39, Z2 #40, Z3 #41, Z4 #42, Z5 #43, H #44, F #45, Q #46, R #47.
 
 The GitHub issues are now the source of truth; this doc is the why.
+
+## 6. For coding agents
+
+1. Pick work: `gh issue list -R xb3sox/lab -l agent-ready --state open`. Start with the highest Priority (P0 first).
+   Never pick an issue labelled `human`, or one whose project Status is **Blocked**.
+2. Read `AGENTS.md`, then the issue (Goal · Acceptance · Files · Verify · Notes). Use the model named in Notes.
+3. Work on branch `feat/<n>-slug` (or `fix/`, `chore/`), open one PR with `Closes #n`, and fill in the PR template.
+4. Where to run:
+   - `safety` issues run on this PC, where `lab.ps1 test` works.
+   - Other issues can run anywhere `pytest` and `npm --prefix apps/factory-web test` run.
+5. When the PR merges, unblock what it was holding up. For each issue it blocked whose blockers are now all closed:
+   - set Status to Todo
+   - add `agent-ready`, unless the issue is labelled `human`
+6. Never merge your own PR, restart containers, or publish. The owner merges.
