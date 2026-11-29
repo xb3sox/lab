@@ -1025,8 +1025,9 @@ def handle_publish(payload: dict) -> dict | None:
         snapshot = str(row.get("snapshot_sha256") or "")
         if not approval.is_valid(str(row.get("approval_id") or ""), expected_snapshot=snapshot):
             raise PublishError("The approval is no longer valid. Review it again.")
-        if owner_retry and (row.get("channel") != row.get("content_channel")
-                            or not approval.matches_snapshot(dict(row, due_at=None), snapshot)):
+        # The publication due time schedules the job. The approved content date is in meta.
+        if row.get("channel") != row.get("content_channel") \
+                or not approval.matches_snapshot(dict(row, due_at=None), snapshot):
             raise PublishError("The approval is no longer valid. Review the post again.")
         adapter = get_publisher()
         adapter_payload = _adapter_payload(row)

@@ -141,7 +141,6 @@ def publication_row(**overrides):
         "due_at": None,
         "provider_id": None,
         "external_url": None,
-        "snapshot_sha256": "a" * 64,
         "attempts": 0,
         "last_error": None,
         "title": "Post title",
@@ -150,6 +149,9 @@ def publication_row(**overrides):
         "meta": {},
     }
     row.update(overrides)
+    row.setdefault("content_channel", row["channel"])
+    row.setdefault("snapshot_sha256", publisher.approval.snapshot_sha256(
+        publisher.approval._content_from_row(dict(row, due_at=None))))
     return row
 
 
@@ -792,6 +794,17 @@ class TestHandlePublish(PublisherTestCase):
         self.assertEqual(adapter.payloads, [])
         self.assertNoNetwork()
 
+    def test_ordinary_send_rejects_stale_loaded_payload_even_when_current_approval_is_valid(self):
+        row = publication_row()
+        row["script"] = "An earlier unapproved version loaded by the worker."
+        self.load_row(row)
+        with patch.object(publisher, "get_publisher") as get_publisher:
+            with self.assertRaisesRegex(publisher.PublishError, "approval is no longer valid"):
+                publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once()
+        get_publisher.assert_not_called()
+        self.assertNoNetwork()
+
     def test_payload_validation(self):
         for payload in (None, {}, {"publication_id": "  "}, {"publication_id": []}):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
@@ -1063,7 +1076,7 @@ class TestHandlePublish(PublisherTestCase):
     def test_datetime_due_at_is_normalised_for_the_adapter(self):
         from datetime import datetime, timezone
         due = datetime(2030, 5, 4, 3, 2, 1, tzinfo=timezone.utc)
-        self.load_row(publication_row(due_at=due))
+        self.load_row(publication_row(due_at=due, meta={"due_at": "2030-05-03T03:02:01+00:00"}))
         adapter = FakePublisher()
         self.use_adapter(adapter)
         publisher.handle_publish({"publication_id": PUB_ID})
