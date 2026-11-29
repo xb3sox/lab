@@ -774,6 +774,14 @@ class TestHandlePublish(PublisherTestCase):
     def load_row(self, row):
         self.fake_db.rows = [[row]]
 
+    def test_selftest_publication_rejects_live_adapter_after_mode_change(self):
+        self.load_row(publication_row(meta={publisher.SELFTEST_DRY_RUN_ONLY: True}))
+        with self.assertRaises(publisher.PublishError) as caught:
+            publisher.handle_publish({"publication_id": PUB_ID})
+        self.assertFalse(caught.exception.retryable)
+        self.assertIn("require the dry-run adapter", str(caught.exception))
+        self.assertNoNetwork()
+
     def test_payload_validation(self):
         for payload in (None, {}, {"publication_id": "  "}, {"publication_id": []}):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
