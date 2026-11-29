@@ -181,11 +181,15 @@ class FakeDB:
         normalized = " ".join(str(sql).split()).lower()
         if "insert into approval" in normalized:
             return [self._insert_approval(params)], 1
-        if normalized.startswith("select") and "from content_version" in normalized:
-            rows = self._select_content(params)
-            return rows, len(rows)
         if normalized.startswith("select") and "from approval" in normalized:
             rows = self._select_approval(params)
+            if "as practice" in normalized:
+                for row in rows:
+                    content = self.content.get(row["content_version_id"], {})
+                    row["practice"] = (content.get("meta") or {}).get("dry_run") is True
+            return rows, len(rows)
+        if normalized.startswith("select") and "from content_version" in normalized:
+            rows = self._select_content(params)
             return rows, len(rows)
         if normalized.startswith("update approval"):
             if "set status = 'expired'" in normalized:
@@ -465,6 +469,11 @@ class SnapshotTests(unittest.TestCase):
 # request_approval
 # ---------------------------------------------------------------------------
 class RequestApprovalTests(StoreTestCase):
+    def test_practice_draft_cannot_request_approval(self):
+        content = self.fake.add_content(meta={"dry_run": True})
+        with self.assertRaisesRegex(ValueError, "only accept feedback"):
+            approval.request_approval(content["id"])
+
     def _expected_snapshot(self, meta=None):
         meta = dict(meta or {})
         return approval.snapshot_sha256(
@@ -575,6 +584,12 @@ class RequestApprovalTests(StoreTestCase):
 # decide
 # ---------------------------------------------------------------------------
 class DecideTests(StoreTestCase):
+    def test_pending_approval_for_practice_draft_cannot_be_decided(self):
+        content, row = self._pending()
+        content["meta"]["dry_run"] = True
+        with self.assertRaisesRegex(ValueError, "only accept feedback"):
+            approval.decide(row["id"], True)
+
     def _pending(self, expires_at=None, **kwargs):
         content = self.fake.add_content()
         row = self.fake.add_approval(
@@ -678,6 +693,11 @@ class DecideTests(StoreTestCase):
 # is_valid
 # ---------------------------------------------------------------------------
 class IsValidTests(StoreTestCase):
+    def test_practice_marker_invalidates_even_a_preexisting_approval(self):
+        content, row = self._approved()
+        content["meta"]["dry_run"] = True
+        self.assertFalse(approval.is_valid(row["id"]))
+
     def _approved(self, *, expires_at=None, status="approved", snapshot=None, workspace_id=None):
         content = self.fake.add_content(
             meta={"visibility": "private", "category": "launch"}

@@ -95,11 +95,14 @@ export const api = {
   content: () => request<ContentRow[]>('/creator/content'),
   design: (d: DesignIn) => request<DesignOut>('/creator/design', json(d)),
   runAutopilot: () => request<AutopilotReport | null>('/creator/autopilot/run', { method: 'POST' }),
-  decide: (item: Pick<ReviewItem, 'kind' | 'id'>, approve: boolean, note = '') => {
+  decide: (item: Pick<ReviewItem, 'kind' | 'id' | 'practice'>, approve: boolean, note = '') => {
     const id = encodeURIComponent(item.id)
     // A decision that hangs is reported as "could not reach the factory" (status 0); the caller then
     // refetches instead of guessing whether the server recorded it.
     const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(DECIDE_TIMEOUT_MS) : undefined
+    if (item.practice) {
+      return request<{ status: string }>(`/creator/practice-feedback/${id}`, { ...json({ liked: approve, reason: note }), signal })
+    }
     if (item.kind === 'content') {
       return request<{ status: string }>(`/creator/${approve ? 'approve' : 'reject'}/${id}`, { ...form({ note }), signal })
     }

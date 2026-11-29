@@ -43,6 +43,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
+import approval
 import jobs
 from db import execute, query, tx, WS
 
@@ -975,6 +976,8 @@ def handle_publish(payload: dict) -> dict | None:
         # Buffer needs public media URLs the lab does not have: hand the post to the owner.
         adapter = TelegramHandoff()
     try:
+        if approval.is_practice(row.get("meta")):
+            raise PublishError("Practice drafts cannot be published.", retryable=False)
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:

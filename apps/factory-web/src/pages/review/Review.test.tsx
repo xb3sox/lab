@@ -94,6 +94,20 @@ describe('ReviewQueueView', () => {
     toast.error.mockReset()
   })
 
+  it('practice drafts only accept feedback and require a thumbs-down reason', async () => {
+    const decide = vi.spyOn(api, 'decide').mockResolvedValue({ status: 'recorded' })
+    render(<Harness initial={[{ ...ITEMS[0], practice: true }]} />)
+    expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /thumbs up/i })).toBeEnabled()
+    await userEvent.keyboard('a')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /thumbs down/i }))
+    expect(await screen.findByRole('button', { name: 'Save feedback' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Why not?'), 'Too formal')
+    await userEvent.click(screen.getByRole('button', { name: 'Save feedback' }))
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ practice: true }), false, 'Too formal'))
+  })
+
   it('locks the card while the request is in flight and removes it only after success', async () => {
     const d = deferred<{ status: string }>()
     const decide = vi.spyOn(api, 'decide').mockReturnValue(d.promise)

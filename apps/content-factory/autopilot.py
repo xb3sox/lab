@@ -280,7 +280,8 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
             stats = query("""
                 SELECT count(*) FILTER (WHERE (meta->>'autopilot')::boolean
                                           AND (created_at AT TIME ZONE %s)::date = %s) AS made_today,
-                       count(*) FILTER (WHERE status IN ('review', 'ideation')) AS waiting
+                       count(*) FILTER (WHERE status = 'review'
+                           AND meta->'dry_run' IS DISTINCT FROM 'true'::jsonb) AS waiting
                   FROM content_version WHERE brand_id = %s""", (tzname, today, b["id"]))[0]
             check_brand(plan, today=today, made_today=int(stats["made_today"] or 0),
                         waiting=int(stats["waiting"] or 0))

@@ -197,7 +197,7 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
     const url = poster({ w: size[0], h: size[1], accent: b?.kit.accent || '#d9ff3f', bg: '#0c0d0a', tag: b?.kit.tag || 'New', lines, hi, cta: d.cta || b?.kit.cta || 'Learn more', foot: b?.kit.footer || '', photo: d.template === 'photo' })
     return json({ asset_id: 99, file: 'cf_99.png', url, seconds: 2.8 })
   }
-  const decide = /^\/creator\/(approve|reject)\/(.+)$/.exec(p) ?? /^\/(assets|drafts)\/(\d+)\/review$/.exec(p)
+  const decide = /^\/creator\/(approve|reject|practice-feedback)\/(.+)$/.exec(p) ?? /^\/(assets|drafts)\/(\d+)\/review$/.exec(p)
   if (decide && method === 'POST') {
     review = review.filter((r) => r.id !== decodeURIComponent(decide[2]))
     return json({ status: 'ok' })

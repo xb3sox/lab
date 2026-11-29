@@ -771,6 +771,15 @@ class TestBufferTransport(PublisherTestCase):
 
 
 class TestHandlePublish(PublisherTestCase):
+    def test_practice_draft_cannot_publish_even_if_a_job_exists(self):
+        self.load_row(publication_row(meta={"dry_run": True}))
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with self.assertRaisesRegex(publisher.PublishError, "Practice drafts cannot be published"):
+            publisher.handle_publish({"publication_id": PUB_ID})
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
+
     def load_row(self, row):
         self.fake_db.rows = [[row]]
 

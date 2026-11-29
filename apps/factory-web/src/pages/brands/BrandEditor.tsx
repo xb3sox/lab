@@ -280,7 +280,7 @@ export function BrandEditor({
                   <span>
                     <span className="block font-medium">Dry run (practice mode)</span>
                     <span className="mt-0.5 block text-[13px] text-muted-foreground">
-                      Autopilot still makes posts, but keeps them as ideas you cannot approve or publish. Turn it off when you are happy with what it makes; then new posts go to Review.
+                      Practice drafts go to Review and Telegram for thumbs-up or thumbs-down feedback. Only new drafts made after turning practice off can be approved.
                     </span>
                   </span>
                   <Switch id={id('dry')} checked={f.dry_run} onCheckedChange={(v) => set('dry_run', v)} />

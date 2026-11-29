@@ -4,7 +4,7 @@ from typing import Literal
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 import httpx
 import datetime as dt
 import asyncio
@@ -707,29 +707,37 @@ def _autopilot_create(brand, title, script, network, meta, status) -> str:
 
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
     image = None
-    if fmt == "design":
-        pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
-        image = creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
-                                photo_asset_id=pic["asset_id"] if pic else None,
-                                headline=post.get("headline") or post["title"], content_version_id=cid))
     try:
-        creator_caption.generate_for_content(cid)
-    except Exception:
-        pass  # caption can be made later from Review
-    _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
+        if fmt == "design":
+            pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
+            image = creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
+                                    photo_asset_id=pic["asset_id"] if pic else None,
+                                    headline=post.get("headline") or post["title"], content_version_id=cid))
+        try:
+            creator_caption.generate_for_content(cid)
+        except Exception:
+            pass  # caption can be made later from Review
+    finally:
+        _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
 
 
 def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
-    """Real (not dry-run) posts in review get Approve/Reject buttons on the owner's Telegram."""
+    """Offer the owner feedback or approval according to the draft's mode."""
     if not creator_tg.enabled():
         return
-    rows = creator_db.query(creator_db.WS, "select status, channel from content_version "
-                            "where workspace_id = %s::uuid and id = %s::uuid", (creator_db.WS, cid))
-    if not rows or rows[0]["status"] != "review":
+    rows = creator_db.query(creator_db.WS, "select status, channel, meta from content_version "
+                            "where workspace_id = %s::uuid and id = %s::uuid "
+                            "and meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb",
+                            (creator_db.WS, cid))
+    if not rows:
+        return
+    practice = creator_approval.is_practice(rows[0].get("meta"))
+    if rows[0]["status"] not in (("ideation", "review") if practice else ("review",)):
         return
     try:
         creator_tg.send_for_approval(cid, brand=brand["name"], network=rows[0]["channel"] or "",
-                                     title=post["title"], text=(post.get("script") or "")[:700], image=image)
+                                     title=post["title"], text=(post.get("script") or "")[:700], image=image,
+                                     practice=practice)
     except Exception:
         pass  # /review still works; Telegram is a shortcut
 
@@ -743,7 +751,21 @@ def _tg_decide(cid: str, approved: bool) -> None:
 
 def _start_tg_poller() -> None:
     if creator_tg.enabled():
-        creator_tg.Poller(_tg_decide).start()
+        creator_tg.Poller(_tg_decide, feedback=creator_approval.practice_feedback).start()
+
+
+class PracticeFeedbackIn(BaseModel):
+    liked: StrictBool
+    reason: str = Field(default="", max_length=500)
+
+
+@app.post("/creator/practice-feedback/{content_version_id}")
+def record_practice_feedback(content_version_id: str, feedback: PracticeFeedbackIn):
+    try:
+        creator_approval.practice_feedback(content_version_id, feedback.liked, feedback.reason)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"status": "recorded"}
 
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:

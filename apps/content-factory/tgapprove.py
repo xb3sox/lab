@@ -1,14 +1,14 @@
-"""One-tap approve/reject on Telegram for posts waiting in review.
+"""Approval decisions and practice feedback in the owner's Telegram chat.
 
 Same gate as the /review page, nothing new: a tap calls the shared approval path
 (creator_ui._approval_id_for + approval.decide). Safety:
 
 * only the owner can decide: the tap's ``from.id`` AND the message chat must equal
   ``TELEGRAM_CHAT_ID`` (the owner's private chat); anything else is answered "not allowed";
-* every button is signed: ``ap:<a|r>:<content_version_id>:<hmac16>``, key derived from the
+* every button is signed: ``ap:<action>:<content_version_id>:<hmac16>``, key derived from the
   bot token, so callback data cannot be forged or re-targeted to another post;
-* single use: after a decision the buttons are removed; a second tap on an old message hits
-  the approval state machine, which refuses a non-review post;
+* the database allows one feedback vote per practice draft. A thumbs-down reply must use
+  a signed reason prompt and come from the owner's private chat;
 * the bot token is only in Telegram's own API path (outbound), never logged.
 
 Polling is a long-poll ``getUpdates`` thread (no public URL, so no webhook). Set
@@ -32,6 +32,7 @@ from typing import Callable
 log = logging.getLogger("creator.tgapprove")
 API = "https://api.telegram.org"
 PREFIX = "ap"
+REASON_PROMPT = "Reply with one reason for the thumbs down.\n"
 
 
 def _token() -> str:
@@ -59,7 +60,7 @@ def sign(action: str, cid: str, token: str) -> str:
 def verify(data: str, token: str) -> tuple[str, str] | None:
     """Return (action, content_version_id) for a valid signed button, else None."""
     parts = str(data or "").split(":")
-    if len(parts) != 4 or parts[0] != PREFIX or parts[1] not in ("a", "r"):
+    if len(parts) != 4 or parts[0] != PREFIX or parts[1] not in ("a", "r", "p", "n"):
         return None
     try:
         cid = str(uuid.UUID(parts[2]))
@@ -70,7 +71,10 @@ def verify(data: str, token: str) -> tuple[str, str] | None:
     return parts[1], cid
 
 
-def keyboard(cid: str, token: str) -> dict:
+def keyboard(cid: str, token: str, *, practice: bool = False) -> dict:
+    if practice:
+        return {"inline_keyboard": [[{"text": "👍", "callback_data": sign("p", cid, token)},
+                                     {"text": "👎", "callback_data": sign("n", cid, token)}]]}
     return {"inline_keyboard": [[{"text": "✅ Approve", "callback_data": sign("a", cid, token)},
                                  {"text": "✖ Reject", "callback_data": sign("r", cid, token)}]]}
 
@@ -104,11 +108,12 @@ def _call(method: str, fields: dict, file: Path | None = None, timeout: float = 
 
 # ------------------------------------------------------------------ send
 def send_for_approval(cid: str, *, brand: str, network: str, title: str, text: str,
-                      image: Path | None = None, call: Callable = _call) -> str:
+                      image: Path | None = None, practice: bool = False, call: Callable = _call) -> str:
     """Post the preview with Approve/Reject buttons to the owner. Returns the message id."""
     tok = _token()
-    caption = f"[{brand} → {network}] waiting for review\n\n{title}\n\n{text}"
-    markup = keyboard(cid, tok)
+    status = "practice draft · feedback only" if practice else "waiting for review"
+    caption = f"[{brand} → {network}] {status}\n\n{title}\n\n{text}"
+    markup = keyboard(cid, tok, practice=practice)
     if image is not None and image.is_file():
         res = call("sendPhoto", {"chat_id": _owner(), "caption": caption[:1024],
                                  "reply_markup": json.dumps(markup)}, image)
@@ -118,7 +123,8 @@ def send_for_approval(cid: str, *, brand: str, network: str, title: str, text: s
 
 
 # ------------------------------------------------------------------ handle one tap
-def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Callable = _call) -> str:
+def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], feedback=None,
+                    call: Callable = _call) -> str:
     """Decide one callback query. Returns a short outcome word (for tests and logs)."""
     tok, owner = _token(), _owner()
     msg = cq.get("message") or {}
@@ -139,14 +145,26 @@ def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Call
         answer("Invalid button.")
         return "invalid"
     action, cid = parsed
+    if action in ("p", "n") and feedback is None:
+        answer("Practice feedback is unavailable.")
+        return "refused"
+    if action == "n":
+        call("sendMessage", {"chat_id": chat, "text": REASON_PROMPT + cq["data"],
+                             "reply_markup": {"force_reply": True}})
+        answer("Reply with your reason.")
+        return "reason_requested"
     try:
-        decide(cid, action == "a")
-        outcome = "approved" if action == "a" else "rejected"
+        if action == "p":
+            feedback(cid, True)
+            outcome = "feedback"
+        else:
+            decide(cid, action == "a")
+            outcome = "approved" if action == "a" else "rejected"
     except ValueError as exc:   # e.g. no longer in review, expired
         answer(str(exc)[:190] or "Cannot decide this post.")
         outcome = "refused"
     else:
-        answer("Approved. It will be scheduled." if action == "a" else "Rejected.")
+        answer({"p": "Feedback recorded.", "a": "Approved. It will be scheduled.", "r": "Rejected."}[action])
     try:  # single use: remove the buttons either way
         call("editMessageReplyMarkup", {"chat_id": chat, "message_id": msg.get("message_id"),
                                         "reply_markup": {"inline_keyboard": []}})
@@ -157,12 +175,34 @@ def handle_callback(cq: dict, *, decide: Callable[[str, bool], None], call: Call
 
 # ------------------------------------------------------------------ poller
 class Poller:
-    def __init__(self, decide: Callable[[str, bool], None], call: Callable = _call):
+    def __init__(self, decide: Callable[[str, bool], None], call: Callable = _call, *, feedback=None):
         self.decide, self.call, self.offset = decide, call, None
+        self.feedback = feedback
         self._stop = threading.Event()
 
+    def _feedback_reply(self, msg: dict) -> None:
+        owner = _owner()
+        if not self.feedback or not owner or any(
+            str((msg.get(field) or {}).get("id") or "") != owner for field in ("chat", "from")
+        ):
+            return
+        reply = msg.get("reply_to_message") or {}
+        prompt = reply.get("text") or ""
+        if not (reply.get("from") or {}).get("is_bot") or not prompt.startswith(REASON_PROMPT):
+            return
+        parsed = verify(prompt.removeprefix(REASON_PROMPT), _token())
+        if not parsed or parsed[0] != "n":
+            return
+        try:
+            self.feedback(parsed[1], False, msg.get("text") or "")
+        except ValueError as exc:
+            text = str(exc)
+        else:
+            text = "Feedback recorded."
+        self.call("sendMessage", {"chat_id": owner, "text": text})
+
     def once(self, timeout: int = 25) -> int:
-        fields = {"timeout": timeout, "allowed_updates": ["callback_query"]}
+        fields = {"timeout": timeout, "allowed_updates": ["callback_query", "message"]}
         if self.offset is not None:
             fields["offset"] = self.offset
         updates = self.call("getUpdates", fields, None, timeout + 10) or []
@@ -170,7 +210,10 @@ class Poller:
             self.offset = int(u.get("update_id", 0)) + 1
             cq = u.get("callback_query")
             if cq and str(cq.get("data") or "").startswith(PREFIX + ":"):
-                log.info("telegram approval: %s", handle_callback(cq, decide=self.decide, call=self.call))
+                log.info("telegram approval: %s", handle_callback(
+                    cq, decide=self.decide, feedback=self.feedback, call=self.call))
+            elif u.get("message"):
+                self._feedback_reply(u["message"])
         return len(updates)
 
     def run(self) -> None:
