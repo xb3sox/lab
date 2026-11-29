@@ -23,6 +23,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
+from unittest import mock
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -776,8 +777,10 @@ class TestHandlePublish(PublisherTestCase):
 
     def test_selftest_publication_rejects_live_adapter_after_mode_change(self):
         self.load_row(publication_row(meta={publisher.SELFTEST_DRY_RUN_ONLY: True}))
-        with self.assertRaises(publisher.PublishError) as caught:
+        with mock.patch.object(publisher, "_adapter_payload") as prepare, \
+                self.assertRaises(publisher.PublishError) as caught:
             publisher.handle_publish({"publication_id": PUB_ID})
+        prepare.assert_not_called()
         self.assertFalse(caught.exception.retryable)
         self.assertIn("require the dry-run adapter", str(caught.exception))
         self.assertNoNetwork()

@@ -970,16 +970,18 @@ def handle_publish(payload: dict) -> dict | None:
         return None
 
     adapter = get_publisher()
+    meta = row.get("meta")
+    if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
+            and not isinstance(adapter, DryRunPublisher):
+        error = PublishError("Self-test publications require the dry-run adapter.", retryable=False)
+        _mark_failed(publication_id, error, retryable=False)
+        raise error
     adapter_payload = _adapter_payload(row)
     if adapter_payload.get("media_files") and not dry_run_enabled() \
             and isinstance(adapter, BufferPublisher):
         # Buffer needs public media URLs the lab does not have: hand the post to the owner.
         adapter = TelegramHandoff()
     try:
-        meta = row.get("meta")
-        if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
-                and not isinstance(adapter, DryRunPublisher):
-            raise PublishError("Self-test publications require the dry-run adapter.", retryable=False)
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:
