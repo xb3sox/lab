@@ -703,7 +703,7 @@ class ListContentTest(ApiFixture):
         first = body[0]
         self.assertEqual(set(first), {
             "content_version_id", "brand_id", "title", "script", "channel",
-            "status", "version", "asset_ids", "created_at", "updated_at",
+            "status", "stage", "version", "asset_ids", "created_at", "updated_at",
         })
         self.assertEqual(first["created_at"], BASE.isoformat())
         self.assertEqual(first["asset_ids"], [3, 1])

@@ -60,6 +60,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from db import WS, query
+from stage import pipeline_stage_sql
 
 router = APIRouter()
 log = logging.getLogger("creator_api")
@@ -106,10 +107,10 @@ FROM content_version
 WHERE workspace_id = %s::uuid AND id = %s::uuid
 """
 
-LIST_CONTENT_SQL = """
+LIST_CONTENT_SQL = f"""
 SELECT id, brand_id, title, script, channel, status, version, asset_ids,
-       created_at, updated_at
-FROM content_version
+       created_at, updated_at, {pipeline_stage_sql()} AS stage
+FROM content_version cv
 WHERE workspace_id = %s::uuid
 ORDER BY created_at DESC, id DESC
 LIMIT 50
@@ -502,7 +503,7 @@ def list_content():
         rows = query(WS, LIST_CONTENT_SQL, (WS,))
     except Exception as error:
         return _unavailable("content storage is unavailable", error)
-    return JSONResponse([_content_json(row) for row in rows])
+    return JSONResponse([dict(_content_json(row), stage=row.get("stage") or row.get("status")) for row in rows])
 
 
 @router.get("/creator/content/{content_version_id}")

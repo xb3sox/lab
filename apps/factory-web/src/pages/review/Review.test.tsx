@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import PipelinePage from '../Pipeline'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { ReviewItem, ReviewQueue } from '@/lib/types'
 import { ApiError, api } from '@/lib/api'
@@ -50,6 +51,7 @@ function App({ at = '/review' }: { at?: string }) {
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="review" element={<ReviewPage />} />
+          <Route path="pipeline" element={<PipelinePage />} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -203,6 +205,39 @@ describe('review page and shared count', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(api, 'brands').mockResolvedValue([])
+  })
+
+  it('describes a Telegram delivery as a handoff and a confirmed Buffer post as posted', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    vi.spyOn(api, 'home').mockResolvedValue({
+      workspace: 'Lab', kpis: { pipeline: 2, waiting: 0, scheduled: 0, published: 1, spend: null },
+      brands: [], errors: [],
+      activity: [
+        { type: 'publication', at: null, brand: null, outcome: 'confirmed', title: 'Media handoff', detail: 'instagram', handed_off: true },
+        { type: 'publication', at: null, brand: null, outcome: 'confirmed', title: 'Live post', detail: 'linkedin' },
+      ],
+    })
+    render(<App at="/" />)
+    expect(await screen.findByText(/Sent to you to share.*Media handoff/)).toBeInTheDocument()
+    expect(screen.getByText(/Posted.*Live post/)).toBeInTheDocument()
+    expect(screen.queryByText(/Posted.*Media handoff/)).not.toBeInTheDocument()
+  })
+
+  it('counts handoffs and posted content in separate Pipeline columns', async () => {
+    vi.spyOn(api, 'review').mockResolvedValue(queueOf([]))
+    const row = { brand_id: null, script: '', channel: '', status: 'review' as const,
+      version: 1, asset_ids: [], created_at: null, updated_at: null }
+    vi.spyOn(api, 'content').mockResolvedValue([
+      { ...row, content_version_id: 'handoff', stage: 'handed_off', title: 'Media handoff' },
+      { ...row, content_version_id: 'posted', stage: 'published', title: 'Live post' },
+    ])
+    render(<App at="/pipeline" />)
+    const handoffs = within(await screen.findByRole('region', { name: 'Sent to you to share' }))
+    const posted = within(screen.getByRole('region', { name: 'Posted' }))
+    expect(handoffs.getByText('Media handoff')).toBeInTheDocument()
+    expect(handoffs.getByText('1')).toBeInTheDocument()
+    expect(posted.getByText('Live post')).toBeInTheDocument()
+    expect(posted.getByText('1')).toBeInTheDocument()
   })
 
   it('shows a Retry alert for partial data, and the badge and page use one fetch', async () => {

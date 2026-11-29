@@ -96,6 +96,7 @@ export interface HomeBrand {
 }
 
 export interface Activity {
+  handed_off?: boolean
   type: 'autopilot' | 'approval' | 'publication'
   at: string | null
   brand: string | null
@@ -132,6 +133,7 @@ export type ContentStatus =
   | 'ideation' | 'producing' | 'review' | 'approved' | 'scheduled' | 'published' | 'archived'
 
 export interface ContentRow {
+  stage?: ContentStatus | 'handed_off'
   content_version_id: string
   brand_id: number | null
   title: string
