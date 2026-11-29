@@ -232,7 +232,7 @@ SELECT p.id,
        c.asset_ids,
        c.meta,
        ARRAY(SELECT a.file FROM asset AS a
-              WHERE a.id = ANY(c.asset_ids) AND a.status = 'approved'
+              WHERE a.id = ANY(c.asset_ids) AND a.status <> 'rejected'  -- covered by the post's approved snapshot (asset_ids)
               ORDER BY array_position(c.asset_ids, a.id)) AS media_files,
        c.brand_id,
        -- to_jsonb(b) so a database without brand.plan yet still loads (column added at startup)

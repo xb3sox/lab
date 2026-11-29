@@ -274,3 +274,27 @@ class Quality(unittest.TestCase):
                      write=write, create=lambda b, t, s, n, meta, st: metas.append(meta) or "cid",
                      decorate=lambda *a: None)
         self.assertEqual(metas[0]["quality"]["score"], 8.2)
+
+
+class Budget(unittest.TestCase):
+    """The run budget keeps one autopilot pass inside the job watchdog."""
+
+    def _post(self, script):
+        import json
+        return json.dumps({"title": "Ship faster", "headline": "h", "script": script})
+
+    def test_low_budget_skips_judge_and_rewrite(self):
+        judged = []
+        out = ap.llm_writer(lambda m: self._post("fine"), judge=lambda m: judged.append(m) or "{}",
+                            time_left=lambda: ap.JUDGE_MIN_S - 1)({"name": "b"}, "p", "x", "text")
+        self.assertEqual(judged, [])
+        self.assertNotIn("quality", out)
+
+    def test_run_skips_brands_once_budget_is_low(self):
+        brands = [{"id": 1, "name": "a", "plan": {}}, {"id": 2, "name": "b", "plan": {}}]
+        def query(sql, p):
+            return brands if "FROM brand b" in sql else []
+        rep = ap.run(query=query, execute=lambda sql, p: None, write=lambda *a, **k: self.fail("no write"),
+                     create=lambda *a: "cid", decorate=lambda *a: None,
+                     time_left=lambda: ap.BRAND_MIN_S - 1)
+        self.assertEqual([b["detail"] for b in rep["brands"]], ["time budget used; next run"] * 2)

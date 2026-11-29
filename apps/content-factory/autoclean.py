@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+
 ARCHIVE_STATUSES = ["ideation", "review"]
 ARCHIVE_REASON = "expired"
 
@@ -28,7 +29,13 @@ UPDATE content_version
        updated_at = now()
  WHERE meta->>'autopilot' = %s
    AND status = ANY(%s)
-   AND created_at < %s"""
+   AND created_at < %s
+   -- never archive what was decided (approved or rejected) or already scheduled
+   AND NOT EXISTS (SELECT 1 FROM publication p
+                    WHERE p.workspace_id = content_version.workspace_id AND p.content_version_id = content_version.id)
+   AND NOT EXISTS (SELECT 1 FROM approval ap
+                    WHERE ap.workspace_id = content_version.workspace_id AND ap.content_version_id = content_version.id
+                      AND ap.approved_at IS NOT NULL)"""
 
 FAILED_PUBLICATIONS_SQL = """
 SELECT id, content_version_id, channel, attempts, last_error, updated_at

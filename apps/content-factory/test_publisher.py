@@ -1118,3 +1118,8 @@ class TestPublishedTransition(PublisherTestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_attached_images_publish_unless_rejected():
+    """The post's approval covers its image (asset_ids are in the snapshot)."""
+    assert "a.status <> 'rejected'" in publisher.LOAD_SQL

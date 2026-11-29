@@ -23,6 +23,8 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from stage import awaiting_decision
+
 log = logging.getLogger("creator.autopilot")
 
 PAUSE_ENV = "AUTOPILOT_PAUSED"          # "1" stops every brand (emergency switch)
@@ -163,6 +165,8 @@ STYLE = {
 MAX_CONTEXT = 5          # learnings / trend headlines passed to the writer
 MIN_SCORE = 7.0          # judge average below this gets one rewrite
 RUBRIC = ("hook", "value", "clarity", "brand_fit", "cta")
+BRAND_MIN_S = 90.0       # seconds a brand needs left in the run budget before it starts
+JUDGE_MIN_S = 45.0       # seconds needed left to score (and maybe rewrite) a draft
 DEFAULT_LEN = 600
 _PCT = r"(\d+(?:[.,]\d+)?)\s*%"
 
@@ -309,16 +313,21 @@ def parse_score(text: str) -> dict:
 
 def llm_writer(chat: Callable[[list[dict]], str], *, judge: Callable[[list[dict]], str] | None = None,
                context: Callable[[dict, str], dict] | None = None,
-               min_score: float = MIN_SCORE) -> Callable[..., dict]:
+               min_score: float = MIN_SCORE,
+               time_left: Callable[[], float] | None = None) -> Callable[..., dict]:
     """Wrap a ``chat(messages) -> text`` call into the ``write`` contract of make_post.
 
     One retry (2 chat calls max) when the reply is unparseable or trips the claims guard.
     ``context(brand, pillar)`` -> {"learnings": [...], "trends": [...]} feeds the prompt (best effort).
     ``judge(messages)`` scores the draft; below ``min_score`` it gets ONE rewrite with the
     judge's fix and the better-scored draft wins. The score lands in ``post["quality"]`` so the
-    human reviewer sees it. A failing judge never blocks a post."""
+    human reviewer sees it. A failing judge never blocks a post. With ``time_left`` (seconds
+    left in the run budget) scoring and rewriting are skipped below JUDGE_MIN_S."""
+    def has_time():
+        return time_left is None or time_left() >= JUDGE_MIN_S
+
     def score(brand, network, post):
-        if judge is None:
+        if judge is None or not has_time():
             return None
         try:
             return parse_score(judge(judge_prompt(brand, network, post)))
@@ -343,7 +352,7 @@ def llm_writer(chat: Callable[[list[dict]], str], *, judge: Callable[[list[dict]
                              f"That draft was rejected ({exc}). Write a different post that follows every rule."}]
             post = parse_post(chat(retry), network, facts)
         q = score(brand, network, post)
-        if q and q["score"] < min_score:
+        if q and q["score"] < min_score and has_time():
             redo = msgs + [{"role": "assistant", "content": post["script"]},
                            {"role": "user", "content":
                             f"An editor scored that {q['score']}/10. Fix: {q['fix'] or 'make it sharper'}. "
@@ -363,8 +372,11 @@ def llm_writer(chat: Callable[[list[dict]], str], *, judge: Callable[[list[dict]
 
 # ------------------------------------------------------------------ run (DB glue)
 def run(*, query, execute, write, create, decorate, now: datetime | None = None,
-        tz=None) -> dict[str, Any]:
-    """Visit every autopilot brand once. Never raises; returns a per-brand report."""
+        tz=None, time_left: Callable[[], float] | None = None) -> dict[str, Any]:
+    """Visit every autopilot brand once. Never raises; returns a per-brand report.
+
+    ``time_left()`` (seconds left in the run budget): a brand only starts with at least
+    BRAND_MIN_S left; the rest are skipped and, least recently served, go first next run."""
     report: dict[str, Any] = {"paused": paused(), "brands": []}
     if report["paused"]:
         return report
@@ -382,11 +394,13 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
         plan = b.get("plan") or {}
         entry = {"brand": b["name"], "outcome": "skipped", "detail": ""}
         try:
+            if time_left is not None and time_left() < BRAND_MIN_S:
+                raise SkipBrand("time budget used; next run")
             stats = query("""
-                SELECT count(*) FILTER (WHERE (meta->>'autopilot')::boolean
-                                          AND (created_at AT TIME ZONE %s)::date = %s) AS made_today,
-                       count(*) FILTER (WHERE status IN ('review', 'ideation')) AS waiting
-                  FROM content_version WHERE brand_id = %s""", (tzname, today, b["id"]))[0]
+                SELECT count(*) FILTER (WHERE (cv.meta->>'autopilot')::boolean
+                                          AND (cv.created_at AT TIME ZONE %s)::date = %s) AS made_today,
+                       count(*) FILTER (WHERE cv.status = 'ideation' OR """ + awaiting_decision("cv") + """) AS waiting
+                  FROM content_version cv WHERE cv.brand_id = %s""", (tzname, today, b["id"]))[0]
             check_brand(plan, today=today, made_today=int(stats["made_today"] or 0),
                         waiting=int(stats["waiting"] or 0))
             recent = query("""

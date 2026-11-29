@@ -668,9 +668,13 @@ def _maintenance_tick(payload: dict) -> None:
     except Exception as exc:
         _step_failed("reconcile_stale", exc)
     try:
-        _autopilot_maybe_run()
+        _autopilot_enqueue()
     except Exception as exc:
         _step_failed("autopilot", exc)
+    try:
+        _check_publish_failures()
+    except Exception as exc:
+        _step_failed("publish_alert", exc)
     try:
         # Self-heal: a stray enqueue must not become a permanent extra chain.
         creator_jobs.prune_duplicate_chains()
@@ -696,22 +700,40 @@ AUTOPILOT_EVERY_S = int(os.environ.get("AUTOPILOT_EVERY_S", "3600"))
 AUTOPILOT_MODEL = os.environ.get("AUTOPILOT_MODEL", "local-fast")
 AUTOPILOT_JUDGE_MODEL = os.environ.get("AUTOPILOT_JUDGE_MODEL", "")   # "" = no quality scoring
 SEARXNG_URL = os.environ.get("SEARXNG_URL", "").rstrip("/")            # "" = no trend headlines
+AUTOPILOT_BUDGET_S = float(os.environ.get("AUTOPILOT_BUDGET_S", "240"))  # < jobs.HANDLER_TIMEOUT (300)
+AUTOPILOT_CALL_MAX_S = 90.0
 _autopilot_last = 0.0
+_autopilot_deadline = float("inf")
 
 
-def _llm_chat(model: str, messages: list[dict], max_tokens: int = 500) -> str:
+def _autopilot_time_left() -> float:
+    return _autopilot_deadline - time.monotonic()
+
+
+def _autopilot_call_timeout() -> float:
+    """Per-request timeout that never runs past the autopilot budget."""
+    left = _autopilot_time_left()
+    if left < 10:
+        raise TimeoutError("autopilot time budget used")
+    return min(AUTOPILOT_CALL_MAX_S, left)
+
+
+def _llm_chat(model: str, messages: list[dict], max_tokens: int = 500,
+              timeout: float | None = None) -> str:
+    extra = {"timeout": httpx.Timeout(timeout, connect=10.0)} if timeout else {}
     r = LLM_CLIENT.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"},
-                        json={"model": model, "messages": messages, "max_tokens": max_tokens})
+                        json={"model": model, "messages": messages, "max_tokens": max_tokens}, **extra)
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
 
 def _autopilot_chat(messages: list[dict]) -> str:
-    return _llm_chat(AUTOPILOT_MODEL, messages)
+    return _llm_chat(AUTOPILOT_MODEL, messages, timeout=_autopilot_call_timeout())
 
 
 def _autopilot_judge(messages: list[dict]) -> str:
-    return _llm_chat(AUTOPILOT_JUDGE_MODEL, messages, max_tokens=300)
+    return _llm_chat(AUTOPILOT_JUDGE_MODEL, messages, max_tokens=300,
+                     timeout=_autopilot_call_timeout())
 
 
 def _autopilot_context(brand: dict, pillar: str) -> dict:
@@ -723,7 +745,7 @@ def _autopilot_context(brand: dict, pillar: str) -> dict:
         _step_failed("autopilot.learnings", exc)
     if SEARXNG_URL and pillar:
         try:
-            r = httpx.get(f"{SEARXNG_URL}/search", timeout=8,
+            r = httpx.get(f"{SEARXNG_URL}/search", timeout=min(8.0, max(1.0, _autopilot_time_left())),
                           params={"q": pillar, "format": "json", "categories": "news", "time_range": "week"})
             r.raise_for_status()
             out["trends"] = [x.get("title") for x in (r.json().get("results") or [])[:5] if x.get("title")]
@@ -755,6 +777,14 @@ def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
     _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
 
 
+def quality_note(q) -> str:
+    """One line for approvers: "Editor score 6.5/10 · fix: ..." ("" when unscored)."""
+    if not isinstance(q, dict) or q.get("score") is None:
+        return ""
+    fix = " ".join(str(q.get("fix") or "").split())[:200]
+    return f"Editor score {q['score']}/10" + (f" · fix: {fix}" if fix else "")
+
+
 def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
     """Real (not dry-run) posts in review get Approve/Reject buttons on the owner's Telegram."""
     if not creator_tg.enabled():
@@ -765,7 +795,8 @@ def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
         return
     try:
         creator_tg.send_for_approval(cid, brand=brand["name"], network=rows[0]["channel"] or "",
-                                     title=post["title"], text=(post.get("script") or "")[:700], image=image)
+                                     title=post["title"], text=(post.get("script") or "")[:700], image=image,
+                                     note=quality_note(post.get("quality")))
     except Exception:
         pass  # /review still works; Telegram is a shortcut
 
@@ -784,7 +815,7 @@ def _start_tg_poller() -> None:
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:
     """Run at most once per AUTOPILOT_EVERY_S; never starts ComfyUI (designs are HTML)."""
-    global _autopilot_last
+    global _autopilot_last, _autopilot_deadline
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
     q = lambda sql, p: creator_db.query(creator_db.WS, sql, p)
@@ -793,6 +824,7 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     if not creator_autopilot.claim(q, x, 60 if force else AUTOPILOT_EVERY_S - 30):
         return {"skipped": "another run started recently"}
     _autopilot_last = time.time()
+    _autopilot_deadline = time.monotonic() + AUTOPILOT_BUDGET_S
     try:  # old autopilot drafts nobody reviewed -> archived (never deleted)
         creator_autoclean.sweep(query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
                                 execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p))
@@ -803,8 +835,54 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
         write=creator_autopilot.llm_writer(
             _autopilot_chat, context=_autopilot_context,
-            judge=_autopilot_judge if AUTOPILOT_JUDGE_MODEL else None),
-        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz())
+            judge=_autopilot_judge if AUTOPILOT_JUDGE_MODEL else None,
+            time_left=_autopilot_time_left),
+        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz(),
+        time_left=_autopilot_time_left)
+
+
+def _autopilot_enqueue() -> None:
+    """Maintenance only queues the hourly run: autopilot is its own job (with its own
+    300 s watchdog), so slow LLM calls can never stall the maintenance chain."""
+    if time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
+        return
+    creator_jobs.enqueue_if_absent("autopilot", {"reason": "tick"})
+
+
+_ALERTED: dict[str, float] = {}
+ALERT_EVERY_S = 6 * 3600
+
+
+def _alert(key: str, text: str) -> None:
+    """Owner Telegram alert, at most once per ALERT_EVERY_S per key (a streak is one message)."""
+    now = time.time()
+    if now - _ALERTED.get(key, 0.0) < ALERT_EVERY_S:
+        return
+    if creator_tg.notify(text):
+        _ALERTED[key] = now
+
+
+def _autopilot_job(payload: dict) -> None:
+    report = _autopilot_maybe_run() or {}
+    brands = report.get("brands") or []
+    failed = [b for b in brands if b.get("outcome") == "failed"]
+    if brands and len(failed) == len(brands):
+        _alert("autopilot", f"Autopilot failed for every brand. First error: {failed[0].get('detail', '')[:200]}")
+    elif not failed:
+        _ALERTED.pop("autopilot", None)  # recovered: the next failure alerts again
+
+
+_PUBLISH_FAILED_SQL = """
+select count(*)::int as n, (array_agg(last_error order by updated_at desc))[1] as last_error
+  from publication
+ where workspace_id = %s::uuid and state in ('failed', 'unknown') and updated_at > now() - interval '10 minutes'
+"""
+
+
+def _check_publish_failures() -> None:
+    row = creator_db.query(creator_db.WS, _PUBLISH_FAILED_SQL, (creator_db.WS,))[0]
+    if int(row.get("n") or 0):
+        _alert("publish", f"{row['n']} post(s) could not be published. Last error: {str(row.get('last_error') or '')[:200]}")
 
 
 def _autopilot_tz():
@@ -849,6 +927,7 @@ def _ensure_maintenance() -> None:
 
 
 creator_jobs.register("maintenance", _maintenance_tick)
+creator_jobs.register("autopilot", _autopilot_job)
 creator_retention.register()  # weekly cleanup job; dry-run unless MEDIA_RETENTION_DRY_RUN=0
 
 

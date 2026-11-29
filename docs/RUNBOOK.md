@@ -234,10 +234,19 @@ Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brand
 
 ### Autopilot and Telegram approval
 
-- `autopilot.py` runs on the tick at most every `AUTOPILOT_EVERY_S` (3600), model `AUTOPILOT_MODEL` (`local-fast`).
+- `autopilot.py` runs as its own `autopilot` job (queued by the tick) at most every `AUTOPILOT_EVERY_S` (3600),
+  within `AUTOPILOT_BUDGET_S` (240). Writer `AUTOPILOT_MODEL` (`writer`), editor score `AUTOPILOT_JUDGE_MODEL`
+  (`judge`; empty = off), trend headlines from `SEARXNG_URL` (empty = off), lessons from learning notes.
+- LiteLLM aliases (`config/litellm/config.yaml`): `writer` = z.ai GLM-4.7-Flash, `judge` = Groq gpt-oss-120b,
+  both falling back to OpenRouter `:free`, then `local-fast`. Keys `ZAI_API_KEY`, `GROQ_API_KEY`,
+  `OPENROUTER_API_KEY` go in `compose/work/.env`; FREE plans only, no card on file (no budget guard yet).
+- **Restart order:** recreate `litellm` BEFORE rebuilding `content-factory` (the aliases must exist first).
+- Owner alerts (Telegram, at most every 6 h per kind): autopilot failed for every brand; a publish failed.
 - Per brand (`POST /brands {name, tone, kit, plan}` or the Brands page): `plan.autopilot`, `per_day` (0-5), `max_queue` (10), `mix`, `networks`, `buffer_channels`, `blackout`, `dry_run` (default true = stores `ideation`, not approvable).
 - Visuals from free sources only (Pexels -> Pixabay -> Cloudflare Workers AI). Every post lands in Review.
-- `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Drafts left in review > 7 days are archived.
+- `POST /creator/autopilot/run` forces a run; `GET /creator/autopilot/log` shows runs. Undecided drafts left > 7 days are
+  archived (never approved or scheduled ones). "Waiting for you" is derived from approval + publication rows (`stage.py`).
+- An approval lasts 24 h, then is extended to cover its scheduled slot when autoschedule books it.
 - Telegram approval (`TELEGRAM_APPROVE=1`): each autopilot post arrives with Approve/Reject buttons; only `TELEGRAM_CHAT_ID` can decide; buttons are HMAC-signed, single-use, long-poll (no webhook).
 
 ### Stop switches

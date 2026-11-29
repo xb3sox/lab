@@ -51,7 +51,7 @@ model_list:
 
   - model_name: openrouter-free      # OpenRouter :free models: 50 req/day without credits
     litellm_params:
-      model: openrouter/z-ai/glm-4.7-flash:free
+      model: openrouter/google/gemma-4-31b-it:free   # must keep the :free suffix (no :free = billed)
       api_key: os.environ/OPENROUTER_API_KEY
 
   # role aliases used by content-factory autopilot (AUTOPILOT_MODEL / AUTOPILOT_JUDGE_MODEL)
