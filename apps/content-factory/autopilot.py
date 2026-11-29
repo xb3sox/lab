@@ -66,6 +66,20 @@ def paused() -> bool:
 
 
 # ------------------------------------------------------------------ pure decisions (tested)
+# Networks the lab can publish to today (TikTok/YouTube/Pinterest need a paid Buffer plan).
+PUBLISHABLE = ("linkedin", "twitter", "x", "instagram", "facebook")
+
+
+def postable_networks(plan: dict) -> list[str]:
+    """Enabled networks autopilot may write for: publishable ones, and, once the brand lists any
+    Buffer channel ids, only those with an id (a missing id would fail after approval)."""
+    nets = [n for n in plan.get("networks") or [] if n in PUBLISHABLE]
+    channels = plan.get("buffer_channels") or {}
+    if channels:
+        nets = [n for n in nets if channels.get(n)]
+    return nets
+
+
 def check_brand(plan: dict, *, today, made_today: int, waiting: int) -> None:
     """Raise SkipBrand with a plain reason when this brand must not get a post now."""
     if not plan.get("autopilot"):
@@ -83,6 +97,8 @@ def check_brand(plan: dict, *, today, made_today: int, waiting: int) -> None:
         raise SkipBrand("no pillars set")
     if not plan.get("networks"):
         raise SkipBrand("no networks set")
+    if not postable_networks(plan):
+        raise SkipBrand("no publishable network with a Buffer id")
 
 
 def pick_format(mix: dict, made: dict) -> str:
@@ -121,7 +137,7 @@ def make_post(brand: dict, plan: dict, history: dict, *, write: Callable[..., di
     """
     fmt = pick_format(plan.get("mix") or {}, history.get("formats") or {})
     pillar = least_used(list(plan["pillars"]), history.get("pillars") or [])
-    network = least_used(list(plan["networks"]), history.get("networks") or [])
+    network = least_used(postable_networks(plan), history.get("networks") or [])
     titles = history.get("titles") or []
     post = None
     for _attempt in range(2):

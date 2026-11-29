@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { networkLabel } from '@/lib/format'
 import type { Mix, MixKey, Network } from '@/lib/types'
-import { NETWORKS } from '@/lib/types'
+import { NETWORKS, PUBLISHABLE } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -141,7 +141,7 @@ export function NetworkChips({
       data-invalid={invalid || undefined}
       className="flex flex-wrap gap-2"
     >
-      {NETWORKS.map((n) => {
+      {NETWORKS.filter((n) => PUBLISHABLE.includes(n) || value.includes(n)).map((n) => {
         const on = value.includes(n)
         return (
           <button

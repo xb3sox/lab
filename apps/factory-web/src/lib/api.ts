@@ -1,5 +1,5 @@
 import type {
-  AssetRow, AutopilotReport, Brand, BrandIn, ContentRow, DesignIn, DesignOut, HomeData,
+  AssetRow, AutopilotReport, Brand, BrandIn, ContentRow, DesignIn, DesignOut, HomeData, Learning,
   ReviewItem, ReviewQueue,
 } from './types'
 
@@ -94,6 +94,9 @@ export const api = {
     request<AssetRow[]>('/assets?' + new URLSearchParams({ status }).toString()),
   content: () => request<ContentRow[]>('/creator/content'),
   design: (d: DesignIn) => request<DesignOut>('/creator/design', json(d)),
+  learnings: () => request<Learning[]>('/creator/learning'),
+  addLearning: (title: string) => request<{ note: Learning }>('/creator/learning', json({ title, source: 'human' })),
+  deleteLearning: (id: string) => request<{ deleted: boolean }>(`/creator/learning/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** The real render as an object URL (caller revokes it); nothing is saved. */
   designPreview: async (d: DesignIn, signal?: AbortSignal): Promise<string> => {
     let res: Response

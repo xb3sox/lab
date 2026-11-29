@@ -250,6 +250,14 @@ export function BrandEditor({
                   </Field>
                 </div>
                 <MixSliders value={f.mix} onChange={(m) => set('mix', m)} error={err('plan.mix')} />
+                <Field
+                  id={id('facts')}
+                  label="Facts and numbers"
+                  help="True statements posts may quote, e.g. “500 shops use us”. Press Enter after each. Without facts, posts use no numbers."
+                  error={err('plan.facts')}
+                >
+                  {(a) => <TagInput id={a.id} describedBy={a['aria-describedby']} invalid={!!a['aria-invalid']} value={f.facts} onChange={(v) => set('facts', v)} placeholder="e.g. Founded in 2020" />}
+                </Field>
                 <Field id={id('blackout')} label="Days to skip" help="Holidays or quiet days. Autopilot makes nothing on these days." error={err('plan.blackout')}>
                   {(a) => <DateList id={a.id} describedBy={a['aria-describedby']} value={f.blackout} onChange={(v) => set('blackout', v)} />}
                 </Field>

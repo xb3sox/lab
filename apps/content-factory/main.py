@@ -593,6 +593,23 @@ def creator_render_state(content_version_id: str):
     return creator_render.render_status(content_version_id)
 
 
+@app.get("/creator/learning")
+def creator_learning_list(limit: int = 30):
+    """Newest learning notes (what worked / what to avoid), for the app and the writer."""
+    try:
+        return creator_learning.list_notes(limit=max(1, min(limit, 100)))
+    except Exception:
+        return JSONResponse({"detail": "learning notes unavailable"}, status_code=503)
+
+
+@app.delete("/creator/learning/{note_id}")
+def creator_learning_delete(note_id: str):
+    try:
+        return {"deleted": bool(creator_learning.delete_note(note_id))}
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
 @app.post("/creator/learning")
 async def creator_learning_add(request: Request):
     """Record one "what worked" note. Dashboard posts a form; API clients may post JSON."""
@@ -800,11 +817,21 @@ def _design_check(image_path) -> list[str]:
         return []
 
 
+def _swap_asset(cid: str, old_id: int, new_id: int) -> None:
+    """Replace one attached asset with its repaired version; the old one is rejected (never posted)."""
+    creator_db.execute(creator_db.WS,
+        "update content_version set asset_ids = array_replace(asset_ids, %s, %s), updated_at = now() "
+        "where workspace_id = %s::uuid and id = %s::uuid", (int(old_id), int(new_id), creator_db.WS, cid))
+    with db() as c, c.cursor() as cur:
+        cur.execute("update asset set status = 'rejected' where id = %s", (int(old_id),))
+        c.commit()
+
+
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
     """Visuals for one autopilot post, chosen by format and network:
     design on LinkedIn/Instagram -> carousel (PNG slides + LinkedIn PDF); design elsewhere -> one
     image in a rotated layout; reel -> a 9:16 design (caption-safe) rendered to a story MP4."""
-    image = None
+    image, single, pic = None, None, None
     rows = creator_db.query(creator_db.WS, "select channel from content_version where workspace_id = %s::uuid "
                             "and id = %s::uuid", (creator_db.WS, cid))
     channel = str((rows[0].get("channel") if rows else "") or "")
@@ -817,27 +844,38 @@ def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
     elif fmt in ("design", "reel"):
         pic = creator_photos.pick_photo(post.get("headline") or post["title"], brand_id=brand["id"])  # free lanes only
         body = re.split(r"(?<=[.!?])\s", str(post.get("script") or "").strip(), maxsplit=1)[0][:200]
+        size = "reel" if fmt == "reel" else "feed"
+        headline = post.get("headline") or post["title"]
         out = creator_design(DesignIn(
             brand=brand["name"], template=creator_design_mod.pick_layout(cid, bool(pic)),
-            size="reel" if fmt == "reel" else "feed", photo_asset_id=pic["asset_id"] if pic else None,
-            headline=post.get("headline") or post["title"], body=body, content_version_id=cid))
+            size=size, photo_asset_id=pic["asset_id"] if pic else None,
+            headline=headline, body=body, content_version_id=cid))
         image = MEDIA / out["file"]
-        if fmt == "reel":
-            try:
-                creator_render.enqueue_render(cid, style="story", subtitles=True)
-            except Exception as exc:
-                _step_failed("autopilot.reel_render", exc)
+        single = {"asset_id": out["asset_id"], "size": size, "headline": headline, "body": body}
     issues = _design_check(image)
+    if single and {"text_readable", "contrast_ok"} & set(issues):
+        # Repair once with the calmest layout for this photo (split keeps text off the picture).
+        fixed = creator_design(DesignIn(
+            brand=brand["name"], template="split" if pic else "bold", size=single["size"],
+            photo_asset_id=pic["asset_id"] if pic else None, headline=single["headline"],
+            body=single["body"], content_version_id=None))
+        _swap_asset(cid, single["asset_id"], fixed["asset_id"])
+        image = MEDIA / fixed["file"]
+        issues = _design_check(image)
+        post.setdefault("quality", {})["repaired"] = "layout switched after design check"
     if issues:
         post.setdefault("quality", {})["design"] = issues
         creator_db.execute(creator_db.WS,
             "update content_version set meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('quality', "
             "coalesce(meta->'quality','{}'::jsonb) || jsonb_build_object('design', %s::jsonb)) "
             "where workspace_id = %s::uuid and id = %s::uuid", (json.dumps(issues), creator_db.WS, cid))
-    try:
-        creator_caption.generate_for_content(cid)
-    except Exception:
-        pass  # caption can be made later from Review
+    if fmt == "reel" and single:
+        # Only now: the render must use the final (checked, maybe repaired) artwork.
+        try:
+            creator_render.enqueue_render(cid, style="story", subtitles=True)
+        except Exception as exc:
+            _step_failed("autopilot.reel_render", exc)
+    # No caption call here: meta.copy is outside the approved snapshot, so it is never posted.
     _tg_offer(cid, brand, post, image)
 
 
@@ -1294,6 +1332,13 @@ def add_brand(b: BrandIn):
              json.dumps(b.plan.model_dump() if b.plan else {}), b.kit is not None, b.plan is not None))
         bid = cur.fetchone()[0]
         c.commit()
+    if b.plan is not None and b.plan.autopilot and not b.plan.dry_run:
+        # Going live: test-run ideas would otherwise fill the queue limit for up to 7 days.
+        creator_db.execute(creator_db.WS,
+            "update content_version set status = 'archived', updated_at = now(), "
+            "meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('archived_reason', 'went live') "
+            "where workspace_id = %s::uuid and brand_id = %s and status = 'ideation' "
+            "and meta->>'autopilot' = 'true'", (creator_db.WS, bid))
     return {"id": bid, "name": b.name}
 
 
@@ -2244,7 +2289,7 @@ def _design_inputs(d: "DesignIn") -> tuple[int, str | None]:
 
 
 def _render_design(d: "DesignIn", logo: str | None, *, counter: str = "", swipe: bool = False,
-                   check: bool = True) -> tuple[bytes, str, dict]:
+                   check: bool = True, progress: float | None = None) -> tuple[bytes, str, dict]:
     """Render one design; returns (png, html, checks). Checks: photo resolution, text contrast
     over the photo (scrim solved per photo), and whether the text fits (in-browser fit)."""
     checks: dict = {}
@@ -2262,12 +2307,20 @@ def _render_design(d: "DesignIn", logo: str | None, *, counter: str = "", swipe:
             if d.template == "photo":
                 checks.update(creator_design_mod.scrim_for(photo))
                 scrim = checks["scrim"]
-        doc = creator_design_mod.build_html(
-            d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
-            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo, scrim=scrim,
-            counter=counter, swipe=swipe)
+        def build():
+            return creator_design_mod.build_html(
+                d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
+                stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo, scrim=scrim,
+                counter=counter, swipe=swipe, progress=progress)
+        doc = build()
         if check:
             checks.update(creator_design_mod.check_layout(BROWSERLESS_CLIENT, doc, d.size))
+            if checks.get("fit") == "overflow" and (d.body or d.stats):
+                # Repair once: the headline matters most, so the supporting line/stats make room.
+                d.body, d.stats = "", []
+                doc = build()
+                checks.update(creator_design_mod.check_layout(BROWSERLESS_CLIENT, doc, d.size))
+                checks["repaired"] = "dropped body to fit"
         png = creator_design_mod.render_png(BROWSERLESS_CLIENT, doc, d.size)
     except creator_design_mod.DesignError as e:
         raise HTTPException(400 if "render" not in str(e) else 502, str(e))
@@ -2357,7 +2410,8 @@ def creator_carousel(c: CarouselIn):
         bid, logo = _design_inputs(d)
         if not last:
             d.cta, d.footer = "", ""          # the button and footer belong on the last slide only
-        png, doc, checks = _render_design(d, logo, counter=f"{i + 1}/{n}", swipe=(i == 0))
+        png, doc, checks = _render_design(d, logo, counter=f"{i + 1}/{n}", swipe=(i == 0),
+                                          progress=(i + 1) / n)
         out.append(_save_design(d, bid, png, doc, checks))
         pngs.append(png)
     pdf_url = None

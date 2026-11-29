@@ -71,6 +71,11 @@ const brands: Brand[] = [
   },
 ]
 
+let lessons = [
+  { id: 'l1', title: 'Avoid: too salesy in the first line', body: '', tags: ['reject'], source: 'review', created_at: ago(300) },
+  { id: 'l2', title: 'Short questions in the first line get more replies', body: '', tags: [], source: 'human', created_at: ago(2000) },
+]
+
 let review: ReviewItem[] = [
   {
     key: 'content:1b1f0a62-6d65-4e51-9c3e-1b0e4a7f0001', kind: 'content', id: '1b1f0a62-6d65-4e51-9c3e-1b0e4a7f0001',
@@ -184,6 +189,17 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
   }
   if (p === '/assets') return json(assets.filter((a) => a.status === url.searchParams.get('status')))
   if (p === '/creator/content') return json(content)
+  if (p === '/creator/learning' && method === 'GET') return json(lessons)
+  if (p === '/creator/learning' && method === 'POST') {
+    const b = JSON.parse(String(init?.body ?? '{}'))
+    const note = { id: String(Date.now()), title: b.title, body: '', tags: [], source: 'human', created_at: new Date().toISOString() }
+    lessons = [note, ...lessons]
+    return json({ note }, 201)
+  }
+  if (p.startsWith('/creator/learning/') && method === 'DELETE') {
+    lessons = lessons.filter((n) => n.id !== decodeURIComponent(p.split('/').pop() ?? ''))
+    return json({ deleted: true })
+  }
   if (p === '/creator/autopilot/run') {
     await wait(1200)
     return json({ paused: false, brands: [{ brand: 'Northwind Coffee', outcome: 'skipped', detail: 'daily limit reached' }] })

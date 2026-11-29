@@ -26,6 +26,17 @@ class BrandPlan(BaseModel):
     blackout: list[str] = Field(default_factory=list, max_length=60)
     tier: Literal["local", "free", "paid"] = "free"
     monthly_budget_usd: float = Field(0.0, ge=0, le=1000)
+    # True statements with numbers the writer may use (anything else with a % is refused).
+    facts: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("facts")
+    @classmethod
+    def _facts(cls, v: list[str]) -> list[str]:
+        out = [" ".join(str(f).split()) for f in v if str(f).strip()]
+        for f in out:
+            if len(f) > 160:
+                raise ValueError("each fact must be 160 characters or fewer")
+        return out
 
     @field_validator("pillars")
     @classmethod

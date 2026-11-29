@@ -153,3 +153,19 @@ class DesignV2(unittest.TestCase):
         self.assertEqual(c.calls[0][1]["html"].count("<img "), 2)
         with self.assertRaises(design.DesignError):
             design.pdf_from_pngs(C(False), [b"\x89PNG"], "feed")
+
+
+class Palette(unittest.TestCase):
+    def test_dark_accent_is_lightened_for_text_and_gets_white_button_text(self):
+        p = design.palette("#1a3cff")
+        self.assertEqual(p["on_a"], "#ffffff")
+        self.assertGreaterEqual(design._ratio(design._rgb(p["at"]), design.DARK_BG), 4.5)
+
+    def test_light_accent_keeps_itself_and_dark_button_text(self):
+        p = design.palette("#d9ff3f")
+        self.assertEqual((p["at"], p["on_a"]), ("#d9ff3f", "#0d0f0e"))
+
+    def test_tokens_and_progress_in_html(self):
+        doc = design.build_html("bold", headline="x", accent="#1a3cff", progress=0.5)
+        self.assertIn("--on-a:#ffffff", doc)
+        self.assertIn("class='prog' style='width:50.0%'", doc)

@@ -90,3 +90,9 @@ def test_roundtrip_dump():
 
 def test_facebook_is_a_network():
     assert BrandPlan(networks=["facebook"], buffer_channels={"facebook": "abc"}).networks == ["facebook"]
+
+
+def test_facts_are_kept_and_bounded():
+    assert BrandPlan(facts=["  500 shops  use us ", ""]).facts == ["500 shops use us"]
+    with pytest.raises(ValidationError):
+        BrandPlan(facts=["x" * 161])

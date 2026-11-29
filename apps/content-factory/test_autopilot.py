@@ -338,3 +338,16 @@ class Craft(unittest.TestCase):
         self.assertIn("ONE concrete proof", sysmsg)
         self.assertIn("save or send", sysmsg)
         self.assertIn("No links", sysmsg)
+
+
+class Networks(unittest.TestCase):
+    def test_only_publishable_networks_with_buffer_ids(self):
+        plan = {"networks": ["linkedin", "tiktok", "instagram"], "buffer_channels": {}}
+        self.assertEqual(ap.postable_networks(plan), ["linkedin", "instagram"])
+        plan["buffer_channels"] = {"instagram": "abc"}
+        self.assertEqual(ap.postable_networks(plan), ["instagram"])
+
+    def test_brand_skips_without_a_publishable_network(self):
+        with self.assertRaisesRegex(ap.SkipBrand, "publishable"):
+            ap.check_brand({"autopilot": True, "per_day": 1, "pillars": ["p"], "networks": ["tiktok"]},
+                           today="2026-11-29", made_today=0, waiting=0)

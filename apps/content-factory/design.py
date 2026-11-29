@@ -120,26 +120,27 @@ body{width:%(w)dpx;height:%(h)dpx;background:#0d0f0e;color:#f2efe8;font-family:'
  overflow:hidden;position:relative;-webkit-font-smoothing:antialiased}
 .wrap{position:relative;padding:%(pad)s;height:100%%;display:flex;flex-direction:column}
 .tag{display:inline-flex;gap:12px;align-items:center;font-size:24px;font-weight:600;letter-spacing:.14em;
- text-transform:uppercase;color:var(--a)}
+ text-transform:uppercase;color:var(--at)}
 .tag i{width:12px;height:12px;border-radius:50%%;background:var(--a);box-shadow:0 0 20px var(--a)}
 h1{font-family:'Serif',serif;font-weight:400;line-height:.96;letter-spacing:-.02em;overflow-wrap:break-word;text-wrap:balance}
-h1 em{color:var(--a)}
+h1 em{color:var(--at)}
 p{font-size:36px;line-height:1.35;color:#c9c6bd;max-width:860px;overflow-wrap:break-word;text-wrap:pretty}
 .cards{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:20px}
 .c{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);border-radius:28px;padding:32px}
 .c b{display:block;font-size:64px;font-weight:800;letter-spacing:-.03em}
 .c span{font-size:22px;color:#9a978e}
 .cta{display:flex;justify-content:space-between;align-items:center}
-.btn{background:var(--a);color:#0d0f0e;font-weight:800;font-size:32px;padding:28px 48px;border-radius:999px}
+.btn{background:var(--a);color:var(--on-a);font-weight:800;font-size:32px;padding:28px 48px;border-radius:999px}
 .url{font-size:26px;color:#9a978e}
 .logo{position:absolute;top:%(logo_top)dpx;right:88px;max-width:240px;max-height:96px;z-index:2}
 .count{position:absolute;top:%(logo_top)dpx;left:88px;font-size:24px;font-weight:600;letter-spacing:.08em;color:var(--mut,#9a978e);z-index:2}
-.swipe{position:absolute;right:88px;bottom:%(swipe_bottom)dpx;font-size:28px;font-weight:700;color:var(--a);z-index:2}
+.prog{position:absolute;left:0;top:0;height:8px;background:var(--a);z-index:3}
+.swipe{position:absolute;right:88px;bottom:%(swipe_bottom)dpx;font-size:28px;font-weight:700;color:var(--at);z-index:2}
 """
 
 BOLD_CSS = """
 .glow{position:absolute;width:900px;height:900px;border-radius:50%;filter:blur(120px);opacity:.5}
-.g1{background:var(--a);top:-380px;right:-300px}.g2{background:#2f6bff;bottom:-500px;left:-360px;opacity:.3}
+.g1{background:var(--a);top:-380px;right:-300px}.g2{background:var(--a2);bottom:-500px;left:-360px;opacity:.3}
 .grain{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:4px 4px}
 h1{margin-top:80px} p{margin-top:48px}
 .cards{margin-top:auto}.cta{margin-top:56px}
@@ -166,12 +167,12 @@ MINIMAL_CSS = """
 body{background:#f4f1ea;color:#141414;--mut:#5c5a55}
 p{color:#3d3b37}
 h1{margin-top:auto}
-h1 em{color:inherit;font-style:italic;background:linear-gradient(transparent 62%,var(--a) 62%)}
+h1 em{color:inherit;font-style:italic;background:linear-gradient(transparent 62%,color-mix(in srgb,var(--a) 60%,transparent) 62%)}
 .rule{width:120px;height:8px;background:var(--a);margin-top:40px}
 p{margin-top:36px}
 .c{border-color:rgba(0,0,0,.12);background:rgba(0,0,0,.04)}
 .c span,.url{color:#5c5a55}
-.btn{color:#141414}
+.btn{color:var(--on-a)}
 .cards{margin-top:48px}.cta{margin-top:48px}
 .tag{color:#141414}
 .swipe{color:#141414}
@@ -191,6 +192,48 @@ b.dataset.fit=over()?'overflow':'ok'})();
 </script>"""
 
 
+DARK_BG = (13, 15, 14)        # #0d0f0e
+
+
+def _rgb(hex_: str) -> tuple[int, int, int]:
+    h = hex_.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _hex(rgb) -> str:
+    return "#" + "".join(f"{max(0, min(255, round(c))):02x}" for c in rgb)
+
+
+def _lum(rgb) -> float:
+    def ch(c):
+        c = c / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def _ratio(a, b) -> float:
+    la, lb = _lum(a), _lum(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def palette(accent: str) -> dict:
+    """Readable colour tokens from one brand accent (WCAG contrast, not taste):
+    ``at`` accent used as TEXT on the dark canvas (lightened until >= 4.5:1), ``on_a`` text ON
+    the accent (dark or white, whichever reads better), ``a2`` a second glow tinted from the accent."""
+    a = _rgb(accent)
+    at = a
+    for _ in range(20):
+        if _ratio(at, DARK_BG) >= 4.5:
+            break
+        at = tuple(c + (255 - c) * 0.15 for c in at)
+    on_a = "#0d0f0e" if _ratio(a, DARK_BG) >= _ratio(a, (255, 255, 255)) else "#ffffff"
+    a2 = tuple(c * 0.45 + d * 0.55 for c, d in zip(a, (47, 107, 255)))
+    return {"at": _hex(at), "on_a": on_a, "a2": _hex(a2)}
+
+
 def pick_layout(key: str, has_photo: bool) -> str:
     """Deterministic layout rotation per post (same post -> same layout, the feed still varies)."""
     options = PHOTO_TEMPLATES if has_photo else ("bold", "minimal")
@@ -201,7 +244,7 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
                cta: str = "", footer: str = "", stats: list[list[str]] | None = None,
                accent: str = "#d9ff3f", photo: bytes | None = None, photo_mime: str = "image/png",
                logo: str | None = None, scrim: float = 0.92, counter: str = "",
-               swipe: bool = False) -> str:
+               swipe: bool = False, progress: float | None = None) -> str:
     if template not in TEMPLATES:
         raise DesignError(f"unknown template {template!r}; one of {', '.join(TEMPLATES)}")
     if size not in SIZES:
@@ -231,14 +274,19 @@ def build_html(template: str, size: str = "feed", *, headline: str, body: str = 
         bg = f"<div class='bg' style=\"background-image:url('{src}')\"></div>"
         deco, css = ((bg + "<div class='shade'></div>", PHOTO_CSS) if template == "photo"
                      else (bg + "<div class='panel'></div>", SPLIT_CSS))
+    pal = palette(accent)
     top, right, bottom, left = SAFE_PAD[size]
     fmt = {"w": w, "h": h, "pad": f"{top}px {right}px {bottom}px {left}px",
            "logo_top": max(56, top - 64), "swipe_bottom": max(56, bottom - 72)}
     return ("<!doctype html><html><head><meta charset='utf-8'><style>" + _font_css()
-            + (BASE_CSS % fmt) + css + f"</style></head><body style='--a:{accent};--s:{scrim:.2f}'>"
+            + (BASE_CSS % fmt) + css
+            + f"</style></head><body style='--a:{accent};--at:{pal['at']};--on-a:{pal['on_a']};"
+              f"--a2:{pal['a2']};--s:{scrim:.2f}'>"
             + deco
             + (f"<img class='logo' alt='' src='{logo}'>" if logo and logo.startswith("data:image/png;base64,") else "")
             + (f"<div class='count'>{_e(counter)}</div>" if counter else "")
+            + (f"<div class='prog' style='width:{max(0.0, min(1.0, progress)) * 100:.1f}%'></div>"
+               if progress is not None else "")
             + (f"<div class='wrap' style='padding-top:{int(h * SPLIT_SHARE) + 56}px'>" if template == "split" else "<div class='wrap'>")
             + (f"<div class='tag'><i></i>{_e(tag)}</div>" if tag else "")
             + f"<h1 style='font-size:{head_px}px'>{_headline(headline)}</h1>"

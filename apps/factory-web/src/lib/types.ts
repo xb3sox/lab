@@ -2,6 +2,8 @@
 
 export type Network = 'linkedin' | 'twitter' | 'instagram' | 'facebook' | 'tiktok' | 'youtube' | 'pinterest'
 export const NETWORKS: Network[] = ['linkedin', 'twitter', 'instagram', 'facebook', 'tiktok', 'youtube', 'pinterest']
+/** Networks the lab can publish to on the current Buffer plan (the others need a paid plan). */
+export const PUBLISHABLE: Network[] = ['linkedin', 'twitter', 'instagram', 'facebook']
 export type MixKey = 'design' | 'reel' | 'text'
 export type Mix = Record<MixKey, number>
 
@@ -23,6 +25,7 @@ export interface BrandPlan {
   autopilot: boolean
   dry_run: boolean
   blackout: string[]
+  facts?: string[]
   tier: 'local' | 'free' | 'paid'
   monthly_budget_usd: number
 }
@@ -167,4 +170,13 @@ export interface AutopilotReport {
   paused?: boolean
   skipped?: string
   brands?: { brand: string; outcome: string; detail: string }[]
+}
+
+export interface Learning {
+  id: string
+  title: string
+  body: string
+  tags: string[]
+  source: string
+  created_at: string | null
 }
