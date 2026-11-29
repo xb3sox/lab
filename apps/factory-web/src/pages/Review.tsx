@@ -101,8 +101,8 @@ export function ReviewQueueView({
           })
         }
         setActive((a) => (visibleAt >= 0 && a > visibleAt ? a - 1 : a))
-        toast.success(approve ? `Approved ${name}.` : `Rejected ${name}.`, {
-          description: approve ? DONE_TEXT[item.kind].ok : DONE_TEXT[item.kind].no,
+        toast.success(item.practice ? 'Practice feedback saved.' : approve ? `Approved ${name}.` : `Rejected ${name}.`, {
+          description: item.practice ? undefined : approve ? DONE_TEXT[item.kind].ok : DONE_TEXT[item.kind].no,
         })
       } catch (e) {
         if (isAmbiguous(e)) {
@@ -111,7 +111,7 @@ export function ReviewQueueView({
             description: `${approve ? 'Approving' : 'Rejecting'} ${name} may or may not have gone through. Check the list before trying again.`,
           })
         } else {
-          toast.error(approve ? 'Could not approve it.' : 'Could not reject it.', {
+          toast.error(item.practice ? 'Could not save feedback.' : approve ? 'Could not approve it.' : 'Could not reject it.', {
             description: `${(e as Error).message} It is still in the queue.`,
           })
         }
@@ -142,7 +142,7 @@ export function ReviewQueueView({
         const el = refs.current.get(visible[next]?.key ?? '')
         el?.focus({ preventScroll: true })
         el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-      } else if (k === 'a' && current && !pending[current.key]) {
+      } else if (k === 'a' && current && !current.practice && !pending[current.key]) {
         // Approving can schedule a post, so the shortcut asks first; the Approve button does not.
         e.preventDefault()
         setConfirming(current)

@@ -43,6 +43,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
+import approval
 import jobs
 from db import execute, query, tx, WS
 
@@ -1006,17 +1007,19 @@ def handle_publish(payload: dict) -> dict | None:
         log.info("publish: publication %s was claimed by another worker; skipping", publication_id)
         return None
 
-    adapter = get_publisher()
-    adapter_payload = _adapter_payload(row)
-    if adapter_payload.get("media_files") and not dry_run_enabled() \
-            and isinstance(adapter, BufferPublisher):
-        urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
-        if urls:
-            adapter_payload["image_urls"] = urls      # Buffer fetches them from R2 at publish time
-        else:
-            # No public media (R2 not configured or upload failed): hand the post to the owner.
-            adapter = TelegramHandoff()
     try:
+        if approval.is_practice(row.get("meta")):
+            raise PublishError("Practice drafts cannot be published.", retryable=False)
+        adapter = get_publisher()
+        adapter_payload = _adapter_payload(row)
+        if adapter_payload.get("media_files") and not dry_run_enabled() \
+                and isinstance(adapter, BufferPublisher):
+            urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
+            if urls:
+                adapter_payload["image_urls"] = urls      # Buffer fetches them from R2 at publish time
+            else:
+                # No public media (R2 not configured or upload failed): hand the post to the owner.
+                adapter = TelegramHandoff()
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:

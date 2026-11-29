@@ -59,10 +59,15 @@ class Callback(Base):
         tg._record_reason_reply(reply, record, self.call)
         record.assert_not_called()
         reply["reply_to_message"]["text"] = prompt
-        call = mock.Mock(side_effect=lambda method, *args: [{"update_id": 1, "message": reply}]
-                         if method == "getUpdates" else {})
-        tg.Poller(decide, call=call, record_reason=record).once(timeout=0)
+        practice = {**reply, "text": "Too long", "reply_to_message": {
+            "from": {"is_bot": True}, "text": tg.REASON_PROMPT + tg.sign("n", CID, TOKEN),
+        }}
+        updates = [{"update_id": 1, "message": reply}, {"update_id": 2, "message": practice}]
+        call = mock.Mock(side_effect=lambda method, *args: updates if method == "getUpdates" else {})
+        feedback = mock.Mock()
+        tg.Poller(decide, call=call, record_reason=record, feedback=feedback).once(timeout=0)
         record.assert_called_once_with(approval_id, "Too formal")
+        feedback.assert_called_once_with(CID, False, "Too long")
 
     def test_owner_approves(self):
         seen = []
@@ -93,6 +98,28 @@ class Callback(Base):
 
 
 class SendAndPoll(Base):
+    def test_practice_preview_and_reason_never_call_approval(self):
+        tg.send_for_approval(CID, brand="b", network="x", title="t", text="s",
+                             practice=True, call=self.call)
+        markup = self.calls[0][1]["reply_markup"]["inline_keyboard"][0]
+        self.assertEqual([button["text"] for button in markup], ["👍", "👎"])
+        decide = mock.Mock()
+        feedback = mock.Mock()
+        result = tg.handle_callback(self.cq(markup[1]["callback_data"]), decide=decide,
+                                    feedback=feedback, call=self.call)
+        self.assertEqual(result, "reason_requested")
+        feedback.assert_not_called()
+        prompt = next(fields["text"] for method, fields in self.calls[1:] if method == "sendMessage")
+        poller = tg.Poller(decide, call=self.call, feedback=feedback)
+        reply = {"text": "Too formal", "chat": {"id": int(OWNER)}, "from": {"id": 999},
+                 "reply_to_message": {"text": prompt, "from": {"is_bot": True}}}
+        poller._feedback_reply(reply)
+        feedback.assert_not_called()
+        reply["from"]["id"] = int(OWNER)
+        poller._feedback_reply(reply)
+        feedback.assert_called_once_with(CID, False, "Too formal")
+        decide.assert_not_called()
+
     def test_text_preview_has_buttons(self):
         tg.send_for_approval(CID, brand="b", network="x", title="t", text="s", call=self.call)
         method, fields = self.calls[0]

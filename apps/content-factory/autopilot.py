@@ -473,7 +473,8 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
             stats = query("""
                 SELECT count(*) FILTER (WHERE (cv.meta->>'autopilot')::boolean
                                           AND (cv.created_at AT TIME ZONE %s)::date = %s) AS made_today,
-                       count(*) FILTER (WHERE cv.status = 'ideation' OR """ + awaiting_decision("cv") + """) AS waiting
+                       count(*) FILTER (WHERE cv.meta->'dry_run' IS DISTINCT FROM 'true'::jsonb
+                           AND """ + awaiting_decision("cv") + """) AS waiting
                   FROM content_version cv WHERE cv.brand_id = %s""", (tzname, today, b["id"]))[0]
             check_brand(plan, today=today, made_today=int(stats["made_today"] or 0),
                         waiting=int(stats["waiting"] or 0))

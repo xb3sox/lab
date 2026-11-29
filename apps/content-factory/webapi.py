@@ -31,12 +31,17 @@ LIST_LIMIT = 200
 ACTIVITY_LIMIT = 12
 _VIDEO_EXT = (".mp4", ".webm", ".mov")
 
-_REVIEW_CONTENT_SQL = """
+_REVIEWABLE_CONTENT = f"""(
+    ({awaiting_decision("cv")} AND cv.meta->'dry_run' IS DISTINCT FROM 'true'::jsonb)
+    OR (cv.status IN ('ideation', 'review') AND cv.meta->'dry_run' = 'true'::jsonb
+        AND cv.meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb)
+)"""
+_REVIEW_CONTENT_SQL = f"""
 select cv.id::text as id, cv.title, cv.script, cv.channel, cv.asset_ids, cv.meta, cv.created_at,
        b.name as brand
   from content_version cv
   left join brand b on b.id = cv.brand_id
- where cv.workspace_id = %s::uuid and """ + awaiting_decision("cv") + """
+ where cv.workspace_id = %s::uuid and {_REVIEWABLE_CONTENT}
  order by cv.created_at desc, cv.id
  limit 200
 """
@@ -83,7 +88,7 @@ select (select count(*)::int from asset a where a.status = 'pending'
 """
 _CONTENT_WAITING_SQL = (
     "select count(*)::int as n from content_version cv "
-    "where cv.workspace_id = %s::uuid and " + awaiting_decision("cv")
+    f"where cv.workspace_id = %s::uuid and {_REVIEWABLE_CONTENT}"
 )
 _ACTIVITY_RUNS_SQL = """
 select r.at, b.name as brand, r.outcome, r.detail
@@ -222,6 +227,7 @@ def review_queue() -> dict:
         items.append({
             "key": f"content:{row.get('id')}",
             "kind": "content",
+            "practice": meta.get("dry_run") is True,
             "id": str(row.get("id") or ""),
             "brand": row.get("brand"),
             "title": _text(row.get("title"), 200),

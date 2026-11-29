@@ -86,7 +86,9 @@ WHERE workspace_id = %s::uuid AND id = %s::uuid
 
 SELECT_APPROVAL_FOR_UPDATE_SQL = """
 SELECT id, workspace_id, content_version_id, status, snapshot_sha256,
-       expires_at, decided_by, note, approved_at
+       expires_at, decided_by, note, approved_at,
+       EXISTS (SELECT 1 FROM content_version cv WHERE cv.id = approval.content_version_id
+               AND cv.workspace_id = approval.workspace_id AND cv.meta->'dry_run' = 'true'::jsonb) AS practice
 FROM approval
 WHERE workspace_id = %s::uuid AND id = %s::uuid
 FOR UPDATE
@@ -341,7 +343,10 @@ def request_approval(
     content_id = _uuid_text(content_version_id, "content_version_id")
     ttl = _ttl_minutes(ttl_minutes)
 
-    content = _content_from_row(_content_row(content_id), due_at=due_at)
+    row = _content_row(content_id)
+    if is_practice(row.get("meta")):
+        raise ValueError("Practice drafts only accept feedback.")
+    content = _content_from_row(row, due_at=due_at)
     digest = snapshot_sha256(content)
 
     inserted = query(WS, INSERT_APPROVAL_SQL, (WS, content_id, digest, ttl))
@@ -382,6 +387,8 @@ def decide(
         row = cur.fetchone()
         if row is None:
             raise ValueError(f"approval {target} was not found in this workspace")
+        if row.get("practice"):
+            raise ValueError("Practice drafts only accept feedback.")
         status = str(dict(row).get("status") or "")
         if status != "pending":
             raise ValueError(
@@ -472,7 +479,7 @@ def is_valid(approval_id: str) -> bool:
         if content_id is None:
             return False
         content_rows = query(WS, SELECT_CONTENT_SQL, (WS, str(content_id)))
-        if not content_rows:
+        if not content_rows or is_practice(content_rows[0].get("meta")):
             return False
         expected = snapshot_sha256(_content_from_row(dict(content_rows[0])))
     except Exception as error:  # noqa: BLE001 - the gate answers, it never explodes
@@ -480,6 +487,37 @@ def is_valid(approval_id: str) -> bool:
         return False
 
     return hmac.compare_digest(stored, expected)
+
+
+def is_practice(meta) -> bool:
+    return _meta(meta).get("dry_run") is True
+
+
+def practice_feedback(content_version_id: str, liked: bool, reason: str = "") -> None:
+    """Archive a practice draft and record its lesson in the same transaction."""
+    cid = _uuid_text(content_version_id, "content_version_id")
+    reason = " ".join(reason.split())
+    if not liked and not reason:
+        raise ValueError("Give a reason for the thumbs down.")
+    if len(reason) > 500 or "\x00" in reason:
+        raise ValueError("Use a reason of at most 500 characters without control characters.")
+    rows = query(WS, """
+        WITH reviewed AS (
+            UPDATE content_version SET status = 'archived', updated_at = now(),
+                meta = meta || '{"practice_reviewed": true}'::jsonb
+            WHERE workspace_id = %s::uuid AND id = %s::uuid
+              AND status IN ('ideation', 'review') AND meta->'dry_run' = 'true'::jsonb
+              AND meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb
+            RETURNING workspace_id, id, title
+        )
+        INSERT INTO learning_note (workspace_id, content_version_id, title, body, source)
+        SELECT workspace_id, id, CASE WHEN %s THEN left('Keep: ' || title, 200)
+                                     ELSE left('Avoid: ' || %s, 200) END,
+               %s, 'human' FROM reviewed
+        RETURNING id
+    """, (WS, cid, liked, reason, reason))
+    if not rows:
+        raise ValueError("This practice draft is no longer awaiting feedback.")
 
 
 def expire_stale() -> int:

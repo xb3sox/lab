@@ -4,7 +4,7 @@ from typing import Literal
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 import httpx
 import datetime as dt
 import asyncio
@@ -828,6 +828,14 @@ def _swap_asset(cid: str, old_id: int, new_id: int) -> None:
 
 
 def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
+    image = None
+    try:
+        image = _autopilot_visuals(cid, brand, fmt, post)
+    finally:
+        _tg_offer(cid, brand, post, image)
+
+
+def _autopilot_visuals(cid: str, brand: dict, fmt: str, post: dict):
     """Visuals for one autopilot post, chosen by format and network:
     design on LinkedIn/Instagram -> carousel (PNG slides + LinkedIn PDF); design elsewhere -> one
     image in a rotated layout; reel -> a 9:16 design (caption-safe) rendered to a story MP4."""
@@ -876,7 +884,7 @@ def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
         except Exception as exc:
             _step_failed("autopilot.reel_render", exc)
     # No caption call here: meta.copy is outside the approved snapshot, so it is never posted.
-    _tg_offer(cid, brand, post, image)
+    return image
 
 
 def quality_note(q) -> str:
@@ -891,17 +899,22 @@ def quality_note(q) -> str:
 
 
 def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
-    """Real (not dry-run) posts in review get Approve/Reject buttons on the owner's Telegram."""
+    """Offer the owner feedback or approval according to the draft's mode."""
     if not creator_tg.enabled():
         return
-    rows = creator_db.query(creator_db.WS, "select status, channel from content_version "
-                            "where workspace_id = %s::uuid and id = %s::uuid", (creator_db.WS, cid))
-    if not rows or rows[0]["status"] != "review":
+    rows = creator_db.query(creator_db.WS, "select status, channel, meta from content_version "
+                            "where workspace_id = %s::uuid and id = %s::uuid "
+                            "and meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb",
+                            (creator_db.WS, cid))
+    if not rows:
+        return
+    practice = creator_approval.is_practice(rows[0].get("meta"))
+    if rows[0]["status"] not in (("ideation", "review") if practice else ("review",)):
         return
     try:
         creator_tg.send_for_approval(cid, brand=brand["name"], network=rows[0]["channel"] or "",
                                      title=post["title"], text=(post.get("script") or "")[:700], image=image,
-                                     note=quality_note(post.get("quality")))
+                                     note=quality_note(post.get("quality")), practice=practice)
     except Exception:
         pass  # /review still works; Telegram is a shortcut
 
@@ -916,7 +929,24 @@ def _tg_decide(cid: str, approved: bool) -> str:
 
 def _start_tg_poller() -> None:
     if creator_tg.enabled():
-        creator_tg.Poller(_tg_decide, record_reason=creator_approval.record_telegram_reject_reason).start()
+        creator_tg.Poller(
+            _tg_decide, feedback=creator_approval.practice_feedback,
+            record_reason=creator_approval.record_telegram_reject_reason,
+        ).start()
+
+
+class PracticeFeedbackIn(BaseModel):
+    liked: StrictBool
+    reason: str = Field(default="", max_length=500)
+
+
+@app.post("/creator/practice-feedback/{content_version_id}")
+def record_practice_feedback(content_version_id: str, feedback: PracticeFeedbackIn):
+    try:
+        creator_approval.practice_feedback(content_version_id, feedback.liked, feedback.reason)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"status": "recorded"}
 
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:

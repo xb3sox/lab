@@ -23,6 +23,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
+from unittest import mock
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -771,6 +772,14 @@ class TestBufferTransport(PublisherTestCase):
 
 
 class TestHandlePublish(PublisherTestCase):
+    def test_practice_draft_cannot_publish_even_if_a_job_exists(self):
+        self.load_row(publication_row(meta={"dry_run": True}))
+        with mock.patch.object(publisher, "get_publisher") as get_publisher:
+            with self.assertRaisesRegex(publisher.PublishError, "Practice drafts cannot be published"):
+                publisher.handle_publish({"publication_id": PUB_ID})
+        get_publisher.assert_not_called()
+        self.assertNoNetwork()
+
     def load_row(self, row):
         self.fake_db.rows = [[row]]
 

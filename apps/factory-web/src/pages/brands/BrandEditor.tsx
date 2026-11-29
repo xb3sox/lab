@@ -222,7 +222,7 @@ export function BrandEditor({
                     {!f.autopilot
                       ? 'Off: autopilot makes nothing for this brand.'
                       : f.dry_run
-                        ? `Test run: makes up to ${f.per_day || 0} draft${f.per_day === 1 ? '' : 's'} a day that stay here as ideas. Nothing reaches Review or any channel.`
+                        ? `Test run: makes up to ${f.per_day || 0} practice draft${f.per_day === 1 ? '' : 's'} a day for feedback in Review and Telegram. Practice drafts are never published.`
                         : `On: makes up to ${f.per_day || 0} post${f.per_day === 1 ? '' : 's'} a day. Each one waits for you in Review; nothing posts until you approve it.`}
                   </p>
                 </div>

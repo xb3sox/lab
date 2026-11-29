@@ -55,6 +55,7 @@ export interface Media {
 export type ReviewKind = 'content' | 'asset' | 'draft'
 
 export interface ReviewItem {
+  practice?: boolean
   key: string
   kind: ReviewKind
   id: string

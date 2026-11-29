@@ -126,7 +126,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               {item.autopilot && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>Auto-drafted</span>
+                  <span>{item.practice ? 'Practice draft' : 'Auto-drafted'}</span>
                 </>
               )}
               {item.quality && (
@@ -160,9 +160,9 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               </p>
             )}
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-              <Button onClick={onApprove} disabled={!!pending} className="min-w-28" aria-keyshortcuts="a">
-                {pending === 'approve' ? <Spinner role={undefined} aria-hidden="true" /> : <Check />}
-                {pending === 'approve' ? 'Approving…' : 'Approve'}
+              <Button onClick={onApprove} disabled={!!pending} className="min-w-28" aria-keyshortcuts={item.practice ? undefined : 'a'}>
+                {pending === 'approve' ? <Spinner role={undefined} aria-hidden="true" /> : item.practice ? null : <Check />}
+                {item.practice ? '👍 Thumbs up' : pending === 'approve' ? 'Approving…' : 'Approve'}
               </Button>
               <Popover
                 open={rejectOpen}
@@ -178,21 +178,22 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                     aria-keyshortcuts="r"
                     className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/50"
                   >
-                    {pending === 'reject' ? <Spinner role={undefined} aria-hidden="true" /> : <X />}
-                    {pending === 'reject' ? 'Rejecting…' : 'Reject'}
+                    {pending === 'reject' ? <Spinner role={undefined} aria-hidden="true" /> : item.practice ? null : <X />}
+                    {item.practice ? '👎 Thumbs down' : pending === 'reject' ? 'Rejecting…' : 'Reject'}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-80">
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
+                      if (item.practice && !note.trim()) return
                       onReject(note.trim())
                       setNote('')
                     }}
                     className="grid gap-3"
                   >
                     <div className="grid gap-1.5">
-                      <Label htmlFor={`${titleId}-note`}>Why not? (optional)</Label>
+                      <Label htmlFor={`${titleId}-note`}>{item.practice ? 'Why not?' : 'Why not? (optional)'}</Label>
                       <Input
                         id={`${titleId}-note`}
                         value={note}
@@ -201,14 +202,14 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                         placeholder="Off brand, wrong tone…"
                         autoFocus
                       />
-                      <p className="text-xs text-muted-foreground">Rejected posts never go out.</p>
+                      <p className="text-xs text-muted-foreground">{item.practice ? 'Your reason is saved as an Avoid lesson.' : 'Rejected posts never go out.'}</p>
                     </div>
                     <div className="flex justify-end gap-2">
                       <Button type="button" variant="ghost" onClick={() => onRejectOpenChange(false)}>
                         Cancel
                       </Button>
-                      <Button type="submit" variant="destructive">
-                        Reject
+                      <Button type="submit" variant="destructive" disabled={item.practice && !note.trim()}>
+                        {item.practice ? 'Save feedback' : 'Reject'}
                       </Button>
                     </div>
                   </form>
