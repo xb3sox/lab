@@ -36,6 +36,42 @@ model_list:
       model: gemini/gemini-2.5-pro
       api_key: os.environ/GEMINI_API_KEY
 
+  # free cloud tiers ($0; each needs a FREE key the owner creates, passed as ${VAR}).
+  # A missing key just fails over to the next model (router_settings.fallbacks).
+  - model_name: zai-flash            # z.ai GLM-4.7-Flash: $0 on z.ai's pricing page
+    litellm_params:
+      model: openai/glm-4.7-flash
+      api_base: https://api.z.ai/api/paas/v4
+      api_key: os.environ/ZAI_API_KEY
+
+  - model_name: groq-oss             # Groq free plan: ~1k req/day, 200k tokens/day
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: openrouter-free      # OpenRouter :free models: 50 req/day without credits
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free   # must keep the :free suffix (no :free = billed)
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: vision               # z.ai GLM-4.6V-Flash: free vision model (design critic, flags only)
+    litellm_params:
+      model: openai/glm-4.6v-flash
+      api_base: https://api.z.ai/api/paas/v4
+      api_key: os.environ/ZAI_API_KEY
+
+  # role aliases used by content-factory autopilot (AUTOPILOT_MODEL / AUTOPILOT_JUDGE_MODEL)
+  - model_name: writer
+    litellm_params:
+      model: openai/glm-4.7-flash
+      api_base: https://api.z.ai/api/paas/v4
+      api_key: os.environ/ZAI_API_KEY
+
+  - model_name: judge
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
   - model_name: embed
     litellm_params:
       model: ollama/qwen3-embedding:0.6b
@@ -46,6 +82,10 @@ router_settings:
     - deepseek-chat: [gemini-flash]
     - deepseek-reasoner: [gemini-pro]
     - local: [gemini-flash]
+    - writer: [openrouter-free, local-fast]
+    - judge: [zai-flash, local-fast]
+    - zai-flash: [openrouter-free, local-fast]
+    - groq-oss: [local-fast]
 
 litellm_settings:
   drop_params: true

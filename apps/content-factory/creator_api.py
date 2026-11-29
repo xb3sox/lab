@@ -60,6 +60,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from db import WS, query
+from stage import stage_sql
 
 router = APIRouter()
 log = logging.getLogger("creator_api")
@@ -107,11 +108,11 @@ WHERE workspace_id = %s::uuid AND id = %s::uuid
 """
 
 LIST_CONTENT_SQL = """
-SELECT id, brand_id, title, script, channel, status, version, asset_ids,
-       created_at, updated_at
-FROM content_version
-WHERE workspace_id = %s::uuid
-ORDER BY created_at DESC, id DESC
+SELECT cv.id, cv.brand_id, cv.title, cv.script, cv.channel, """ + stage_sql("cv") + """ AS status,
+       cv.version, cv.asset_ids, cv.created_at, cv.updated_at
+FROM content_version cv
+WHERE cv.workspace_id = %s::uuid
+ORDER BY cv.created_at DESC, cv.id DESC
 LIMIT 50
 """
 

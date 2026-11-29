@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 
 import creator_ui
 from db import WS, query
+from stage import awaiting_decision
 
 router = APIRouter()
 
@@ -30,10 +31,10 @@ LIST_LIMIT = 200
 ACTIVITY_LIMIT = 12
 _VIDEO_EXT = (".mp4", ".webm", ".mov")
 
-_REVIEWABLE_CONTENT = """(
-    (status = 'review' AND meta->'dry_run' IS DISTINCT FROM 'true'::jsonb)
-    OR (status IN ('ideation', 'review') AND meta->'dry_run' = 'true'::jsonb
-        AND meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb)
+_REVIEWABLE_CONTENT = f"""(
+    ({awaiting_decision("cv")} AND cv.meta->'dry_run' IS DISTINCT FROM 'true'::jsonb)
+    OR (cv.status IN ('ideation', 'review') AND cv.meta->'dry_run' = 'true'::jsonb
+        AND cv.meta->'practice_reviewed' IS DISTINCT FROM 'true'::jsonb)
 )"""
 _REVIEW_CONTENT_SQL = f"""
 select cv.id::text as id, cv.title, cv.script, cv.channel, cv.asset_ids, cv.meta, cv.created_at,
@@ -75,7 +76,7 @@ _REVIEW_DRAFTS_COUNT_SQL = "select count(*)::int as n from draft where status = 
 _BRANDS_SQL = """
 select b.id, b.name, b.plan, b.kit,
        (select count(*)::int from content_version cv
-         where cv.workspace_id = %s::uuid and cv.brand_id = b.id and cv.status = 'review') as waiting
+         where cv.workspace_id = %s::uuid and cv.brand_id = b.id and """ + awaiting_decision("cv") + """) as waiting
   from brand b
  order by b.name, b.id
 """
@@ -86,8 +87,8 @@ select (select count(*)::int from asset a where a.status = 'pending'
      + (select count(*)::int from draft where status = 'pending') as n
 """
 _CONTENT_WAITING_SQL = (
-    "select count(*)::int as n from content_version "
-    f"where workspace_id = %s::uuid and {_REVIEWABLE_CONTENT}"
+    "select count(*)::int as n from content_version cv "
+    f"where cv.workspace_id = %s::uuid and {_REVIEWABLE_CONTENT}"
 )
 _ACTIVITY_RUNS_SQL = """
 select r.at, b.name as brand, r.outcome, r.detail
@@ -141,6 +142,21 @@ def _iso(value: Any) -> str | None:
 
 def _text(value: Any, limit: int = 8000) -> str:
     return ("" if value is None else str(value))[:limit]
+
+
+def _quality(value: Any) -> dict | None:
+    """Autopilot editor score from content meta: {"score": float, "fix": str} or None."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        score = float(value.get("score"))
+    except (TypeError, ValueError):
+        return None
+    design = value.get("design")
+    out = {"score": round(max(0.0, min(10.0, score)), 1), "fix": _text(value.get("fix"), 200)}
+    if isinstance(design, list) and design:
+        out["design"] = [_text(x, 40) for x in design[:6]]
+    return out
 
 
 def _int(value: Any) -> int | None:
@@ -220,6 +236,7 @@ def review_queue() -> dict:
             "format": "design" if media else (fmt if fmt in ("reel", "text", "design") else "text"),
             "media": media,
             "autopilot": bool(meta.get("autopilot")),
+            "quality": _quality(meta.get("quality")),
             "created_at": _iso(row.get("created_at")),
         })
 

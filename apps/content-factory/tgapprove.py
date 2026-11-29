@@ -47,6 +47,17 @@ def enabled() -> bool:
     return bool(_token() and _owner()) and (os.environ.get("TELEGRAM_APPROVE") or "1").strip() != "0"
 
 
+def notify(text: str, call: Callable | None = None) -> bool:
+    """Plain owner alert (no buttons). False when Telegram is not configured or the send failed."""
+    if not (_token() and _owner()):
+        return False
+    try:
+        (call or _call)("sendMessage", {"chat_id": _owner(), "text": " ".join(str(text).split())[:1000]})
+        return True
+    except Exception:
+        return False
+
+
 # ------------------------------------------------------------------ signing (pure)
 def _key(token: str) -> bytes:
     return hashlib.sha256(b"tgapprove|" + token.encode()).digest()
@@ -108,11 +119,16 @@ def _call(method: str, fields: dict, file: Path | None = None, timeout: float = 
 
 # ------------------------------------------------------------------ send
 def send_for_approval(cid: str, *, brand: str, network: str, title: str, text: str,
-                      image: Path | None = None, practice: bool = False, call: Callable = _call) -> str:
-    """Post the preview with Approve/Reject buttons to the owner. Returns the message id."""
+                      image: Path | None = None, call: Callable = _call, note: str = "", practice: bool = False) -> str:
+    """Post the preview with Approve/Reject buttons to the owner. Returns the message id.
+
+    ``note`` (e.g. the editor score) goes on its own line under the header."""
     tok = _token()
     status = "practice draft · feedback only" if practice else "waiting for review"
-    caption = f"[{brand} → {network}] {status}\n\n{title}\n\n{text}"
+    head = f"[{brand} → {network}] {status}"
+    if note:
+        head += "\n" + " ".join(str(note).split())[:300]
+    caption = f"{head}\n\n{title}\n\n{text}"
     markup = keyboard(cid, tok, practice=practice)
     if image is not None and image.is_file():
         res = call("sendPhoto", {"chat_id": _owner(), "caption": caption[:1024],

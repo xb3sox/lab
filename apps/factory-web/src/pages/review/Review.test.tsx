@@ -190,7 +190,7 @@ describe('ReviewQueueView', () => {
 
   it('says when more is waiting than listed', () => {
     render(<Harness initial={ITEMS} extra={{ total: 450, hasMore: true }} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Showing 3 of 450')
+    expect(screen.getByText(/Showing 3 of 450/)).toBeInTheDocument()
   })
 
   it('never says "All clear" when a source failed to load', () => {
@@ -198,12 +198,23 @@ describe('ReviewQueueView', () => {
     expect(screen.queryByRole('heading', { name: 'All clear' })).not.toBeInTheDocument()
   })
 
-  it('filters with tabs', async () => {
-    render(<Harness />)
-    await userEvent.click(screen.getByRole('tab', { name: /text/i }))
+  it('filters by brand with tabs, only when there are 2+ brands', async () => {
+    const { unmount } = render(<Harness />)
+    await userEvent.click(screen.getByRole('tab', { name: /beta/i }))
     expect(titles()).toEqual(['Second text'])
     await userEvent.click(screen.getByRole('tab', { name: /acme/i }))
     expect(titles()).toEqual(['First post', 'Third image'])
+    unmount()
+    render(<Harness initial={ITEMS.filter((i) => i.brand === 'Acme')} />)
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+  })
+
+  it('moves focus to the next card after a decision', async () => {
+    vi.spyOn(api, 'decide').mockResolvedValue({ status: 'approved' })
+    render(<Harness />)
+    const first = screen.getByRole('article', { name: /first post/i })
+    await userEvent.click(within(first).getByRole('button', { name: /^approve$/i }))
+    await waitFor(() => expect(screen.getByRole('article', { name: /second text/i })).toHaveFocus())
   })
 
   it('shows a friendly empty state', () => {

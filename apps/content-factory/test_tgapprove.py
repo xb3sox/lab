@@ -98,6 +98,19 @@ class SendAndPoll(Base):
         self.assertEqual(fields["chat_id"], OWNER)
         self.assertEqual(len(fields["reply_markup"]["inline_keyboard"][0]), 2)
 
+    def test_note_goes_under_the_header(self):
+        tg.send_for_approval(CID, brand="b", network="x", title="t", text="s", call=self.call,
+                             note="Editor score 6.5/10 · fix: sharper hook")
+        text = self.calls[0][1]["text"]
+        self.assertTrue(text.splitlines()[1].startswith("Editor score 6.5/10"))
+
+    def test_notify_sends_plain_owner_alert(self):
+        self.assertTrue(tg.notify("Autopilot  failed\nfor every brand", call=self.call))
+        method, fields = self.calls[-1]
+        self.assertEqual(method, "sendMessage")
+        self.assertEqual(fields["chat_id"], OWNER)
+        self.assertEqual(fields["text"], "Autopilot failed for every brand")
+
     def test_poller_advances_offset_and_ignores_other_updates(self):
         seen = []
         batch = [{"update_id": 10, "callback_query": self.cq(tg.sign("r", CID, TOKEN))},

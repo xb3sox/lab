@@ -97,6 +97,16 @@ def _attach_brand(asset_id: int, brand_id: int) -> None:
         log.info("photos: brand tag failed (%s)", type(error).__name__)
 
 
+def pick_stock(rows: list[dict]) -> dict:
+    """Among the results: prefer portrait/square photos whose short side is >= 1080 px
+    (sharp at 1080x1350), then the largest short side; ties keep the provider's order."""
+    def score(r):
+        w, h = int(r.get("width") or 0), int(r.get("height") or 0)
+        short = min(w, h)
+        return (short >= 1080, h >= w, short)
+    return max(rows, key=score) if rows else rows[0]
+
+
 # --------------------------------------------------------------------------- lanes
 # A lane is ``fn(query, brand_id, now, cooldowns) -> dict | None``.
 def _lane_stock(query: str, brand_id: int, now: float,
@@ -108,7 +118,8 @@ def _lane_stock(query: str, brand_id: int, now: float,
             rows = stock.search(provider, query, "photo", _STOCK_PER_PAGE)
             if not rows:
                 continue
-            imported = stock.import_asset(provider, {**rows[0], "query": query})
+            best = pick_stock(rows)
+            imported = stock.import_asset(provider, {**best, "query": query})
         except stock.StockUnavailable:
             continue  # no key for this provider: not an error, just not on the ladder
         except stock.StockError as error:
@@ -118,7 +129,7 @@ def _lane_stock(query: str, brand_id: int, now: float,
             continue
         _attach_brand(imported["asset_id"], brand_id)
         return {"asset_id": imported["asset_id"], "source": provider,
-                "licence": imported["licence"], "credit": _credit(rows[0])}
+                "licence": imported["licence"], "credit": _credit(best)}
     return None
 
 
