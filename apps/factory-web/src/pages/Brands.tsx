@@ -14,7 +14,7 @@ import { BrandEditor } from './brands/BrandEditor'
 
 function autopilotLabel(b: Brand): { text: string; cls: string } {
   if (!b.plan?.autopilot) return { text: 'Autopilot off', cls: 'text-muted-foreground' }
-  if (b.plan.dry_run ?? true) return { text: 'Practice mode', cls: 'text-warning' }
+  if (b.plan.dry_run ?? true) return { text: 'Test run', cls: 'text-warning' }
   return { text: 'Autopilot on', cls: 'text-brand-ink' }
 }
 
@@ -35,8 +35,8 @@ function BrandRow({ brand, onEdit }: { brand: Brand; onEdit: () => void }) {
           aria-hidden="true"
         />
         <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold tracking-tight">{brand.name}</h2>
-          <p className="truncate text-[13px] text-muted-foreground">{brand.tone || 'No voice set'}</p>
+          <h2 className="truncate text-title font-semibold tracking-tight">{brand.name}</h2>
+          <p className="truncate text-meta text-muted-foreground">{brand.tone || 'No voice set'}</p>
         </div>
       </div>
       <p className="min-w-0 text-xs text-muted-foreground md:pl-0 pl-6.5">

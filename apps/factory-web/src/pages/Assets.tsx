@@ -1,17 +1,23 @@
 import { useState } from 'react'
-import { Boxes, Film } from 'lucide-react'
+import { Link, Navigate } from 'react-router'
+import { Boxes, Film, Palette } from 'lucide-react'
 import { api } from '@/lib/api'
-import { useResource, useTitle } from '@/lib/hooks'
+import { useResource } from '@/lib/hooks'
 import type { AssetRow } from '@/lib/types'
-import { Page, TopBar } from '@/components/layout/AppShell'
 import { BrandBadge, EmptyState, ErrorState } from '@/components/common'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type Status = AssetRow['status']
-const LABEL: Record<Status, string> = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected' }
+const LABEL: Record<Status, string> = { approved: 'Ready to use', pending: 'Waiting', rejected: 'Rejected' }
+const EMPTY: Record<Status, string> = {
+  approved: 'No designs ready to use yet',
+  pending: 'Nothing waiting for review',
+  rejected: 'Nothing rejected',
+}
 const VIDEO = /\.(mp4|webm|mov)$/i
 
 function describe(prompt: string): string {
@@ -26,18 +32,27 @@ function AssetTable({ status }: { status: Status }) {
   if (loading && !data) return <Skeleton className="h-80 rounded-xl" />
   if (!data?.length) {
     return (
-      <EmptyState icon={Boxes} title={`No ${LABEL[status].toLowerCase()} images`}>
+      <EmptyState
+        icon={Boxes}
+        title={EMPTY[status]}
+        action={
+          <Button variant="outline" asChild>
+            <Link to="/design">
+              <Palette /> Make a design
+            </Link>
+          </Button>
+        }
+      >
         Designs and generated images show up here.
       </EmptyState>
     )
   }
   return (
-    <Card className="gap-0 overflow-hidden py-0 shadow-none">
+    <Card className="gap-0 overflow-hidden py-0">
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead className="w-20 pl-4">Preview</TableHead>
-            <TableHead className="w-20">Number</TableHead>
             <TableHead>Brand</TableHead>
             <TableHead className="hidden md:table-cell">What it is</TableHead>
           </TableRow>
@@ -54,7 +69,6 @@ function AssetTable({ status }: { status: Status }) {
                   )}
                 </a>
               </TableCell>
-              <TableCell className="font-medium tabular-nums">#{a.id}</TableCell>
               <TableCell><BrandBadge name={a.brand} /></TableCell>
               <TableCell className="hidden max-w-md truncate text-muted-foreground md:table-cell" title={a.prompt}>
                 {describe(a.prompt)}
@@ -67,22 +81,24 @@ function AssetTable({ status }: { status: Status }) {
   )
 }
 
-export default function AssetsPage() {
-  useTitle('Assets')
+/** "Past designs" view inside Create: every image and design, by review status. */
+export function PastDesigns() {
   const [status, setStatus] = useState<Status>('approved')
   return (
     <>
-      <TopBar title="Assets" subtitle="Every image and design the factory has made." />
-      <Page>
-        <Tabs value={status} onValueChange={(v) => setStatus(v as Status)} className="mb-5">
-          <TabsList aria-label="Show">
-            {(['approved', 'pending', 'rejected'] as Status[]).map((s) => (
-              <TabsTrigger key={s} value={s}>{LABEL[s]}</TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <AssetTable key={status} status={status} />
-      </Page>
+      <Tabs value={status} onValueChange={(v) => setStatus(v as Status)} className="mb-5">
+        <TabsList variant="line" aria-label="Show">
+          {(['approved', 'pending', 'rejected'] as Status[]).map((s) => (
+            <TabsTrigger key={s} value={s}>{LABEL[s]}</TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <AssetTable key={status} status={status} />
     </>
   )
+}
+
+/** Old address: Assets now lives in Create → Past designs. */
+export default function AssetsPage() {
+  return <Navigate to="/design?view=past" replace />
 }

@@ -34,7 +34,7 @@ export function Field({
       <Label htmlFor={id}>{label}</Label>
       {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
       {error && (
-        <p id={errId} className="text-[13px] font-medium text-destructive">
+        <p id={errId} className="text-meta font-medium text-destructive">
           {error}
         </p>
       )}
@@ -83,7 +83,7 @@ export function TagInput({
     >
       <ul className="contents" aria-label="Topics">
         {value.map((t) => (
-          <li key={t} className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary pr-0.5 pl-2 text-[13px] font-medium">
+          <li key={t} className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary pr-0.5 pl-2 text-meta font-medium">
             {t}
             <button
               type="button"
@@ -120,9 +120,27 @@ export function TagInput({
   )
 }
 
-export function NetworkChips({ value, onChange, labelledBy }: { value: Network[]; onChange: (v: Network[]) => void; labelledBy: string }) {
+export function NetworkChips({
+  value,
+  onChange,
+  labelledBy,
+  describedBy,
+  invalid,
+}: {
+  value: Network[]
+  onChange: (v: Network[]) => void
+  labelledBy: string
+  describedBy?: string
+  invalid?: boolean
+}) {
   return (
-    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      data-invalid={invalid || undefined}
+      className="flex flex-wrap gap-2"
+    >
       {NETWORKS.map((n) => {
         const on = value.includes(n)
         return (
@@ -132,7 +150,7 @@ export function NetworkChips({ value, onChange, labelledBy }: { value: Network[]
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((v) => v !== n) : [...value, n])}
             className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              'inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
               on ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-accent',
             )}
           >
@@ -161,10 +179,10 @@ export function MixSliders({ value, onChange, error }: { value: Mix; onChange: (
       {MIX_KEYS.map((k) => (
         <div key={k} className="grid gap-2">
           <div className="flex items-baseline justify-between">
-            <span id={`${base}-${k}`} className="text-[13px] font-medium">
+            <span id={`${base}-${k}`} className="text-meta font-medium">
               {MIX_LABEL[k].label} <span className="font-normal text-muted-foreground">· {MIX_LABEL[k].hint}</span>
             </span>
-            <output className="text-[13px] font-semibold tabular-nums" aria-live="polite">
+            <output className="text-meta font-semibold tabular-nums" aria-live="polite">
               {value[k]}%
             </output>
           </div>
@@ -220,7 +238,7 @@ export function DateList({ id, value, onChange, describedBy }: { id: string; val
       {value.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Days to skip">
           {value.map((d) => (
-            <li key={d} className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary pr-0.5 pl-2 text-[13px] font-medium tabular-nums">
+            <li key={d} className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary pr-0.5 pl-2 text-meta font-medium tabular-nums">
               {d}
               <button
                 type="button"

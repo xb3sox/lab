@@ -62,6 +62,8 @@ export interface ReviewItem {
   format: 'design' | 'reel' | 'text'
   media: Media | null
   autopilot: boolean
+  /** Autopilot editor score (1-10) and its suggested fix; absent when unscored. */
+  quality?: { score: number; fix: string } | null
   created_at: string | null
 }
 

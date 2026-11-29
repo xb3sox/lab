@@ -22,7 +22,8 @@ export interface BrandForm {
   dry_run: boolean
 }
 
-export type Tab = 'basics' | 'kit' | 'plan' | 'channels' | 'autopilot'
+/** Look = how it appears, post = what autopilot makes, advanced = Buffer ids, limits, spend. */
+export type Tab = 'look' | 'post' | 'advanced'
 export type Errors = Record<string, string>
 
 export const MIX_KEYS: MixKey[] = ['design', 'reel', 'text']
@@ -127,12 +128,16 @@ export function validate(f: BrandForm): Errors {
 }
 
 export function tabOf(field: string): Tab {
-  if (field === 'name' || field === 'tone') return 'basics'
-  if (field.startsWith('kit')) return 'kit'
-  if (field.startsWith('plan.buffer_channels') || field === 'plan.networks') return 'channels'
-  if (field === 'plan.autopilot' || field === 'plan.dry_run') return 'autopilot'
-  if (field.startsWith('plan')) return 'plan'
-  return 'basics'
+  if (field === 'name' || field === 'tone' || field.startsWith('kit')) return 'look'
+  if (
+    field.startsWith('plan.buffer_channels') ||
+    field === 'plan.max_queue' ||
+    field === 'plan.tier' ||
+    field === 'plan.monthly_budget_usd'
+  )
+    return 'advanced'
+  if (field.startsWith('plan')) return 'post'
+  return 'look'
 }
 
 /** Server messages for "plan" as a whole (model validator) name the network; route them to Channels. */

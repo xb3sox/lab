@@ -1,5 +1,5 @@
 import { forwardRef, useState, type CSSProperties } from 'react'
-import { Check, Expand, Loader2, X } from 'lucide-react'
+import { Check, Expand, X } from 'lucide-react'
 import { accentSegments, timeAgo } from '@/lib/format'
 import type { ReviewItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import { aspect } from './logic'
 
 export function Headline({ text }: { text: string }) {
@@ -26,6 +27,10 @@ export function Headline({ text }: { text: string }) {
       )}
     </>
   )
+}
+
+function reducedMotion(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
 const KIND_LABEL: Record<ReviewItem['kind'], string> = { content: 'Post', asset: 'Image', draft: 'Text' }
@@ -92,14 +97,15 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
       aria-labelledby={titleId}
       aria-current={active ? 'true' : undefined}
       aria-busy={pending ? 'true' : undefined}
+      tabIndex={-1}
       onFocusCapture={onActivate}
       onPointerDown={onActivate}
-      className="scroll-mt-24 outline-none"
+      className="scroll-mt-24 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-active={active || undefined}
     >
       <Card
         className={cn(
-          'gap-0 overflow-hidden py-0 shadow-none transition-[box-shadow,border-color]',
+          'gap-0 overflow-hidden py-0 transition-[box-shadow,border-color]',
           active ? 'border-foreground/40' : 'hover:border-foreground/20',
           pending && 'opacity-70',
         )}
@@ -120,24 +126,37 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               {item.autopilot && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>by autopilot</span>
+                  <span>Auto-drafted</span>
+                </>
+              )}
+              {item.quality && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className={cn('font-medium', item.quality.score < 7 ? 'text-destructive' : 'text-foreground')}>
+                    Quality {item.quality.score}/10{item.quality.score < 7 ? ' · needs work' : ''}
+                  </span>
                 </>
               )}
               <time className="ml-auto" dateTime={item.created_at ?? undefined}>
                 {timeAgo(item.created_at)}
               </time>
             </div>
-            <h2 id={titleId} className="mt-3 text-[17px] leading-snug font-semibold tracking-tight text-balance">
+            <h2 id={titleId} className="mt-3 text-base leading-snug font-semibold tracking-tight text-balance sm:text-lg">
               <Headline text={label} />
             </h2>
             {item.text && (
-              <p className="mt-2 line-clamp-[8] whitespace-pre-line text-[14px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 line-clamp-[8] text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
                 {item.text}
+              </p>
+            )}
+            {item.quality?.fix && (
+              <p className={cn('mt-2 text-xs', item.quality.score < 7 ? 'text-destructive' : 'text-muted-foreground')}>
+                Suggested fix: {item.quality.fix}
               </p>
             )}
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
               <Button onClick={onApprove} disabled={!!pending} className="min-w-28" aria-keyshortcuts="a">
-                {pending === 'approve' ? <Loader2 className="animate-spin" /> : <Check />}
+                {pending === 'approve' ? <Spinner role={undefined} aria-hidden="true" /> : <Check />}
                 {pending === 'approve' ? 'Approving…' : 'Approve'}
               </Button>
               <Popover
@@ -154,7 +173,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                     aria-keyshortcuts="r"
                     className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/50"
                   >
-                    {pending === 'reject' ? <Loader2 className="animate-spin" /> : <X />}
+                    {pending === 'reject' ? <Spinner role={undefined} aria-hidden="true" /> : <X />}
                     {pending === 'reject' ? 'Rejecting…' : 'Reject'}
                   </Button>
                 </PopoverTrigger>
@@ -180,21 +199,16 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
                       <p className="text-xs text-muted-foreground">Rejected posts never go out.</p>
                     </div>
                     <div className="flex justify-end gap-2">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onRejectOpenChange(false)}>
+                      <Button type="button" variant="ghost" onClick={() => onRejectOpenChange(false)}>
                         Cancel
                       </Button>
-                      <Button type="submit" variant="destructive" size="sm">
+                      <Button type="submit" variant="destructive">
                         Reject
                       </Button>
                     </div>
                   </form>
                 </PopoverContent>
               </Popover>
-              {pending && (
-                <span role="status" className="sr-only">
-                  Saving your decision…
-                </span>
-              )}
             </div>
           </div>
         </div>
@@ -214,7 +228,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               </DialogDescription>
             </DialogHeader>
             {item.media.kind === 'video' ? (
-              <video src={item.media.url} controls autoPlay muted playsInline className="max-h-[80dvh] w-auto rounded-md" />
+              <video src={item.media.url} controls autoPlay={!reducedMotion()} muted playsInline className="max-h-[80dvh] w-auto rounded-md" />
             ) : (
               <img src={item.media.url} alt={`Large preview: ${label}`} className="mx-auto max-h-[80dvh] w-auto rounded-md object-contain" />
             )}

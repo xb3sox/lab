@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowRight, Loader2, Palette } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
@@ -17,6 +17,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PastDesigns } from './Assets'
 
 const SIZES: { id: DesignIn['size']; label: string; ratio: string; w: number; h: number }[] = [
   { id: 'feed', label: 'Feed post', ratio: '4:5', w: 4, h: 5 },
@@ -51,7 +53,7 @@ function Segmented<T extends string>({
           <label
             key={o.id}
             className={cn(
-              'flex cursor-pointer flex-col items-center justify-center rounded-md px-2 py-1.5 text-center text-[13px] font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+              'flex cursor-pointer flex-col items-center justify-center rounded-md px-2 py-1.5 text-center text-meta font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
               value === o.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -100,7 +102,9 @@ function LivePreview({ d, accent }: { d: DesignIn; accent: string }) {
 }
 
 export default function DesignPage() {
-  useTitle('Design')
+  useTitle('Create')
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'past' ? 'past' : 'new'
   const brands = useResource(api.brands)
   const [d, setD] = useState<DesignIn>({ brand: '', template: 'bold', size: 'feed', headline: '', body: '', cta: '', photo_asset_id: null })
   const [busy, setBusy] = useState(false)
@@ -144,8 +148,8 @@ export default function DesignPage() {
   return (
     <>
       <TopBar
-        title="Design"
-        subtitle="Exact text, your brand colours. Lands in Review, never straight on a channel."
+        title="Create"
+        subtitle="Make a design in your brand colours. It lands in Review, never straight on a channel."
         actions={
           <Button variant="outline" asChild>
             <Link to="/review">Open Review</Link>
@@ -153,6 +157,19 @@ export default function DesignPage() {
         }
       />
       <Page>
+        <Tabs
+          value={view}
+          onValueChange={(v) => setParams(v === 'past' ? { view: 'past' } : {}, { replace: true })}
+          className="gap-5"
+        >
+          <TabsList aria-label="Create">
+            <TabsTrigger value="new">New design</TabsTrigger>
+            <TabsTrigger value="past">Past designs</TabsTrigger>
+          </TabsList>
+          <TabsContent value="past">
+            <PastDesigns />
+          </TabsContent>
+          <TabsContent value="new">
         {brands.error && !brands.data ? (
           <ErrorState message={brands.error.message} onRetry={brands.reload} />
         ) : !brands.data ? (
@@ -166,7 +183,7 @@ export default function DesignPage() {
           </EmptyState>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <Card className="gap-0 py-0 shadow-none">
+            <Card className="gap-0 py-0">
               <form onSubmit={submit} className="grid gap-5 p-5 sm:p-6" noValidate>
                 <div className="grid gap-1.5">
                   <Label htmlFor="d-brand">Brand</Label>
@@ -222,7 +239,7 @@ export default function DesignPage() {
                   </div>
                 )}
                 {error && (
-                  <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-[13px] font-medium text-destructive">
+                  <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-meta font-medium text-destructive">
                     {error}
                   </p>
                 )}
@@ -238,17 +255,17 @@ export default function DesignPage() {
 
             <div className="grid gap-6 lg:sticky lg:top-20">
               <section aria-labelledby="pv">
-                <h2 id="pv" className="mb-3 text-[13px] font-semibold">Rough preview</h2>
+                <h2 id="pv" className="mb-3 text-meta font-semibold">Preview</h2>
                 <div className="rounded-xl border bg-muted/40 p-6">
                   <LivePreview d={d} accent={accent} />
                 </div>
               </section>
               <section aria-labelledby="lr">
-                <h2 id="lr" className="mb-3 text-[13px] font-semibold">Last render</h2>
+                <h2 id="lr" className="mb-3 text-meta font-semibold">Your latest design</h2>
                 {last ? (
-                  <Card className="gap-3 p-4 shadow-none">
+                  <Card className="gap-3 p-4">
                     <img src={last.url} alt={`Design #${last.asset_id}`} className="mx-auto max-h-[420px] w-auto rounded-md ring-1 ring-border" />
-                    <div className="flex items-center justify-between text-[13px]">
+                    <div className="flex items-center justify-between text-meta">
                       <span className="text-muted-foreground">
                         Image #{last.asset_id}
                         {last.seconds ? ` · ${last.seconds}s` : ''}
@@ -265,6 +282,8 @@ export default function DesignPage() {
             </div>
           </div>
         )}
+          </TabsContent>
+        </Tabs>
       </Page>
     </>
   )

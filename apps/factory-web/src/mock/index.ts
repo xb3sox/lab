@@ -77,6 +77,7 @@ let review: ReviewItem[] = [
     brand: 'Northwind Coffee', title: 'Slow mornings, *better* coffee',
     text: 'Our new Ethiopia Guji roast is here: bright, floral, a little like blueberries.\n\nBrew it at 94 °C, 1:16, and give it four minutes. Your mornings will thank you.',
     network: 'instagram', format: 'design', autopilot: true, created_at: ago(18),
+    quality: { score: 8.4, fix: 'Name the farm in the first line.' },
     media: { url: poster({ w: 1080, h: 1350, ...NW, tag: 'New roast', lines: ['Slow mornings,', 'better', 'coffee.'], hi: 1, cta: 'Order now →' }), kind: 'image', width: 1080, height: 1350 },
   },
   {
@@ -91,6 +92,7 @@ let review: ReviewItem[] = [
     brand: 'Northwind Coffee', title: 'Three brewing mistakes we all make',
     text: '1. Water too hot. 2. Grind too fine for a French press. 3. Old beans. Fix one this week and taste the difference.\n\nWhich one are you guilty of?',
     network: 'linkedin', format: 'text', autopilot: true, created_at: ago(140), media: null,
+    quality: { score: 6.2, fix: 'Open with the most common mistake, not a list.' },
   },
   {
     key: 'asset:41', kind: 'asset', id: '41', brand: 'Northwind Coffee', title: 'Fresh *beans*, every Monday',
