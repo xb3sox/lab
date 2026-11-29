@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useMatch } from 'react-router'
 import {
-  Boxes, Columns3, Home, Inbox, LogOut, Monitor, Moon, MoreHorizontal, Palette, PanelLeftClose,
+  Home, Inbox, LogOut, Monitor, Moon, MoreHorizontal, Palette, PanelLeftClose,
   PanelLeftOpen, RotateCw, Sun, Tags, Undo2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -9,19 +9,22 @@ import { useTheme, type ThemeMode } from '@/lib/theme'
 import { ReviewProvider, useReviewQueue, type CountStatus } from '@/lib/reviewQueue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu,
+  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar,
+} from '@/components/ui/sidebar'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+// Four places: the daily loop (Home, Review), making things (Create), and setup (Brands).
+// "All posts" (/pipeline) is reached from Home; old /assets links redirect to Create.
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/review', label: 'Review', icon: Inbox },
+  { to: '/design', label: 'Create', icon: Palette },
   { to: '/brands', label: 'Brands', icon: Tags },
-  { to: '/design', label: 'Design', icon: Palette },
-  { to: '/assets', label: 'Assets', icon: Boxes },
-  { to: '/pipeline', label: 'Pipeline', icon: Columns3 },
 ] as const
 
 /** Review count shared with the Review page and Home (one fetch, see lib/reviewQueue). */
@@ -37,7 +40,7 @@ function Mark({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        'grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-[13px] font-bold text-background',
+        'grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-meta font-bold text-background',
         className,
       )}
     >
@@ -68,16 +71,23 @@ function CountBadge({ count, status, className }: Count & { className?: string }
 
 const THEME_ICON: Record<ThemeMode, typeof Sun> = { light: Sun, dark: Moon, system: Monitor }
 
-function ThemeMenu({ compact }: { compact?: boolean }) {
+function ThemeMenu({ inSidebar }: { inSidebar?: boolean }) {
   const { mode, setMode } = useTheme()
   const Icon = THEME_ICON[mode]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size={compact ? 'icon' : 'sm'} className={cn(!compact && 'w-full justify-start')} aria-label="Theme">
-          <Icon />
-          {!compact && <span>Theme</span>}
-        </Button>
+        {inSidebar ? (
+          <SidebarMenuButton tooltip="Theme">
+            <Icon />
+            <span>Theme</span>
+          </SidebarMenuButton>
+        ) : (
+          <Button variant="ghost" size="sm" className="w-full justify-start">
+            <Icon />
+            <span>Theme</span>
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-44">
         <DropdownMenuLabel>Appearance</DropdownMenuLabel>
@@ -92,113 +102,127 @@ function ThemeMenu({ compact }: { compact?: boolean }) {
   )
 }
 
-function readCollapsed(): boolean {
+function readOpen(): boolean {
   try {
-    return localStorage.getItem('fw-sidebar') === 'collapsed'
+    return localStorage.getItem('fw-sidebar') !== 'collapsed'
   } catch {
-    return false
+    return true
   }
 }
 
-function Sidebar({ collapsed, onToggle, count, status }: Count & { collapsed: boolean; onToggle: () => void }) {
+function NavItem({ to, label, icon: Icon, end, count, status }: Count & {
+  to: string
+  label: string
+  icon: typeof Home
+  end?: boolean
+}) {
+  const active = !!useMatch({ path: to, end: !!end })
+  const isReview = to === '/review'
+  const dot = isReview && (status === 'error' || !!count)
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={active} tooltip={label}>
+        <NavLink to={to} end={end} className="relative">
+          <Icon aria-hidden="true" />
+          <span>{label}</span>
+          {dot && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'absolute top-1 right-1 hidden size-2 rounded-full group-data-[collapsible=icon]:block',
+                status === 'error' ? 'bg-muted-foreground' : 'bg-primary',
+              )}
+            />
+          )}
+        </NavLink>
+      </SidebarMenuButton>
+      {isReview && <SidebarMenuBadge className="p-0"><CountBadge count={count} status={status} className="ml-0" /></SidebarMenuBadge>}
+    </SidebarMenuItem>
+  )
+}
+
+function CollapseButton() {
+  const { open, toggleSidebar } = useSidebar()
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        onClick={toggleSidebar}
+        tooltip={open ? 'Collapse' : 'Expand'}
+        aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
+        aria-pressed={!open}
+        className="text-muted-foreground"
+      >
+        {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+        <span>Collapse</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  )
+}
+
+function AppSidebar({ count, status }: Count) {
   const { refresh } = useReviewQueue()
   return (
-    <aside
-      className={cn(
-        'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 md:flex',
-        collapsed ? 'w-[68px]' : 'w-60',
-      )}
-    >
-      <div className={cn('flex h-14 items-center gap-2.5 px-4', collapsed && 'justify-center px-0')}>
-        <Mark />
-        {!collapsed && <span className="text-[15px] font-semibold tracking-tight text-foreground">Factory</span>}
-      </div>
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 px-3 pt-2">
-        {NAV.map(({ to, label, icon: Icon, ...rest }) => {
-          const link = (
-            <NavLink
-              key={to}
-              to={to}
-              end={'end' in rest}
-              className={({ isActive }) =>
-                cn(
-                  'group relative flex h-9 items-center gap-3 rounded-md px-2.5 text-[13.5px] font-medium transition-colors',
-                  'hover:bg-accent hover:text-foreground',
-                  isActive ? 'bg-accent text-foreground' : 'text-sidebar-foreground/80',
-                  collapsed && 'justify-center px-0',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon className={cn('size-[18px] shrink-0', isActive ? 'text-foreground' : 'opacity-60')} aria-hidden="true" />
-                  {collapsed ? <span className="sr-only">{label}</span> : <span>{label}</span>}
-                  {to === '/review' && !collapsed && <CountBadge count={count} status={status} />}
-                  {to === '/review' && collapsed && (status === 'error' || count) ? (
-                    <>
-                      <span className={cn('absolute top-1.5 right-3 size-2 rounded-full', status === 'error' ? 'bg-muted-foreground' : 'bg-primary')} aria-hidden="true" />
-                      {status === 'error' && <span className="sr-only"> ({UNKNOWN_LABEL})</span>}
-                    </>
-                  ) : null}
-                </>
-              )}
-            </NavLink>
-          )
-          return collapsed ? (
-            <Tooltip key={to}>
-              <TooltipTrigger asChild>{link}</TooltipTrigger>
-              <TooltipContent side="right">{label}</TooltipContent>
-            </Tooltip>
-          ) : (
-            link
-          )
-        })}
-        {status === 'error' && (
-          <Button
-            variant="ghost"
-            size={collapsed ? 'icon' : 'sm'}
-            className={cn('text-muted-foreground', !collapsed && 'w-full justify-start')}
-            onClick={refresh}
-            aria-label="Retry loading the review count"
-          >
-            <RotateCw />
-            {!collapsed && <span>Retry review count</span>}
-          </Button>
-        )}
-      </nav>
-      <div className={cn('flex flex-col gap-0.5 border-t border-sidebar-border p-3', collapsed && 'items-center')}>
-        <ThemeMenu compact={collapsed} />
-        <Button variant="ghost" size={collapsed ? 'icon' : 'sm'} className={cn(!collapsed && 'w-full justify-start')} asChild>
-          <a href="/creator" aria-label={collapsed ? 'Old pages' : undefined}>
-            <Undo2 />
-            {!collapsed && <span>Old pages</span>}
-          </a>
-        </Button>
-        <Button variant="ghost" size={collapsed ? 'icon' : 'sm'} className={cn(!collapsed && 'w-full justify-start')} asChild>
-          <a href="/logout" aria-label={collapsed ? 'Sign out' : undefined}>
-            <LogOut />
-            {!collapsed && <span>Sign out</span>}
-          </a>
-        </Button>
-        <Button
-          variant="ghost"
-          size={collapsed ? 'icon' : 'sm'}
-          className={cn('text-muted-foreground', !collapsed && 'w-full justify-start')}
-          onClick={onToggle}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-pressed={collapsed}
-        >
-          {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          {!collapsed && <span>Collapse</span>}
-        </Button>
-      </div>
-    </aside>
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <div className="flex h-10 items-center gap-2.5 px-0.5">
+          <Mark />
+          <span className="text-title font-semibold tracking-tight text-foreground group-data-[collapsible=icon]:hidden">
+            Factory
+          </span>
+        </div>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <nav aria-label="Main">
+              <SidebarMenu>
+                {NAV.map((n) => (
+                  <NavItem key={n.to} to={n.to} label={n.label} icon={n.icon} end={'end' in n} count={count} status={status} />
+                ))}
+                {status === 'error' && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton onClick={refresh} tooltip="Retry review count" aria-label="Retry loading the review count" className="text-muted-foreground">
+                      <RotateCw />
+                      <span>Retry review count</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+              </SidebarMenu>
+            </nav>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <ThemeMenu inSidebar />
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Classic view">
+              <a href="/creator">
+                <Undo2 />
+                <span>Classic view</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Sign out">
+              <a href="/logout">
+                <LogOut />
+                <span>Sign out</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <CollapseButton />
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
   )
 }
 
 function MobileNav({ count, status }: Count) {
   const [open, setOpen] = useState(false)
-  const main = NAV.slice(0, 4)
+  const main = NAV
   return (
     <>
       <nav
@@ -257,18 +281,12 @@ function MobileNav({ count, status }: Count) {
         <SheetContent side="bottom" className="rounded-t-2xl pb-[calc(env(safe-area-inset-bottom)+16px)]">
           <SheetHeader>
             <SheetTitle>More</SheetTitle>
-            <SheetDescription>Everything else in the factory.</SheetDescription>
+            <SheetDescription>Appearance and account.</SheetDescription>
           </SheetHeader>
           <div className="grid gap-1 px-4">
-            {NAV.slice(4).map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} onClick={() => setOpen(false)} className="flex h-11 items-center gap-3 rounded-md px-3 font-medium hover:bg-accent">
-                <Icon className="size-[18px] opacity-70" aria-hidden="true" />
-                {label}
-              </NavLink>
-            ))}
             <a href="/creator" className="flex h-11 items-center gap-3 rounded-md px-3 font-medium hover:bg-accent">
               <Undo2 className="size-[18px] opacity-70" aria-hidden="true" />
-              Old pages
+              Classic view
             </a>
             <a href="/logout" className="flex h-11 items-center gap-3 rounded-md px-3 font-medium hover:bg-accent">
               <LogOut className="size-[18px] opacity-70" aria-hidden="true" />
@@ -285,18 +303,17 @@ function MobileNav({ count, status }: Count) {
 }
 
 function Shell() {
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [open, setOpen] = useState(readOpen)
   const { count, status } = useReviewQueue()
 
-  const toggle = () =>
-    setCollapsed((c) => {
-      try {
-        localStorage.setItem('fw-sidebar', c ? 'open' : 'collapsed')
-      } catch {
-        /* ignore */
-      }
-      return !c
-    })
+  const onOpenChange = (next: boolean) => {
+    setOpen(next)
+    try {
+      localStorage.setItem('fw-sidebar', next ? 'open' : 'collapsed')
+    } catch {
+      /* ignore */
+    }
+  }
 
   return (
     <>
@@ -306,12 +323,12 @@ function Shell() {
       >
         Skip to content
       </a>
-      <div className="flex min-h-dvh">
-        <Sidebar collapsed={collapsed} onToggle={toggle} count={count} status={status} />
+      <SidebarProvider open={open} onOpenChange={onOpenChange} className="min-h-dvh">
+        <AppSidebar count={count} status={status} />
         <div className="flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
           <Outlet />
         </div>
-      </div>
+      </SidebarProvider>
       <MobileNav count={count} status={status} />
     </>
   )
@@ -332,7 +349,7 @@ export function TopBar({ title, subtitle, actions }: { title: string; subtitle?:
       <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
         <Mark className="md:hidden" />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight">{title}</h1>
+          <h1 className="truncate text-title font-semibold tracking-tight">{title}</h1>
           {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

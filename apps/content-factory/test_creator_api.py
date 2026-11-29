@@ -713,7 +713,7 @@ class ListContentTest(ApiFixture):
         query = self.calls_with("from content_version")[0]
         sql = query["sql"].lower()
         self.assertIn("workspace_id = %s", sql)
-        self.assertIn("order by created_at desc", sql)
+        self.assertIn("order by cv.created_at desc", sql)
         self.assertIn("limit 50", sql)
         self.assertEqual(query["params"], (WS,))
 

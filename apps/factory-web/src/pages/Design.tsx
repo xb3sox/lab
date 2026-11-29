@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowRight, Loader2, Palette } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
@@ -17,6 +17,9 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PastDesigns } from './Assets'
 
 const SIZES: { id: DesignIn['size']; label: string; ratio: string; w: number; h: number }[] = [
   { id: 'feed', label: 'Feed post', ratio: '4:5', w: 4, h: 5 },
@@ -51,7 +54,7 @@ function Segmented<T extends string>({
           <label
             key={o.id}
             className={cn(
-              'flex cursor-pointer flex-col items-center justify-center rounded-md px-2 py-1.5 text-center text-[13px] font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+              'flex cursor-pointer flex-col items-center justify-center rounded-md px-2 py-1.5 text-center text-meta font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
               value === o.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -65,6 +68,62 @@ function Segmented<T extends string>({
   )
 }
 
+const usesPhoto = (t: DesignIn['template']) => t === 'photo' || t === 'split'
+
+/** The real render (same HTML and checks as the saved design), refreshed 700 ms after typing stops. */
+function RealPreview({ d, brand, accent }: { d: DesignIn; brand: string; accent: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const s = SIZES.find((x) => x.id === d.size)!
+  const ready = !!brand && !!d.headline.trim() && !(usesPhoto(d.template) && !d.photo_asset_id)
+  const key = JSON.stringify({ ...d, brand })
+  useEffect(() => {
+    if (!ready) return
+    const ctl = new AbortController()
+    const t = window.setTimeout(async () => {
+      setLoading(true)
+      try {
+        const next = await api.designPreview({ ...JSON.parse(key) }, ctl.signal)
+        setFailed(false)
+        setUrl((old) => {
+          if (old) URL.revokeObjectURL(old)
+          return next
+        })
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setFailed(true)
+      } finally {
+        if (!ctl.signal.aborted) setLoading(false)
+      }
+    }, 700)
+    return () => {
+      ctl.abort()
+      window.clearTimeout(t)
+    }
+  }, [key, ready])
+  if (!ready || failed || !url) {
+    return (
+      <div className="grid gap-2">
+        <LivePreview d={d} accent={accent} />
+        <p className="text-center text-xs text-muted-foreground" role="status">
+          {failed ? 'Real preview unavailable; showing a rough sketch.' : !ready ? 'Add a headline to see the real design.' : 'Rendering…'}
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="relative mx-auto w-fit">
+      <img
+        src={url}
+        alt="Preview of the design as it will be saved"
+        className={cn('mx-auto block w-auto rounded-lg shadow-lg ring-1 ring-border transition-opacity', loading && 'opacity-60')}
+        style={{ maxHeight: 460, aspectRatio: `${s.w} / ${s.h}` }}
+      />
+      {loading && <Spinner className="absolute top-3 right-3 size-5 text-white" />}
+    </div>
+  )
+}
+
 function LivePreview({ d, accent }: { d: DesignIn; accent: string }) {
   const s = SIZES.find((x) => x.id === d.size)!
   return (
@@ -74,11 +133,11 @@ function LivePreview({ d, accent }: { d: DesignIn; accent: string }) {
       aria-label="Rough preview"
       role="img"
     >
-      {d.template === 'photo' && (
+      {usesPhoto(d.template) && (
         <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_70%_20%,#3b3f47,#0b0b0d)]" aria-hidden="true" />
       )}
       <span className="relative w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold text-black uppercase" style={{ background: accent }}>
-        {d.template === 'photo' ? 'Photo' : 'Bold'}
+        {d.template}
       </span>
       <div className="relative">
         <p className="text-[clamp(16px,8.5cqw,42px)] leading-[1.05] font-extrabold tracking-tight">
@@ -100,7 +159,9 @@ function LivePreview({ d, accent }: { d: DesignIn; accent: string }) {
 }
 
 export default function DesignPage() {
-  useTitle('Design')
+  useTitle('Create')
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'past' ? 'past' : 'new'
   const brands = useResource(api.brands)
   const [d, setD] = useState<DesignIn>({ brand: '', template: 'bold', size: 'feed', headline: '', body: '', cta: '', photo_asset_id: null })
   const [busy, setBusy] = useState(false)
@@ -120,13 +181,13 @@ export default function DesignPage() {
       setError('Write a headline first.')
       return
     }
-    if (d.template === 'photo' && !d.photo_asset_id) {
-      setError('Pick a background photo, or switch to Bold.')
+    if (usesPhoto(d.template) && !d.photo_asset_id) {
+      setError('Pick a photo, or switch to Bold or Minimal.')
       return
     }
     setBusy(true)
     try {
-      const out = await api.design({ ...d, brand: brandName, photo_asset_id: d.template === 'photo' ? d.photo_asset_id : null })
+      const out = await api.design({ ...d, brand: brandName, photo_asset_id: usesPhoto(d.template) ? d.photo_asset_id : null })
       setLast(out)
       try {
         sessionStorage.setItem(LAST_KEY, JSON.stringify(out))
@@ -144,8 +205,8 @@ export default function DesignPage() {
   return (
     <>
       <TopBar
-        title="Design"
-        subtitle="Exact text, your brand colours. Lands in Review, never straight on a channel."
+        title="Create"
+        subtitle="Make a design in your brand colours. It lands in Review, never straight on a channel."
         actions={
           <Button variant="outline" asChild>
             <Link to="/review">Open Review</Link>
@@ -153,6 +214,19 @@ export default function DesignPage() {
         }
       />
       <Page>
+        <Tabs
+          value={view}
+          onValueChange={(v) => setParams(v === 'past' ? { view: 'past' } : {}, { replace: true })}
+          className="gap-5"
+        >
+          <TabsList aria-label="Create">
+            <TabsTrigger value="new">New design</TabsTrigger>
+            <TabsTrigger value="past">Past designs</TabsTrigger>
+          </TabsList>
+          <TabsContent value="past">
+            <PastDesigns />
+          </TabsContent>
+          <TabsContent value="new">
         {brands.error && !brands.data ? (
           <ErrorState message={brands.error.message} onRetry={brands.reload} />
         ) : !brands.data ? (
@@ -166,7 +240,7 @@ export default function DesignPage() {
           </EmptyState>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <Card className="gap-0 py-0 shadow-none">
+            <Card className="gap-0 py-0">
               <form onSubmit={submit} className="grid gap-5 p-5 sm:p-6" noValidate>
                 <div className="grid gap-1.5">
                   <Label htmlFor="d-brand">Brand</Label>
@@ -183,22 +257,25 @@ export default function DesignPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                <Segmented
+                  label="Style"
+                  value={d.template}
+                  onChange={(v) => set('template', v)}
+                  options={[
+                    { id: 'bold', label: 'Bold', hint: 'dark' },
+                    { id: 'minimal', label: 'Minimal', hint: 'light' },
+                    { id: 'photo', label: 'Photo', hint: 'text on image' },
+                    { id: 'split', label: 'Split', hint: 'image on top' },
+                  ]}
+                />
                 <div className="grid gap-5 sm:grid-cols-2">
-                  <Segmented
-                    label="Style"
-                    value={d.template}
-                    onChange={(v) => set('template', v)}
-                    options={[
-                      { id: 'bold', label: 'Bold', hint: 'clean, dark' },
-                      { id: 'photo', label: 'Photo', hint: 'image behind' },
-                    ]}
-                  />
                   <Segmented
                     label="Size"
                     value={d.size}
                     onChange={(v) => set('size', v)}
                     options={SIZES.map((s) => ({ id: s.id, label: s.label.split(' ')[0], hint: s.ratio }))}
                   />
+                  <span />
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="d-headline">Headline</Label>
@@ -215,14 +292,14 @@ export default function DesignPage() {
                   <Label htmlFor="d-cta">Button text <span className="font-normal text-muted-foreground">(optional)</span></Label>
                   <Input id="d-cta" value={d.cta} maxLength={40} onChange={(e) => set('cta', e.target.value)} placeholder={brand?.kit?.cta || 'From the brand kit'} />
                 </div>
-                {d.template === 'photo' && (
+                {usesPhoto(d.template) && (
                   <div className="grid gap-1.5">
                     <Label htmlFor="d-photo">Background photo</Label>
                     <AssetPicker id="d-photo" value={d.photo_asset_id} onChange={(v) => set('photo_asset_id', v)} label="Choose a background photo" brand={brandName} emptyLabel="No photo yet" />
                   </div>
                 )}
                 {error && (
-                  <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-[13px] font-medium text-destructive">
+                  <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-meta font-medium text-destructive">
                     {error}
                   </p>
                 )}
@@ -238,17 +315,17 @@ export default function DesignPage() {
 
             <div className="grid gap-6 lg:sticky lg:top-20">
               <section aria-labelledby="pv">
-                <h2 id="pv" className="mb-3 text-[13px] font-semibold">Rough preview</h2>
+                <h2 id="pv" className="mb-3 text-meta font-semibold">Preview</h2>
                 <div className="rounded-xl border bg-muted/40 p-6">
-                  <LivePreview d={d} accent={accent} />
+                  <RealPreview d={d} brand={brandName} accent={accent} />
                 </div>
               </section>
               <section aria-labelledby="lr">
-                <h2 id="lr" className="mb-3 text-[13px] font-semibold">Last render</h2>
+                <h2 id="lr" className="mb-3 text-meta font-semibold">Your latest design</h2>
                 {last ? (
-                  <Card className="gap-3 p-4 shadow-none">
+                  <Card className="gap-3 p-4">
                     <img src={last.url} alt={`Design #${last.asset_id}`} className="mx-auto max-h-[420px] w-auto rounded-md ring-1 ring-border" />
-                    <div className="flex items-center justify-between text-[13px]">
+                    <div className="flex items-center justify-between text-meta">
                       <span className="text-muted-foreground">
                         Image #{last.asset_id}
                         {last.seconds ? ` · ${last.seconds}s` : ''}
@@ -265,6 +342,8 @@ export default function DesignPage() {
             </div>
           </div>
         )}
+          </TabsContent>
+        </Tabs>
       </Page>
     </>
   )

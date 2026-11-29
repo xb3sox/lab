@@ -187,6 +187,43 @@ def _publication_id(payload: dict) -> str:
     return publication_id
 
 
+VIDEO_EXT = (".mp4", ".mov", ".webm")
+
+
+def _public_urls(names, meta: dict | None = None) -> list[str]:
+    """Public R2 URLs for every media file, or [] = keep the Telegram hand-off.
+
+    All or nothing, and only when the owner switched it on (PUBLISH_MEDIA_VIA=r2): every file
+    must exist and be an image or video BEFORE anything is uploaded, reels stay on the hand-off
+    (their MP4 is not an attached asset, so Buffer would get the still), and if any upload
+    fails the ones already made are deleted again.
+    """
+    import pathlib
+    import publicmedia
+    if not publicmedia.switched_on():
+        return []
+    meta = meta if isinstance(meta, dict) else {}
+    if meta.get("format") == "reel" or meta.get("render"):
+        return []
+    root = pathlib.Path(os.environ.get("MEDIA_DIR") or "/media").resolve()
+    files = []
+    for name in names:
+        f = (root / str(name)).resolve()
+        if root not in f.parents or not f.is_file() or not publicmedia.supported(f):
+            return []
+        files.append(f)
+    urls: list[str] = []
+    try:
+        for f in files:
+            urls.append(publicmedia.upload(f))
+    except Exception as error:  # noqa: BLE001 - roll back, then fall back to the hand-off
+        for url in urls:
+            publicmedia.delete(publicmedia.key_of(url))
+        log.warning("publish: public media upload failed (%s); using Telegram hand-off", type(error).__name__)
+        return []
+    return urls
+
+
 def _adapter_payload(row: dict) -> dict:
     """Build the content dict handed to ``Publisher.create_post`` (no token, no secrets)."""
     title = str(row.get("title") or "")
@@ -232,7 +269,7 @@ SELECT p.id,
        c.asset_ids,
        c.meta,
        ARRAY(SELECT a.file FROM asset AS a
-              WHERE a.id = ANY(c.asset_ids) AND a.status = 'approved'
+              WHERE a.id = ANY(c.asset_ids) AND a.status <> 'rejected'  -- covered by the post's approved snapshot (asset_ids)
               ORDER BY array_position(c.asset_ids, a.id)) AS media_files,
        c.brand_id,
        -- to_jsonb(b) so a database without brand.plan yet still loads (column added at startup)
@@ -702,9 +739,10 @@ class BufferPublisher:
                 retryable=False,
             )
         if isinstance(image_urls, (list, tuple)):
-            # CreatePostInput.assets is [AssetInput!], AssetInput.image is ImageAssetInput{url}.
+            # CreatePostInput.assets is [AssetInput!]: image{url} or video{url}, in post order.
             images = [
-                {"image": {"url": str(url)}}
+                ({"video": {"url": str(url)}} if str(url).lower().split("?")[0].endswith(VIDEO_EXT)
+                 else {"image": {"url": str(url)}})
                 for url in image_urls
                 if str(url or "").strip()
             ]
@@ -984,8 +1022,12 @@ def handle_publish(payload: dict) -> dict | None:
     adapter_payload = _adapter_payload(row)
     if adapter_payload.get("media_files") and not dry_run_enabled() \
             and isinstance(adapter, BufferPublisher):
-        # Buffer needs public media URLs the lab does not have: hand the post to the owner.
-        adapter = TelegramHandoff()
+        urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
+        if urls:
+            adapter_payload["image_urls"] = urls      # Buffer fetches them from R2 at publish time
+        else:
+            # No public media (R2 not configured or upload failed): hand the post to the owner.
+            adapter = TelegramHandoff()
     try:
         result = adapter.create_post(adapter_payload)
     except PublishError as error:

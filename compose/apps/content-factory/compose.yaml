@@ -87,7 +87,21 @@ services:
       TELEGRAM_APPROVE: ${TELEGRAM_APPROVE:-1}
       # Autopilot (autopilot.py): per-brand settings live on the Brands page. 1 = pause every brand.
       AUTOPILOT_PAUSED: ${AUTOPILOT_PAUSED:-0}
-      AUTOPILOT_MODEL: ${AUTOPILOT_MODEL:-local-fast}
+      AUTOPILOT_MODEL: ${AUTOPILOT_MODEL:-writer}
+      # '-' (not ':-'): an explicit empty value turns the feature off.
+      AUTOPILOT_JUDGE_MODEL: ${AUTOPILOT_JUDGE_MODEL-judge}
+      SEARXNG_URL: ${SEARXNG_URL-http://searxng:8080}
+      AUTOPILOT_BUDGET_S: ${AUTOPILOT_BUDGET_S:-240}
+      AUTOPILOT_VISION_MODEL: ${AUTOPILOT_VISION_MODEL-vision}
+      # Public media for Buffer (Cloudflare R2, free tier). All five set = Buffer posts images/videos
+      # itself; any missing = the Telegram hand-off stays. See apps/content-factory/publicmedia.py.
+      # Owner's switch: telegram (default, AGENTS.md) | r2 (Buffer posts media itself via R2).
+      PUBLISH_MEDIA_VIA: ${PUBLISH_MEDIA_VIA:-telegram}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_BASE: ${R2_PUBLIC_BASE:-}
       AUTOPILOT_EVERY_S: ${AUTOPILOT_EVERY_S:-3600}
       # Premium lipsync lane (Hedra). PROVISIONAL: the adapter is wired and fail-closed, but its
       # API shape has never been exercised against a live account. See docs/RUNBOOK.md.

@@ -16,13 +16,14 @@ export interface BrandForm {
   mix: Mix
   max_queue: number
   blackout: string[]
+  facts: string[]
   tier: 'local' | 'free' | 'paid'
   monthly_budget_usd: number
   autopilot: boolean
   dry_run: boolean
 }
 
-export type Tab = 'basics' | 'kit' | 'plan' | 'channels' | 'autopilot'
+export type Tab = 'look' | 'post' | 'channels' | 'advanced'
 export type Errors = Record<string, string>
 
 export const MIX_KEYS: MixKey[] = ['design', 'reel', 'text']
@@ -35,7 +36,7 @@ export function emptyForm(): BrandForm {
   return {
     name: '', tone: '', accent: '', tag: '', cta: '', footer: '', logo_asset_id: null,
     pillars: [], networks: [], channels: {}, per_day: 0, mix: { ...DEFAULT_MIX }, max_queue: 10,
-    blackout: [], tier: 'free', monthly_budget_usd: 0, autopilot: false, dry_run: true,
+    blackout: [], facts: [], tier: 'free', monthly_budget_usd: 0, autopilot: false, dry_run: true,
   }
 }
 
@@ -64,6 +65,7 @@ export function fromBrand(b: Brand): BrandForm {
     mix,
     max_queue: num(p.max_queue, 10),
     blackout: [...(p.blackout ?? [])],
+    facts: [...(p.facts ?? [])],
     tier: p.tier ?? 'free',
     monthly_budget_usd: num(p.monthly_budget_usd, 0),
     autopilot: !!p.autopilot,
@@ -118,6 +120,8 @@ export function validate(f: BrandForm): Errors {
   const bad = f.blackout.find((d) => !realDate(d))
   if (bad) e['plan.blackout'] = `${bad} is not a real date (YYYY-MM-DD).`
   if (f.blackout.length > 60) e['plan.blackout'] = 'Up to 60 days to skip.'
+  if (f.facts.length > 10) e['plan.facts'] = 'Up to 10 facts.'
+  else if (f.facts.some((x) => x.trim().length > 160)) e['plan.facts'] = 'Each fact must be 160 characters or fewer.'
   if (!(f.monthly_budget_usd >= 0 && f.monthly_budget_usd <= 1000)) e['plan.monthly_budget_usd'] = 'Choose 0 to 1000 USD.'
   for (const n of f.networks) {
     const c = (f.channels[n] ?? '').trim()
@@ -127,12 +131,16 @@ export function validate(f: BrandForm): Errors {
 }
 
 export function tabOf(field: string): Tab {
-  if (field === 'name' || field === 'tone') return 'basics'
-  if (field.startsWith('kit')) return 'kit'
-  if (field.startsWith('plan.buffer_channels') || field === 'plan.networks') return 'channels'
-  if (field === 'plan.autopilot' || field === 'plan.dry_run') return 'autopilot'
-  if (field.startsWith('plan')) return 'plan'
-  return 'basics'
+  if (field === 'name' || field === 'tone' || field.startsWith('kit')) return 'look'
+  if (field.startsWith('plan.buffer_channels')) return 'channels'
+  if (
+    field === 'plan.max_queue' ||
+    field === 'plan.tier' ||
+    field === 'plan.monthly_budget_usd'
+  )
+    return 'advanced'
+  if (field.startsWith('plan')) return 'post'
+  return 'look'
 }
 
 /** Server messages for "plan" as a whole (model validator) name the network; route them to Channels. */
@@ -173,6 +181,7 @@ export function toPayload(f: BrandForm): BrandIn {
       autopilot: f.autopilot,
       dry_run: f.dry_run,
       blackout: [...new Set(f.blackout)],
+      facts: f.facts.map((x) => x.trim()).filter(Boolean),
       tier: f.tier,
       monthly_budget_usd: f.monthly_budget_usd,
     },

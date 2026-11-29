@@ -45,7 +45,8 @@ Re-verify, never trust prose.
 
 - Nothing spends or publishes without an explicit human "yes" in the conversation.
 - Publishing is LIVE: `PUBLISH_DRY_RUN=0`, Buffer (LinkedIn, X, Instagram). Media posts go to the owner's
-  Telegram (`telegram:<id>`). Every post needs human approval at `/review`. Metricool = read-only analytics.
+  Telegram (`telegram:<id>`) unless the owner sets `PUBLISH_MEDIA_VIA=r2` (images/carousels via a public
+  R2 bucket to Buffer; reels always stay on Telegram). Owner decision, 2026-11-29. Every post needs human approval at `/review`. Metricool = read-only analytics.
 - **Stop publishing:** `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env`, recreate content-factory.
 - **Emergency stop:** `lab.ps1 stop apps` then `lab.ps1 stop work` (core stays up). `down` is not the stop.
 - Paid keys stay out of `.env` (encrypted archive only). Before any paid lane: add a `litellm` DB +

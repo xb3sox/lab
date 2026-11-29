@@ -1,20 +1,20 @@
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
-import { Info, Loader2 } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { accentSegments, networkLabel } from '@/lib/format'
 import { useResource } from '@/lib/hooks'
 import type { Brand, Network } from '@/lib/types'
-import { cn } from '@/lib/utils'
 import { AssetPicker } from '@/components/AssetPicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Switch } from '@/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { Spinner } from '@/components/ui/spinner'
 import {
   emptyForm, fromBrand, routeServerErrors, tabOf, toPayload, validate, type BrandForm, type Errors, type Tab,
 } from './brandForm'
@@ -65,11 +65,10 @@ function BufferChannels({ networks, selected, onChange, error }: {
 }
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'basics', label: 'Basics' },
-  { id: 'kit', label: 'Brand kit' },
-  { id: 'plan', label: 'Content plan' },
+  { id: 'look', label: 'Look' },
+  { id: 'post', label: 'What to post' },
   { id: 'channels', label: 'Channels' },
-  { id: 'autopilot', label: 'Autopilot' },
+  { id: 'advanced', label: 'Advanced' },
 ]
 
 function KitPreview({ f }: { f: BrandForm }) {
@@ -117,7 +116,7 @@ export function BrandEditor({
   const uid = useId()
   const [f, setF] = useState<BrandForm>(() => (brand ? fromBrand(brand) : emptyForm()))
   const [errors, setErrors] = useState<Errors>({})
-  const [tab, setTab] = useState<Tab>('basics')
+  const [tab, setTab] = useState<Tab>('look')
   const [saving, setSaving] = useState(false)
 
   const set = <K extends keyof BrandForm>(k: K, v: BrandForm[K]) => setF((p) => ({ ...p, [k]: v }))
@@ -133,6 +132,14 @@ export function BrandEditor({
     if (first) {
       setTab(tabOf(first))
       toast.error('Check the highlighted fields.', { description: e[first] })
+      // Two frames: the tab panel mounts, then the field carries aria-invalid.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>('[data-slot="sheet-content"] [aria-invalid="true"], [data-slot="sheet-content"] [data-invalid="true"] button')
+            ?.focus(),
+        ),
+      )
       return
     }
     setSaving(true)
@@ -171,7 +178,7 @@ export function BrandEditor({
           }}
         >
           <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex min-h-0 flex-1 flex-col gap-0">
-            <div className="overflow-x-auto border-b px-6 py-3">
+            <div className="overflow-x-auto overflow-y-hidden scrollbar-none border-b px-6 py-3">
               <TabsList>
                 {TABS.map((t) => (
                   <TabsTrigger key={t.id} value={t.id} className="relative">
@@ -187,16 +194,13 @@ export function BrandEditor({
               </TabsList>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-              <TabsContent value="basics" className="grid gap-5">
+              <TabsContent value="look" className="grid gap-5">
                 <Field id={id('name')} label="Brand name" error={err('name')} help={isNew ? (clash ? 'A brand with this name exists. Saving updates it.' : 'Shown on cards and in Review.') : 'The name is how the factory finds this brand, so it cannot be changed here.'}>
                   {(a) => <Input {...a} value={f.name} maxLength={60} readOnly={!isNew} onChange={(e) => set('name', e.target.value)} autoComplete="off" />}
                 </Field>
                 <Field id={id('tone')} label="Voice" help="How the writer should sound, in a few words." error={err('tone')}>
                   {(a) => <Textarea {...a} rows={3} value={f.tone} onChange={(e) => set('tone', e.target.value)} placeholder="warm, premium, short sentences" />}
                 </Field>
-              </TabsContent>
-
-              <TabsContent value="kit" className="grid gap-5">
                 <KitPreview f={f} />
                 <Field id={id('accent')} label="Accent colour" help="Used for highlighted words, tags and buttons." error={err('kit.accent')}>
                   {(a) => (
@@ -239,27 +243,81 @@ export function BrandEditor({
                 </Field>
               </TabsContent>
 
-              <TabsContent value="plan" className="grid gap-6">
+              <TabsContent value="post" className="grid gap-6">
+                <div className="grid gap-2">
+                  <Label id={id('mode-label')}>Autopilot</Label>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    aria-labelledby={id('mode-label')}
+                    aria-describedby={id('mode-help')}
+                    className="w-full"
+                    value={!f.autopilot ? 'off' : f.dry_run ? 'test' : 'on'}
+                    onValueChange={(v) => {
+                      if (!v) return // a single-choice group never clears
+                      set('autopilot', v !== 'off')
+                      set('dry_run', v !== 'on')
+                    }}
+                  >
+                    <ToggleGroupItem value="off" className="h-11 flex-1">Off</ToggleGroupItem>
+                    <ToggleGroupItem value="test" className="h-11 flex-1">Test run</ToggleGroupItem>
+                    <ToggleGroupItem value="on" className="h-11 flex-1">On</ToggleGroupItem>
+                  </ToggleGroup>
+                  <p id={id('mode-help')} className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+                    <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    {!f.autopilot
+                      ? 'Off: autopilot makes nothing for this brand.'
+                      : f.dry_run
+                        ? `Test run: makes up to ${f.per_day || 0} draft${f.per_day === 1 ? '' : 's'} a day that stay here as ideas. Nothing reaches Review or any channel.`
+                        : `On: makes up to ${f.per_day || 0} post${f.per_day === 1 ? '' : 's'} a day. Each one waits for you in Review; nothing posts until you approve it.`}
+                  </p>
+                </div>
                 <Field id={id('pillars')} label="Topics to post about" help="Press Enter after each one. Up to 5." error={err('plan.pillars')}>
                   {(a) => <TagInput id={a.id} describedBy={a['aria-describedby']} invalid={!!a['aria-invalid']} value={f.pillars} onChange={(v) => set('pillars', v)} placeholder="e.g. product tips" />}
                 </Field>
                 <div className="grid gap-2">
                   <span id={id('nets')} className="text-sm font-medium">Where to post</span>
-                  <NetworkChips value={f.networks} onChange={(v) => set('networks', v)} labelledBy={id('nets')} />
-                  {err('plan.networks') && <p className="text-[13px] font-medium text-destructive">{err('plan.networks')}</p>}
+                  <NetworkChips
+                    value={f.networks}
+                    onChange={(v) => set('networks', v)}
+                    labelledBy={id('nets')}
+                    describedBy={err('plan.networks') ? id('nets-err') : undefined}
+                    invalid={!!err('plan.networks')}
+                  />
+                  {err('plan.networks') && (
+                    <p id={id('nets-err')} role="alert" className="text-sm font-medium text-destructive">
+                      {err('plan.networks')}
+                    </p>
+                  )}
                 </div>
-                <div className="grid gap-5 sm:grid-cols-2">
+                <div className="grid gap-5">
                   <Field id={id('perday')} label="Posts per day" help="0 means none." error={err('plan.per_day')}>
                     {(a) => <Input {...a} type="number" inputMode="numeric" min={0} max={5} value={f.per_day} onChange={(e) => set('per_day', Number(e.target.value))} />}
                   </Field>
+                </div>
+                <MixSliders value={f.mix} onChange={(m) => set('mix', m)} error={err('plan.mix')} />
+                <Field
+                  id={id('facts')}
+                  label="Facts and numbers"
+                  help="True statements posts may quote, e.g. “500 shops use us”. Press Enter after each. Without facts, posts use no numbers."
+                  error={err('plan.facts')}
+                >
+                  {(a) => <TagInput id={a.id} describedBy={a['aria-describedby']} invalid={!!a['aria-invalid']} value={f.facts} onChange={(v) => set('facts', v)} placeholder="e.g. Founded in 2020" />}
+                </Field>
+                <Field id={id('blackout')} label="Days to skip" help="Holidays or quiet days. Autopilot makes nothing on these days." error={err('plan.blackout')}>
+                  {(a) => <DateList id={a.id} describedBy={a['aria-describedby']} value={f.blackout} onChange={(v) => set('blackout', v)} />}
+                </Field>
+              </TabsContent>
+
+              <TabsContent value="advanced" className="grid gap-6">
+                <p className="text-sm text-muted-foreground">
+                  Optional. The defaults work for most brands.
+                </p>
+                <div className="grid gap-5 sm:grid-cols-2">
                   <Field id={id('maxq')} label="Review queue limit" help="Stop making posts when this many wait for you." error={err('plan.max_queue')}>
                     {(a) => <Input {...a} type="number" inputMode="numeric" min={1} max={50} value={f.max_queue} onChange={(e) => set('max_queue', Number(e.target.value))} />}
                   </Field>
                 </div>
-                <MixSliders value={f.mix} onChange={(m) => set('mix', m)} error={err('plan.mix')} />
-                <Field id={id('blackout')} label="Days to skip" help="Holidays or quiet days. Autopilot makes nothing on these days." error={err('plan.blackout')}>
-                  {(a) => <DateList id={a.id} describedBy={a['aria-describedby']} value={f.blackout} onChange={(v) => set('blackout', v)} />}
-                </Field>
                 <div className="grid gap-5 sm:grid-cols-2">
                   <div className="grid gap-1.5">
                     <Label htmlFor={id('tier')}>Spend level</Label>
@@ -278,13 +336,14 @@ export function BrandEditor({
                     {(a) => <Input {...a} type="number" inputMode="decimal" min={0} max={1000} step={1} value={f.monthly_budget_usd} onChange={(e) => set('monthly_budget_usd', Number(e.target.value))} />}
                   </Field>
                 </div>
+
               </TabsContent>
 
-              <TabsContent value="channels" className="grid gap-5">
-                {err('plan.buffer_channels') && <p role="alert" className="text-[13px] font-medium text-destructive">{err('plan.buffer_channels')}</p>}
+              <TabsContent value="channels" className="grid gap-6">
+                {err('plan.buffer_channels') && <p role="alert" className="text-meta font-medium text-destructive">{err('plan.buffer_channels')}</p>}
                 {f.networks.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
-                    Pick where to post in <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setTab('plan')}>Content plan</button> first.
+                    Pick where to post in <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setTab('post')}>What to post</button> to set Buffer accounts.
                   </div>
                 ) : (
                   <BufferChannels networks={f.networks} selected={f.channels} error={err}
@@ -292,34 +351,6 @@ export function BrandEditor({
                 )}
               </TabsContent>
 
-              <TabsContent value="autopilot" className="grid gap-4">
-                <label htmlFor={id('auto')} className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border p-4">
-                  <span>
-                    <span className="block font-medium">Autopilot</span>
-                    <span className="mt-0.5 block text-[13px] text-muted-foreground">
-                      The factory writes up to {f.per_day || 0} post{f.per_day === 1 ? '' : 's'} a day on its own. Every one still waits for your approval in Review.
-                    </span>
-                  </span>
-                  <Switch id={id('auto')} checked={f.autopilot} onCheckedChange={(v) => set('autopilot', v)} />
-                </label>
-                <label htmlFor={id('dry')} className={cn('flex cursor-pointer items-start justify-between gap-4 rounded-lg border p-4', !f.autopilot && 'opacity-60')}>
-                  <span>
-                    <span className="block font-medium">Dry run (practice mode)</span>
-                    <span className="mt-0.5 block text-[13px] text-muted-foreground">
-                      Autopilot still makes posts, but keeps them as ideas you cannot approve or publish. Turn it off when you are happy with what it makes; then new posts go to Review.
-                    </span>
-                  </span>
-                  <Switch id={id('dry')} checked={f.dry_run} onCheckedChange={(v) => set('dry_run', v)} />
-                </label>
-                <p className="flex items-start gap-2 rounded-lg bg-muted p-3 text-[13px] text-muted-foreground">
-                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  {f.autopilot
-                    ? f.dry_run
-                      ? 'Right now: practice only. Nothing reaches Review or any channel.'
-                      : 'Right now: new posts go to Review. Nothing is posted until you approve it.'
-                    : 'Right now: autopilot is off for this brand.'}
-                </p>
-              </TabsContent>
             </div>
           </Tabs>
           <SheetFooter className="flex-row justify-end gap-2 border-t px-6 py-4">
@@ -327,7 +358,7 @@ export function BrandEditor({
               Cancel
             </Button>
             <Button type="submit" disabled={saving} className="min-w-28">
-              {saving && <Loader2 className="animate-spin" />}
+              {saving && <Spinner role={undefined} aria-hidden="true" />}
               {saving ? 'Saving…' : 'Save brand'}
             </Button>
           </SheetFooter>

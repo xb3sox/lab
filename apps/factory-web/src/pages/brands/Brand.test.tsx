@@ -127,9 +127,9 @@ describe('BrandEditor', () => {
     render(<BrandEditor open onOpenChange={() => {}} brand={BRAND} existingNames={['Acme']} onSaved={() => {}} />)
     expect(screen.getByLabelText('Brand name')).toHaveAttribute('readonly')
     await userEvent.click(screen.getByRole('button', { name: /save brand/i }))
-    await waitFor(() => expect(screen.getByRole('tab', { name: /content plan/i })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(screen.getByRole('tab', { name: /what to post/i })).toHaveAttribute('aria-selected', 'true'))
     expect(screen.getByRole('alert')).toHaveTextContent('mix must add up to 100')
-    expect(screen.getByRole('tab', { name: /content plan/i })).toHaveTextContent(/has a problem/)
+    expect(screen.getByRole('tab', { name: /what to post/i })).toHaveTextContent(/has a problem/)
   })
 
   it('saves and closes', async () => {
@@ -137,8 +137,8 @@ describe('BrandEditor', () => {
     const onOpenChange = vi.fn()
     const onSaved = vi.fn()
     render(<BrandEditor open onOpenChange={onOpenChange} brand={BRAND} existingNames={['Acme']} onSaved={onSaved} />)
-    await userEvent.click(screen.getByRole('tab', { name: /autopilot/i }))
-    await userEvent.click(screen.getByRole('switch', { name: /dry run/i }))
+    await userEvent.click(screen.getByRole('tab', { name: /what to post/i }))
+    await userEvent.click(screen.getByRole('radio', { name: /test run/i }))
     await userEvent.click(screen.getByRole('button', { name: /save brand/i }))
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(save.mock.calls[0][0].plan.dry_run).toBe(true)
