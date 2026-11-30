@@ -53,6 +53,7 @@ from db import execute, query, tx, WS
 
 #: Environment flag that selects :class:`DryRunPublisher` instead of Buffer.
 DRY_RUN_ENV = "PUBLISH_DRY_RUN"
+SELFTEST_DRY_RUN_ONLY = "selftest_dry_run_only"
 #: Environment variable holding the Buffer API key. Never logged, never stored in a row.
 BUFFER_TOKEN_ENV = "BUFFER_TOKEN"
 #: Buffer's single GraphQL endpoint; override with ``BUFFER_API_URL`` for a compatible proxy.
@@ -610,7 +611,7 @@ class BufferPublisher:
                     details.append(str(item["message"]))
                 elif item:
                     details.append(str(item))
-            message = "; ".join(details)[:300] or "unspecified GraphQL error"
+            message = _scrub("; ".join(details))[:300] or "unspecified GraphQL error"
             # A GraphQL-level error means the mutation was not executed: terminal, not unknown.
             raise PublishError(f"Buffer GraphQL error: {message}", retryable=False)
         return decoded
@@ -671,6 +672,15 @@ class BufferPublisher:
             retryable=False,
         )
 
+    def list_channels(self) -> list[dict]:
+        organization_id = self._organization_id()
+        decoded = self._graphql(CHANNELS_QUERY, {"organizationId": organization_id}, write=False)
+        data = decoded.get("data")
+        channels = data.get("channels") if isinstance(data, dict) else None
+        if not isinstance(channels, list) or any(not isinstance(channel, dict) for channel in channels):
+            raise PublishError("Buffer returned an invalid channel list.", retryable=True)
+        return channels
+
     def _discover_channel_id(self, channel_name: str) -> str:
         """Pick the Buffer channel whose service matches the content channel."""
         if not channel_name:
@@ -680,9 +690,7 @@ class BufferPublisher:
                 retryable=False,
             )
         wanted = SERVICE_ALIASES.get(channel_name, channel_name)
-        organization_id = self._organization_id()
-        decoded = self._graphql(CHANNELS_QUERY, {"organizationId": organization_id}, write=False)
-        channels = (decoded.get("data") or {}).get("channels") or []
+        channels = self.list_channels()
         matches = [
             channel
             for channel in channels
@@ -754,6 +762,11 @@ class BufferPublisher:
             raise PublishError(
                 "Buffer response carried no createPost result; outcome not determined.",
                 unknown=True,
+            )
+        if node.get("__typename") == "LimitReachedError":
+            raise PublishError(
+                "Buffer posting limit reached. Check the channel's queue and plan limits in Buffer.",
+                owner_retry_safe=True,
             )
         if node.get("message") and not node.get("post"):
             raise PublishError(f"Buffer refused the post: {node['message']}",
@@ -1029,6 +1042,12 @@ def handle_publish(payload: dict) -> dict | None:
                     or not approval.matches_snapshot(dict(row, due_at=None), snapshot):
                 raise PublishError("The approval is no longer valid. Review the post again.")
         adapter = get_publisher()
+        if owner_retry and not isinstance(adapter, BufferPublisher):
+            raise PublishError("The Buffer publishing route changed. Review the post again.")
+        meta = row.get("meta")
+        if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
+                and not isinstance(adapter, DryRunPublisher):
+            raise PublishError("Self-test publications require the dry-run adapter.", retryable=False)
         adapter_payload = _adapter_payload(row)
         if adapter_payload.get("media_files") and not dry_run_enabled() and isinstance(adapter, BufferPublisher):
             urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
@@ -1036,8 +1055,6 @@ def handle_publish(payload: dict) -> dict | None:
                 adapter_payload["image_urls"] = urls
             else:
                 adapter = TelegramHandoff()
-        if owner_retry and not isinstance(adapter, BufferPublisher):
-            raise PublishError("The Buffer publishing route changed. Review the post again.")
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:

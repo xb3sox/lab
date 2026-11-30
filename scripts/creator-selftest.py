@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 
 from db import query, execute, WS
-import dispatch
+import publisher
 
 TOKEN = os.environ.get("API_TOKEN", "")
 BASE = "http://localhost:8000"
@@ -52,6 +52,17 @@ def request(method, path, data=None, form=False):
         return resp.status, resp.read().decode()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode()
+
+
+def publishing_is_dry_run():
+    if not publisher.dry_run_enabled():
+        return False
+    try:
+        status, body = request("GET", "/creator/autoschedule")
+        settings = json.loads(body) if status == 200 else None
+        return isinstance(settings, dict) and settings.get("publish_dry_run") is True
+    except (OSError, ValueError):
+        return False
 
 
 def cleanup(cid):
@@ -100,43 +111,36 @@ def main():
             cid = json.loads(body).get("content_version_id")
         check("content id returned", bool(cid), body[:160])
 
-        status, _ = request("POST", "/creator/approve/" + cid, {"note": "selftest"}, form=True)
-        check("approve", status == 200, status)
-        rows = query(WS, "select status, snapshot_sha256 from approval "
-                         "where content_version_id = %s::uuid order by created_at desc limit 1", (cid,))
-        check("approval approved", bool(rows) and rows[0]["status"] == "approved", rows)
+        if publishing_is_dry_run():
+            # Keep the worker in dry-run even if this process dies and the mode changes.
+            execute(WS, "update content_version set meta = coalesce(meta, '{}'::jsonb) || %s::jsonb "
+                        "where workspace_id = %s::uuid and id = %s::uuid",
+                    (json.dumps({publisher.SELFTEST_DRY_RUN_ONLY: True}), WS, cid))
+            status, _ = request("POST", "/creator/approve/" + cid, {"note": "selftest"}, form=True)
+            check("approve", status == 200, status)
+            rows = query(WS, "select status, snapshot_sha256 from approval "
+                             "where content_version_id = %s::uuid order by created_at desc limit 1", (cid,))
+            check("approval approved", bool(rows) and rows[0]["status"] == "approved", rows)
 
-        due = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        status, body = request("POST", "/creator/schedule/" + cid, {"due_at": due})
-        check("schedule", status == 200, body[:160])
-        pubs = query(WS, "select id, state from publication where content_version_id = %s::uuid", (cid,))
-        check("publication scheduled", bool(pubs) and pubs[0]["state"] == "scheduled", pubs)
-
-        # With a real token (PUBLISH_DRY_RUN=0) this suite must never post publicly:
-        # the publish step is only exercised in honest dry-run mode.
-        dry_run = (os.environ.get("PUBLISH_DRY_RUN", "1").strip().lower()
-                   not in ("0", "false", "no", "off"))
-        if dry_run:
-            enqueued = dispatch.dispatch_due()
-            check("dispatch enqueued", enqueued >= 1, enqueued)
-
-            deadline = time.time() + 30
+            due = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            status, body = request("POST", "/creator/schedule/" + cid, {"due_at": due})
+            check("schedule", status == 200, body[:160])
+            # Let normal maintenance claim the row without sweeping unrelated work here.
+            deadline = time.monotonic() + (360 if status == 200 else 0)
             state, provider = None, None
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 rows = query(WS, "select state, provider_id from publication "
                                  "where content_version_id = %s::uuid order by created_at desc limit 1", (cid,))
                 if rows:
                     state, provider = rows[0]["state"], rows[0]["provider_id"]
-                    if state != "scheduled":
+                    if state not in ("scheduled", "dispatching"):
                         break
                 time.sleep(2)
             check("published via dry-run", state == "processing", state)
             check("dry-run provider id", bool(provider) and provider.startswith("dryrun:"), provider)
             check("not falsely confirmed", state != "confirmed", state)
         else:
-            # Real publishing is on: skip dispatch (a selftest must not post for real).
-            check("real publish enabled - dispatch skipped", True,
-                  "PUBLISH_DRY_RUN=0 prevents the E2E from publishing")
+            print("SKIP publish rehearsal: local publisher and serving API must both confirm dry-run")
 
         # --- local media lane: render with real Kokoro TTS + real ffmpeg ---
         images = [row["id"] for row in query(

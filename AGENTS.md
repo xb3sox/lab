@@ -52,6 +52,13 @@ Re-verify, never trust prose.
 - Paid keys stay out of `.env` (encrypted archive only). Before any paid lane: add a `litellm` DB +
   `DATABASE_URL`, restart litellm, set `max_budget`, then add ONE key.
 
+## Community
+
+- The owner reads supported public comments in Buffer Community and handles DMs in each network's native inbox. CreatorOS keeps Engage hidden. Community activity stays outside lab storage and automation. [Buffer Community guide](https://support.buffer.com/en-us/articles/using-community-in-buffer-jvTv4uQacA)
+- Buffer Free includes Community on up to three connected accounts. LinkedIn Pages receive near-real-time comments and profiles poll about every six hours. Free X coverage starts with new posts after connection. Instagram requires a professional account and covers organic comments. Check Instagram natively for ads, boosted posts, stories, and posts published via Buffer reminders. [Buffer plan limits](https://support.buffer.com/en-us/articles/buffer-pricing-and-features-6pJrOPuzIt) · [Network limits](https://support.buffer.com/en-us/articles/how-comments-work-across-each-social-network-in-buffer-community-2IEzkHcO0Q)
+- Buffer documents engagement types as experimental and lists Community endpoints on its roadmap. Availability for the lab account is unverified. [GraphQL reference](https://developers.buffer.com/reference.html) · [Buffer API roadmap](https://developers.buffer.com/roadmap.html)
+- Defer Chatwoot. It handles Instagram DMs, but self-hosting that connection requires a Meta app and a webhook Meta can reach. The documented native inbox list omits LinkedIn and X. The lab stays Tailscale-only and uses its existing services. [Chatwoot inbox types](https://www.chatwoot.com/hc/user-guide/articles/1677492191-adding-inboxes) · [Self-hosted Instagram requirements](https://developers.chatwoot.com/self-hosted/configuration/features/integrations/instagram-via-instagram-business-login)
+
 ## Secrets — never print, commit or move
 
 - `compose/{core,work}/.env`, `compose/apps/*/.env`
