@@ -87,6 +87,8 @@ const DECIDE_TIMEOUT_MS = 30_000
 
 export const api = {
   home: () => request<HomeData>('/api/home'),
+  resolvePublicationIssue: (id: string, action: 'retry' | 'dismiss') =>
+    request<{ status: string }>(`/api/publication-issues/${encodeURIComponent(id)}/${action}`, json({})),
   review: () => request<ReviewQueue>('/api/review'),
   brands: () => request<Brand[]>('/brands'),
   bufferChannels: () => request<{ id: string; service: string; name: string }[]>('/brands/buffer-channels'),

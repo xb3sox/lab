@@ -43,6 +43,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
+import approval
 import jobs
 from db import execute, query, tx, WS
 
@@ -98,10 +99,12 @@ class PublishError(Exception):
                     and does *not* re-raise, because retrying could post twice.
     """
 
-    def __init__(self, message: str = "", *, retryable: bool = False, unknown: bool = False):
+    def __init__(self, message: str = "", *, retryable: bool = False, unknown: bool = False,
+                 owner_retry_safe: bool = False):
         super().__init__(_scrub(" ".join(str(message).split())))
         self.retryable = bool(retryable)
         self.unknown = bool(unknown)
+        self.owner_retry_safe = bool(owner_retry_safe)
 
     def __repr__(self) -> str:  # never render a payload/token through a generic repr
         return f"{type(self).__name__}(retryable={self.retryable}, unknown={self.unknown})"
@@ -267,6 +270,7 @@ SELECT p.id,
        p.last_error,
        c.title,
        c.script,
+       c.channel AS content_channel,
        c.asset_ids,
        c.meta,
        ARRAY(SELECT a.file FROM asset AS a
@@ -296,6 +300,7 @@ SET state = 'dispatching',
 WHERE workspace_id = %s::uuid
   AND id = %s::uuid
   AND (state = 'scheduled' OR (state = 'failed' AND last_error LIKE %s))
+  AND owner_retry_used = %s
 RETURNING id, state
 """
 
@@ -303,6 +308,7 @@ FAIL_SQL = """
 UPDATE publication
 SET state = 'failed',
     last_error = %s,
+    owner_retry_safe = %s,
     updated_at = now()
 WHERE workspace_id = %s::uuid
   AND id = %s::uuid
@@ -760,10 +766,11 @@ class BufferPublisher:
         if node.get("__typename") == "LimitReachedError":
             raise PublishError(
                 "Buffer posting limit reached. Check the channel's queue and plan limits in Buffer.",
-                retryable=False,
+                owner_retry_safe=True,
             )
         if node.get("message") and not node.get("post"):
-            raise PublishError(f"Buffer refused the post: {node['message']}", retryable=False)
+            raise PublishError(f"Buffer refused the post: {node['message']}",
+                               owner_retry_safe=node.get("__typename") == "LimitReachedError")
         post = node.get("post")
         if not isinstance(post, dict):
             raise PublishError(
@@ -862,8 +869,9 @@ class TelegramHandoff:
                 out = json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as e:
             code = int(getattr(e, "code", 0) or 0)
-            raise PublishError(f"Telegram rejected the handoff (HTTP {code}).",
-                               retryable=code == 429 or code >= 500) from None
+            if code >= 500 or code == 408:
+                raise PublishError("Telegram could not confirm delivery; check your chat.", unknown=True) from None
+            raise PublishError(f"Telegram rejected the handoff (HTTP {code}).", retryable=code == 429) from None
         except (urllib.error.URLError, OSError):
             raise PublishError("Telegram handoff failed in transit; outcome not determined.",
                                unknown=True) from None
@@ -897,7 +905,12 @@ class TelegramHandoff:
             ext = f.suffix.lower()
             method, field = (("sendPhoto", "photo") if ext in _TG_PHOTO else
                              ("sendVideo", "video") if ext in _TG_VIDEO else ("sendDocument", "document"))
-            result = self._send(method, field, f, caption)
+            try:
+                result = self._send(method, field, f, caption)
+            except PublishError:
+                if i:
+                    raise PublishError("Telegram may have delivered some media. Check your chat.", unknown=True) from None
+                raise
             message_id = message_id or str(result.get("message_id") or "")
         if not message_id:
             raise PublishError("Telegram accepted the handoff but returned no message id.", unknown=True)
@@ -933,16 +946,16 @@ def _parse_iso(value) -> datetime | None:
 # --------------------------------------------------------------------------------------------
 
 
-def _claim(publication_id: str) -> dict | None:
+def _claim(publication_id: str, owner_retry: bool = False) -> dict | None:
     """Atomically move ``scheduled`` (or retryable ``failed``) to ``dispatching``."""
     with tx(WS) as cur:
-        cur.execute(CLAIM_SQL, (WS, publication_id, RETRYABLE_PREFIX + "%"))
+        cur.execute(CLAIM_SQL, (WS, publication_id, RETRYABLE_PREFIX + "%", owner_retry))
         row = cur.fetchone()
     return dict(row) if row else None
 
 
-def _mark_failed(publication_id: str, error: BaseException, retryable: bool) -> None:
-    execute(WS, FAIL_SQL, (_error_text(error, retryable), WS, publication_id))
+def _mark_failed(publication_id: str, error: BaseException, retryable: bool, owner_retry_safe: bool = False) -> None:
+    execute(WS, FAIL_SQL, (_error_text(error, retryable), owner_retry_safe, WS, publication_id))
 
 
 def _mark_unknown(publication_id: str, reason: str) -> None:
@@ -1015,27 +1028,33 @@ def handle_publish(payload: dict) -> dict | None:
     if state not in ("scheduled", "failed"):
         raise PublishError(f"publication state {state!r} is not publishable.", retryable=False)
 
-    if _claim(publication_id) is None:
+    owner_retry = payload.get("owner_retry") is True
+    if _claim(publication_id, owner_retry) is None:
         log.info("publish: publication %s was claimed by another worker; skipping", publication_id)
         return None
 
-    adapter = get_publisher()
-    meta = row.get("meta")
-    if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
-            and not isinstance(adapter, DryRunPublisher):
-        error = PublishError("Self-test publications require the dry-run adapter.", retryable=False)
-        _mark_failed(publication_id, error, retryable=False)
-        raise error
-    adapter_payload = _adapter_payload(row)
-    if adapter_payload.get("media_files") and not dry_run_enabled() \
-            and isinstance(adapter, BufferPublisher):
-        urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
-        if urls:
-            adapter_payload["image_urls"] = urls      # Buffer fetches them from R2 at publish time
-        else:
-            # No public media (R2 not configured or upload failed): hand the post to the owner.
-            adapter = TelegramHandoff()
+    adapter = None
     try:
+        if owner_retry:
+            snapshot = str(row.get("snapshot_sha256") or "")
+            if not approval.is_valid(str(row.get("approval_id") or ""), expected_snapshot=snapshot) \
+                    or row.get("channel") != row.get("content_channel") \
+                    or not approval.matches_snapshot(dict(row, due_at=None), snapshot):
+                raise PublishError("The approval is no longer valid. Review the post again.")
+        adapter = get_publisher()
+        if owner_retry and not isinstance(adapter, BufferPublisher):
+            raise PublishError("The Buffer publishing route changed. Review the post again.")
+        meta = row.get("meta")
+        if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
+                and not isinstance(adapter, DryRunPublisher):
+            raise PublishError("Self-test publications require the dry-run adapter.", retryable=False)
+        adapter_payload = _adapter_payload(row)
+        if adapter_payload.get("media_files") and not dry_run_enabled() and isinstance(adapter, BufferPublisher):
+            urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
+            if urls:
+                adapter_payload["image_urls"] = urls
+            else:
+                adapter = TelegramHandoff()
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:
@@ -1046,12 +1065,17 @@ def handle_publish(payload: dict) -> dict | None:
             )
             return {"publication_id": publication_id, "state": "unknown",
                     "provider_id": row.get("provider_id")}
-        retryable = bool(error.retryable)
-        _mark_failed(publication_id, error, retryable)
+        retryable = bool(error.retryable and not owner_retry)
+        owner_retry_safe = not owner_retry and isinstance(adapter, BufferPublisher) and (
+            error.retryable or error.owner_retry_safe
+        )
+        _mark_failed(publication_id, error, retryable, owner_retry_safe)
         log.warning(
             "publish: publication %s failed retryable=%s err=%s",
             publication_id, retryable, _error_text(error),
         )
+        if owner_retry and error.retryable:
+            raise PublishError(str(error)) from None
         raise
     except Exception as error:  # noqa: BLE001 - an adapter bug must never cause a blind retry
         _mark_unknown(publication_id, f"adapter raised {type(error).__name__}; outcome not determined.")

@@ -110,6 +110,14 @@ export interface Activity {
   detail: string
 }
 
+export interface PublicationIssue {
+  id: string
+  title: string
+  reason: string
+  state: 'failed' | 'unknown'
+  can_retry: boolean
+}
+
 export interface HomeData {
   workspace: string | null
   kpis: {
@@ -121,6 +129,7 @@ export interface HomeData {
   }
   brands: HomeBrand[] | null
   activity: Activity[]
+  publication_issues?: PublicationIssue[]
   /** Parts that failed to load: "activity", "last_run". */
   errors: string[]
 }
