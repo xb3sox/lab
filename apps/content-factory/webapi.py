@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 
 import creator_ui
 from db import WS, query
+from stage import awaiting_decision
 
 router = APIRouter()
 
@@ -35,7 +36,7 @@ select cv.id::text as id, cv.title, cv.script, cv.channel, cv.asset_ids, cv.meta
        b.name as brand
   from content_version cv
   left join brand b on b.id = cv.brand_id
- where cv.workspace_id = %s::uuid and cv.status = 'review'
+ where cv.workspace_id = %s::uuid and """ + awaiting_decision("cv") + """
  order by cv.created_at desc, cv.id
  limit 200
 """
@@ -70,7 +71,7 @@ _REVIEW_DRAFTS_COUNT_SQL = "select count(*)::int as n from draft where status = 
 _BRANDS_SQL = """
 select b.id, b.name, b.plan, b.kit,
        (select count(*)::int from content_version cv
-         where cv.workspace_id = %s::uuid and cv.brand_id = b.id and cv.status = 'review') as waiting
+         where cv.workspace_id = %s::uuid and cv.brand_id = b.id and """ + awaiting_decision("cv") + """) as waiting
   from brand b
  order by b.name, b.id
 """
@@ -81,8 +82,8 @@ select (select count(*)::int from asset a where a.status = 'pending'
      + (select count(*)::int from draft where status = 'pending') as n
 """
 _CONTENT_WAITING_SQL = (
-    "select count(*)::int as n from content_version "
-    "where workspace_id = %s::uuid and status = 'review'"
+    "select count(*)::int as n from content_version cv "
+    "where cv.workspace_id = %s::uuid and " + awaiting_decision("cv")
 )
 _ACTIVITY_RUNS_SQL = """
 select r.at, b.name as brand, r.outcome, r.detail
@@ -136,6 +137,21 @@ def _iso(value: Any) -> str | None:
 
 def _text(value: Any, limit: int = 8000) -> str:
     return ("" if value is None else str(value))[:limit]
+
+
+def _quality(value: Any) -> dict | None:
+    """Autopilot editor score from content meta: {"score": float, "fix": str} or None."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        score = float(value.get("score"))
+    except (TypeError, ValueError):
+        return None
+    design = value.get("design")
+    out = {"score": round(max(0.0, min(10.0, score)), 1), "fix": _text(value.get("fix"), 200)}
+    if isinstance(design, list) and design:
+        out["design"] = [_text(x, 40) for x in design[:6]]
+    return out
 
 
 def _int(value: Any) -> int | None:
@@ -214,6 +230,7 @@ def review_queue() -> dict:
             "format": "design" if media else (fmt if fmt in ("reel", "text", "design") else "text"),
             "media": media,
             "autopilot": bool(meta.get("autopilot")),
+            "quality": _quality(meta.get("quality")),
             "created_at": _iso(row.get("created_at")),
         })
 

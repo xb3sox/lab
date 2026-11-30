@@ -1,17 +1,20 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowRight, Bot, Inbox, Loader2, Play } from 'lucide-react'
+import { ArrowRight, Bot, Inbox, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useResource, useTitle } from '@/lib/hooks'
 import { money, networkLabel, timeAgo } from '@/lib/format'
 import type { Activity, AutopilotReport, AutopilotState, HomeBrand, HomeData } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Page, TopBar, useReviewCount } from '@/components/layout/AppShell'
+import { useReviewQueue } from '@/lib/reviewQueue'
+import { ReviewQueueView } from './Review'
 import { BrandBadge, DataAlert, EmptyState, ErrorState, SectionTitle, errorList } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -24,12 +27,15 @@ const STATE: Record<AutopilotState, { label: string; cls: string; hint: string }
     hint: 'Makes posts on its own. Each one waits for you in Review.',
   },
   dry_run: {
-    label: 'Practice mode',
+    label: 'Test run',
     cls: 'text-warning',
-    hint: 'Makes ideas only. Nothing can be approved or posted.',
+    hint: 'Makes drafts that stay as ideas. Nothing reaches Review or posts.',
   },
   off: { label: 'Autopilot off', cls: 'text-muted-foreground', hint: 'Not making posts. Turn it on in Brands.' },
 }
+
+/** Cards shown on Home; the rest wait on the Review page. */
+const HOME_CARDS = 3
 
 const OUTCOME: Record<string, string> = { made: 'Made a post', skipped: 'Skipped', failed: 'Something went wrong' }
 
@@ -62,9 +68,10 @@ function spendText(s: HomeData['kpis']['spend']): string {
   return money(s.minor ?? 0, s.currency ?? 'USD')
 }
 
-function RunNow({ brand, onDone }: { brand: HomeBrand; onDone: () => void }) {
+/** Autopilot runs for every brand at once, so there is ONE button for it, not one per brand. */
+function MakePostsNow({ brands, onDone }: { brands: HomeBrand[]; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
-  const disabled = brand.state === 'off'
+  const disabled = brands.every((b) => b.state === 'off')
 
   async function run() {
     setBusy(true)
@@ -88,32 +95,26 @@ function RunNow({ brand, onDone }: { brand: HomeBrand; onDone: () => void }) {
     }
   }
 
-  if (disabled) {
-    return (
-      <Button variant="outline" size="sm" asChild>
-        <Link to="/brands">Turn on</Link>
-      </Button>
-    )
-  }
+  if (disabled) return null
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button variant="outline" size="sm" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />}
-          Run now
+          {busy ? <Spinner role={undefined} aria-hidden="true" /> : <Play />}
+          Make posts now
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Run autopilot now?</AlertDialogTitle>
+          <AlertDialogTitle>Make posts now?</AlertDialogTitle>
           <AlertDialogDescription>
-            This runs autopilot once for every brand that has it on, not only {brand.name}. Each brand still keeps its
-            daily limit. New posts wait for you in Review; nothing goes out on its own. It can take a few minutes.
+            Autopilot runs once for every brand that has it on. Each brand keeps its daily limit. New posts wait for
+            you in Review; nothing goes out on its own. It can take a few minutes.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={run}>Run now</AlertDialogAction>
+          <AlertDialogAction onClick={run}>Make posts now</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -121,11 +122,11 @@ function RunNow({ brand, onDone }: { brand: HomeBrand; onDone: () => void }) {
 }
 
 /** One brand per row: who, mode, pace, what waits, what happened last, and the one action. */
-function BrandRow({ brand, onRan, lastRunFailed }: { brand: HomeBrand; onRan: () => void; lastRunFailed: boolean }) {
+function BrandRow({ brand, lastRunFailed }: { brand: HomeBrand; lastRunFailed: boolean }) {
   const s = STATE[brand.state]
   const last = brand.last_run
   return (
-    <li className="grid gap-x-6 gap-y-2 px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center">
+    <li className="grid gap-x-6 gap-y-2 px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] md:items-center">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <BrandBadge name={brand.name} accent={brand.accent} className="text-sm font-semibold" />
@@ -159,9 +160,6 @@ function BrandRow({ brand, onRan, lastRunFailed }: { brand: HomeBrand; onRan: ()
           s.hint
         )}
       </p>
-      <div className="md:justify-self-end">
-        <RunNow brand={brand} onDone={onRan} />
-      </div>
     </li>
   )
 }
@@ -226,7 +224,10 @@ export default function HomePage() {
   useTitle('Home')
   const { data, error, loading, reload } = useResource(api.home)
   const { count } = useReviewCount()
+  const queue = useReviewQueue()
   const waiting = count ?? data?.kpis.waiting ?? null
+  const accents = Object.fromEntries((data?.brands ?? []).map((b) => [b.name, b.accent ?? null]))
+  const firstItems = queue.queue?.items.slice(0, HOME_CARDS) ?? []
 
   return (
     <>
@@ -265,10 +266,28 @@ export default function HomePage() {
               <p className="mt-1.5 text-muted-foreground">
                 {data.kpis.scheduled ? `${data.kpis.scheduled} scheduled to go out.` : 'Nothing is scheduled yet.'}
               </p>
+              {firstItems.length ? (
+                <div className="mt-6">
+                  <ReviewQueueView
+                    items={firstItems}
+                    setItems={queue.setItems}
+                    accents={accents}
+                    onRefresh={queue.refresh}
+                    compact
+                  />
+                  {(waiting ?? 0) > firstItems.length && (
+                    <Button variant="outline" className="mx-auto mt-4 flex w-fit" asChild>
+                      <Link to="/review">
+                        See all {waiting} in Review <ArrowRight aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </section>
 
             <dl aria-label="Numbers" className="mt-8 grid grid-cols-2 gap-x-8 gap-y-4 border-y py-4 sm:flex sm:flex-wrap sm:gap-x-14">
-              <Figure label="In the pipeline" value={n(data.kpis.pipeline)} off={data.kpis.pipeline == null} to="/pipeline" />
+              <Figure label="In progress" value={n(data.kpis.pipeline)} off={data.kpis.pipeline == null} to="/pipeline" />
               <Figure label="Scheduled" value={n(data.kpis.scheduled)} off={data.kpis.scheduled == null} />
               <Figure label="Published" value={n(data.kpis.published)} off={data.kpis.published == null} />
               <Figure label="Spent this month" value={spendText(data.kpis.spend)} off={data.kpis.spend == null} />
@@ -278,9 +297,12 @@ export default function HomePage() {
               <SectionTitle
                 id="autopilot"
                 aside={
-                  <Link to="/brands" className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-                    Brand settings <ArrowRight className="size-3.5" aria-hidden="true" />
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    <Link to="/brands" className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                      Brand settings <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                    {data.brands?.length ? <MakePostsNow brands={data.brands} onDone={reload} /> : null}
+                  </div>
                 }
               >
                 Autopilot
@@ -295,7 +317,7 @@ export default function HomePage() {
                 <Card className="gap-0 py-0">
                   <ul className="divide-y">
                     {data.brands.map((b) => (
-                      <BrandRow key={b.id} brand={b} onRan={reload} lastRunFailed={data.errors.includes('last_run')} />
+                      <BrandRow key={b.id} brand={b} lastRunFailed={data.errors.includes('last_run')} />
                     ))}
                   </ul>
                 </Card>
@@ -303,7 +325,16 @@ export default function HomePage() {
             </section>
 
             <section aria-labelledby="activity" className="mt-12">
-              <SectionTitle id="activity">Recent activity</SectionTitle>
+              <SectionTitle
+                id="activity"
+                aside={
+                  <Link to="/pipeline" className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                    All posts <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                }
+              >
+                Recent activity
+              </SectionTitle>
               <ActivityList items={data.activity} failed={data.errors.includes('activity')} onRetry={reload} />
             </section>
           </div>

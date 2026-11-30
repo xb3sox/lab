@@ -593,6 +593,23 @@ def creator_render_state(content_version_id: str):
     return creator_render.render_status(content_version_id)
 
 
+@app.get("/creator/learning")
+def creator_learning_list(limit: int = 30):
+    """Newest learning notes (what worked / what to avoid), for the app and the writer."""
+    try:
+        return creator_learning.list_notes(limit=max(1, min(limit, 100)))
+    except Exception:
+        return JSONResponse({"detail": "learning notes unavailable"}, status_code=503)
+
+
+@app.delete("/creator/learning/{note_id}")
+def creator_learning_delete(note_id: str):
+    try:
+        return {"deleted": bool(creator_learning.delete_note(note_id))}
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
 @app.post("/creator/learning")
 async def creator_learning_add(request: Request):
     """Record one "what worked" note. Dashboard posts a form; API clients may post JSON."""
@@ -630,6 +647,14 @@ async def creator_learning_add(request: Request):
 
 # ---- CreatorOS maintenance: approval expiry sweep, re-arming itself through the job queue ----
 
+_MAINT_LOG = __import__("logging").getLogger("creator.maintenance")
+
+
+def _step_failed(step: str, exc: Exception) -> None:
+    """A maintenance step failed: log it (type only, no payload text) and keep the chain going."""
+    _MAINT_LOG.warning("maintenance step %s failed: %s", step, type(exc).__name__)
+
+
 def _maintenance_tick(payload: dict) -> None:
     """Sweep approvals + dispatch due publications, then re-arm itself 5 minutes out.
 
@@ -640,34 +665,38 @@ def _maintenance_tick(payload: dict) -> None:
     reconciled: dict = {}
     try:
         expired = creator_approval.expire_stale()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("expire", exc)
     autoscheduled = 0
     try:
         autoscheduled = len(creator_autoschedule.tick().get("scheduled", []))
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("autoschedule", exc)
     try:
         dispatched = creator_dispatch.dispatch_due()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("dispatch", exc)
     try:
         reconciled = creator_reconcile.reconcile_processing()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("reconcile", exc)
     try:
         staled = creator_reconcile.reconcile_stale()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("reconcile_stale", exc)
     try:
-        _autopilot_maybe_run()
-    except Exception:
-        pass
+        _autopilot_enqueue()
+    except Exception as exc:
+        _step_failed("autopilot", exc)
+    try:
+        _check_publish_failures()
+    except Exception as exc:
+        _step_failed("publish_alert", exc)
     try:
         # Self-heal: a stray enqueue must not become a permanent extra chain.
         creator_jobs.prune_duplicate_chains()
-    except Exception:
-        pass
+    except Exception as exc:
+        _step_failed("prune", exc)
     creator_jobs.enqueue_if_absent(
         "maintenance",
         {
@@ -686,14 +715,61 @@ def _maintenance_tick(payload: dict) -> None:
 
 AUTOPILOT_EVERY_S = int(os.environ.get("AUTOPILOT_EVERY_S", "3600"))
 AUTOPILOT_MODEL = os.environ.get("AUTOPILOT_MODEL", "local-fast")
+AUTOPILOT_JUDGE_MODEL = os.environ.get("AUTOPILOT_JUDGE_MODEL", "")   # "" = no quality scoring
+SEARXNG_URL = os.environ.get("SEARXNG_URL", "").rstrip("/")            # "" = no trend headlines
+AUTOPILOT_BUDGET_S = float(os.environ.get("AUTOPILOT_BUDGET_S", "240"))  # < jobs.HANDLER_TIMEOUT (300)
+AUTOPILOT_CALL_MAX_S = 90.0
 _autopilot_last = 0.0
+_autopilot_deadline = float("inf")
+
+
+def _autopilot_time_left() -> float:
+    return _autopilot_deadline - time.monotonic()
+
+
+def _autopilot_call_timeout() -> float:
+    """Per-request timeout that never runs past the autopilot budget."""
+    left = _autopilot_time_left()
+    if left < 10:
+        raise TimeoutError("autopilot time budget used")
+    return min(AUTOPILOT_CALL_MAX_S, left)
+
+
+def _llm_chat(model: str, messages: list[dict], max_tokens: int = 500,
+              timeout: float | None = None) -> str:
+    extra = {"timeout": httpx.Timeout(timeout, connect=10.0)} if timeout else {}
+    r = LLM_CLIENT.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"},
+                        json={"model": model, "messages": messages, "max_tokens": max_tokens}, **extra)
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
 
 
 def _autopilot_chat(messages: list[dict]) -> str:
-    r = LLM_CLIENT.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"},
-                        json={"model": AUTOPILOT_MODEL, "messages": messages, "max_tokens": 500})
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]
+    # 1200 tokens: room for a carousel's slides as well as the caption.
+    return _llm_chat(AUTOPILOT_MODEL, messages, max_tokens=1200, timeout=_autopilot_call_timeout())
+
+
+def _autopilot_judge(messages: list[dict]) -> str:
+    return _llm_chat(AUTOPILOT_JUDGE_MODEL, messages, max_tokens=300,
+                     timeout=_autopilot_call_timeout())
+
+
+def _autopilot_context(brand: dict, pillar: str) -> dict:
+    """Lessons (newest learning notes) + this week's news headlines for the pillar. Best effort."""
+    out: dict = {"learnings": [], "trends": []}
+    try:
+        out["learnings"] = [n["title"] for n in creator_learning.top_learnings(5) if n.get("title")]
+    except Exception as exc:
+        _step_failed("autopilot.learnings", exc)
+    if SEARXNG_URL and pillar:
+        try:
+            r = httpx.get(f"{SEARXNG_URL}/search", timeout=min(8.0, max(1.0, _autopilot_time_left())),
+                          params={"q": pillar, "format": "json", "categories": "news", "time_range": "week"})
+            r.raise_for_status()
+            out["trends"] = [x.get("title") for x in (r.json().get("results") or [])[:5] if x.get("title")]
+        except Exception as exc:
+            _step_failed("autopilot.trends", exc)
+    return out
 
 
 def _autopilot_create(brand, title, script, network, meta, status) -> str:
@@ -705,18 +781,113 @@ def _autopilot_create(brand, title, script, network, meta, status) -> str:
     return rows[0]["id"]
 
 
-def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
-    image = None
-    if fmt == "design":
-        pic = creator_photos.pick_photo(post["title"], brand_id=brand["id"])  # free lanes only, or None
-        image = creator_design(DesignIn(brand=brand["name"], template="photo" if pic else "bold", size="feed",
-                                photo_asset_id=pic["asset_id"] if pic else None,
-                                headline=post.get("headline") or post["title"], content_version_id=cid))
+VISION_MODEL = os.environ.get("AUTOPILOT_VISION_MODEL", "")   # "" = no design critic
+
+# Binary questions work better than one 1-10 score for vision critics (AesEval-Bench 2026);
+# the critic only flags, it never blocks a post.
+DESIGN_CHECKS = {
+    "text_readable": "Is every piece of text fully readable (no clipped, cut-off or overlapping text)?",
+    "contrast_ok": "Does all text have strong contrast against what is behind it?",
+    "clear_hierarchy": "Is there one clear headline that reads first?",
+    "clean_layout": "Is the layout aligned and uncluttered, with breathing room at the edges?",
+    "no_artifacts": "Is the image free of AI artifacts (warped hands, faces, garbled text in the picture)?",
+    "on_topic": "Does the image fit the headline's topic?",
+}
+
+
+def _design_check(image_path) -> list[str]:
+    """Ask the vision critic the binary questions; return the failed ones (best effort, [] on any error)."""
+    if not VISION_MODEL or _autopilot_time_left() < 30 or not image_path:
+        return []
     try:
-        creator_caption.generate_for_content(cid)
-    except Exception:
-        pass  # caption can be made later from Review
-    _tg_offer(cid, brand, post, MEDIA / image["file"] if image else None)
+        import base64 as _b64
+        data = _b64.b64encode(pathlib.Path(image_path).read_bytes()).decode()
+        keys = ", ".join(f'"{k}": true|false' for k in DESIGN_CHECKS)
+        questions = " ".join(f"{k}: {q}" for k, q in DESIGN_CHECKS.items())
+        msgs = [{"role": "user", "content": [
+            {"type": "text", "text": f"You review a social media design. Answer each question. {questions} "
+                                     f"Return ONLY JSON: {{{keys}}}."},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}]}]
+        raw = _llm_chat(VISION_MODEL, msgs, max_tokens=200, timeout=min(45.0, _autopilot_call_timeout()))
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        answers = json.loads(m.group(0)) if m else {}
+        return [k for k in DESIGN_CHECKS if answers.get(k) is False]
+    except Exception as exc:
+        _step_failed("autopilot.design_check", exc)
+        return []
+
+
+def _swap_asset(cid: str, old_id: int, new_id: int) -> None:
+    """Replace one attached asset with its repaired version; the old one is rejected (never posted)."""
+    creator_db.execute(creator_db.WS,
+        "update content_version set asset_ids = array_replace(asset_ids, %s, %s), updated_at = now() "
+        "where workspace_id = %s::uuid and id = %s::uuid", (int(old_id), int(new_id), creator_db.WS, cid))
+    with db() as c, c.cursor() as cur:
+        cur.execute("update asset set status = 'rejected' where id = %s", (int(old_id),))
+        c.commit()
+
+
+def _autopilot_decorate(cid: str, brand: dict, fmt: str, post: dict) -> None:
+    """Visuals for one autopilot post, chosen by format and network:
+    design on LinkedIn/Instagram -> carousel (PNG slides + LinkedIn PDF); design elsewhere -> one
+    image in a rotated layout; reel -> a 9:16 design (caption-safe) rendered to a story MP4."""
+    image, single, pic = None, None, None
+    rows = creator_db.query(creator_db.WS, "select channel from content_version where workspace_id = %s::uuid "
+                            "and id = %s::uuid", (creator_db.WS, cid))
+    channel = str((rows[0].get("channel") if rows else "") or "")
+    slides = post.get("slides") or []
+    if fmt == "design" and creator_autopilot.wants_slides(channel, fmt) and len(slides) >= 3:
+        res = creator_carousel(CarouselIn(
+            brand=brand["name"], slides=[SlideIn(**sl) for sl in slides[:12]], content_version_id=cid,
+            template="minimal" if creator_design_mod.pick_layout(cid, False) == "minimal" else "bold"))
+        image = MEDIA / res["slides"][0]["file"]
+    elif fmt in ("design", "reel"):
+        pic = creator_photos.pick_photo(post.get("headline") or post["title"], brand_id=brand["id"])  # free lanes only
+        body = re.split(r"(?<=[.!?])\s", str(post.get("script") or "").strip(), maxsplit=1)[0][:200]
+        size = "reel" if fmt == "reel" else "feed"
+        headline = post.get("headline") or post["title"]
+        out = creator_design(DesignIn(
+            brand=brand["name"], template=creator_design_mod.pick_layout(cid, bool(pic)),
+            size=size, photo_asset_id=pic["asset_id"] if pic else None,
+            headline=headline, body=body, content_version_id=cid))
+        image = MEDIA / out["file"]
+        single = {"asset_id": out["asset_id"], "size": size, "headline": headline, "body": body}
+    issues = _design_check(image)
+    if single and {"text_readable", "contrast_ok"} & set(issues):
+        # Repair once with the calmest layout for this photo (split keeps text off the picture).
+        fixed = creator_design(DesignIn(
+            brand=brand["name"], template="split" if pic else "bold", size=single["size"],
+            photo_asset_id=pic["asset_id"] if pic else None, headline=single["headline"],
+            body=single["body"], content_version_id=None))
+        _swap_asset(cid, single["asset_id"], fixed["asset_id"])
+        image = MEDIA / fixed["file"]
+        issues = _design_check(image)
+        post.setdefault("quality", {})["repaired"] = "layout switched after design check"
+    if issues:
+        post.setdefault("quality", {})["design"] = issues
+        creator_db.execute(creator_db.WS,
+            "update content_version set meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('quality', "
+            "coalesce(meta->'quality','{}'::jsonb) || jsonb_build_object('design', %s::jsonb)) "
+            "where workspace_id = %s::uuid and id = %s::uuid", (json.dumps(issues), creator_db.WS, cid))
+    if fmt == "reel" and single:
+        # Only now: the render must use the final (checked, maybe repaired) artwork.
+        try:
+            creator_render.enqueue_render(cid, style="story", subtitles=True)
+        except Exception as exc:
+            _step_failed("autopilot.reel_render", exc)
+    # No caption call here: meta.copy is outside the approved snapshot, so it is never posted.
+    _tg_offer(cid, brand, post, image)
+
+
+def quality_note(q) -> str:
+    """One line for approvers: "Editor score 6.5/10 · fix: ..." ("" when unscored)."""
+    if not isinstance(q, dict) or q.get("score") is None:
+        return ""
+    fix = " ".join(str(q.get("fix") or "").split())[:200]
+    note = f"Editor score {q['score']}/10" + (f" · fix: {fix}" if fix else "")
+    if q.get("design"):
+        note += " · design check: " + ", ".join(str(x).replace("_", " ") for x in q["design"][:6])
+    return note
 
 
 def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
@@ -729,7 +900,8 @@ def _tg_offer(cid: str, brand: dict, post: dict, image) -> None:
         return
     try:
         creator_tg.send_for_approval(cid, brand=brand["name"], network=rows[0]["channel"] or "",
-                                     title=post["title"], text=(post.get("script") or "")[:700], image=image)
+                                     title=post["title"], text=(post.get("script") or "")[:700], image=image,
+                                     note=quality_note(post.get("quality")))
     except Exception:
         pass  # /review still works; Telegram is a shortcut
 
@@ -748,7 +920,7 @@ def _start_tg_poller() -> None:
 
 def _autopilot_maybe_run(force: bool = False) -> dict | None:
     """Run at most once per AUTOPILOT_EVERY_S; never starts ComfyUI (designs are HTML)."""
-    global _autopilot_last
+    global _autopilot_last, _autopilot_deadline
     if not force and time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
         return None
     q = lambda sql, p: creator_db.query(creator_db.WS, sql, p)
@@ -757,6 +929,7 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     if not creator_autopilot.claim(q, x, 60 if force else AUTOPILOT_EVERY_S - 30):
         return {"skipped": "another run started recently"}
     _autopilot_last = time.time()
+    _autopilot_deadline = time.monotonic() + AUTOPILOT_BUDGET_S
     try:  # old autopilot drafts nobody reviewed -> archived (never deleted)
         creator_autoclean.sweep(query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
                                 execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p))
@@ -765,8 +938,56 @@ def _autopilot_maybe_run(force: bool = False) -> dict | None:
     return creator_autopilot.run(
         query=lambda sql, p: creator_db.query(creator_db.WS, sql, p),
         execute=lambda sql, p: creator_db.execute(creator_db.WS, sql, p),
-        write=creator_autopilot.llm_writer(_autopilot_chat),
-        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz())
+        write=creator_autopilot.llm_writer(
+            _autopilot_chat, context=_autopilot_context,
+            judge=_autopilot_judge if AUTOPILOT_JUDGE_MODEL else None,
+            time_left=_autopilot_time_left),
+        create=_autopilot_create, decorate=_autopilot_decorate, tz=_autopilot_tz(),
+        time_left=_autopilot_time_left)
+
+
+def _autopilot_enqueue() -> None:
+    """Maintenance only queues the hourly run: autopilot is its own job (with its own
+    300 s watchdog), so slow LLM calls can never stall the maintenance chain."""
+    if time.time() - _autopilot_last < AUTOPILOT_EVERY_S:
+        return
+    creator_jobs.enqueue_if_absent("autopilot", {"reason": "tick"})
+
+
+_ALERTED: dict[str, float] = {}
+ALERT_EVERY_S = 6 * 3600
+
+
+def _alert(key: str, text: str) -> None:
+    """Owner Telegram alert, at most once per ALERT_EVERY_S per key (a streak is one message)."""
+    now = time.time()
+    if now - _ALERTED.get(key, 0.0) < ALERT_EVERY_S:
+        return
+    if creator_tg.notify(text):
+        _ALERTED[key] = now
+
+
+def _autopilot_job(payload: dict) -> None:
+    report = _autopilot_maybe_run() or {}
+    brands = report.get("brands") or []
+    failed = [b for b in brands if b.get("outcome") == "failed"]
+    if brands and len(failed) == len(brands):
+        _alert("autopilot", f"Autopilot failed for every brand. First error: {failed[0].get('detail', '')[:200]}")
+    elif not failed:
+        _ALERTED.pop("autopilot", None)  # recovered: the next failure alerts again
+
+
+_PUBLISH_FAILED_SQL = """
+select count(*)::int as n, (array_agg(last_error order by updated_at desc))[1] as last_error
+  from publication
+ where workspace_id = %s::uuid and state in ('failed', 'unknown') and updated_at > now() - interval '10 minutes'
+"""
+
+
+def _check_publish_failures() -> None:
+    row = creator_db.query(creator_db.WS, _PUBLISH_FAILED_SQL, (creator_db.WS,))[0]
+    if int(row.get("n") or 0):
+        _alert("publish", f"{row['n']} post(s) could not be published. Last error: {str(row.get('last_error') or '')[:200]}")
 
 
 def _autopilot_tz():
@@ -811,6 +1032,7 @@ def _ensure_maintenance() -> None:
 
 
 creator_jobs.register("maintenance", _maintenance_tick)
+creator_jobs.register("autopilot", _autopilot_job)
 creator_retention.register()  # weekly cleanup job; dry-run unless MEDIA_RETENTION_DRY_RUN=0
 
 
@@ -1110,6 +1332,13 @@ def add_brand(b: BrandIn):
              json.dumps(b.plan.model_dump() if b.plan else {}), b.kit is not None, b.plan is not None))
         bid = cur.fetchone()[0]
         c.commit()
+    if b.plan is not None and b.plan.autopilot and not b.plan.dry_run:
+        # Going live: test-run ideas would otherwise fill the queue limit for up to 7 days.
+        creator_db.execute(creator_db.WS,
+            "update content_version set status = 'archived', updated_at = now(), "
+            "meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('archived_reason', 'went live') "
+            "where workspace_id = %s::uuid and brand_id = %s and status = 'ideation' "
+            "and meta->>'autopilot' = 'true'", (creator_db.WS, bid))
     return {"id": bid, "name": b.name}
 
 
@@ -1626,6 +1855,8 @@ def brands_page(request: Request):
 <input type="text" name="chan_twitter" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for twitter"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_instagram" value="1"> <span>Instagram</span></label>
 <input type="text" name="chan_instagram" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for instagram"></div>
+<div class="channel-row"><label class="check"><input type="checkbox" name="net_facebook" value="1"> <span>Facebook Page</span></label>
+<input type="text" name="chan_facebook" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for facebook"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_tiktok" value="1"> <span>TikTok</span></label>
 <input type="text" name="chan_tiktok" maxlength="64" placeholder="Buffer channel id" aria-label="Buffer channel id for tiktok"></div>
 <div class="channel-row"><label class="check"><input type="checkbox" name="net_youtube" value="1"> <span>YouTube</span></label>
@@ -2009,8 +2240,8 @@ def _asset_path(asset_id: int):
 
 class DesignIn(BaseModel):
     brand: str
-    template: Literal["bold", "photo"] = "bold"
-    size: Literal["feed", "story", "square"] = "feed"
+    template: Literal["bold", "photo", "split", "minimal"] = "bold"
+    size: Literal["feed", "story", "square", "reel"] = "feed"
     headline: str = Field("", max_length=120)    # empty + content_version_id -> the draft's title
     body: str = Field("", max_length=280)
     content_version_id: str | None = None           # attach the design to this draft
@@ -2022,9 +2253,8 @@ class DesignIn(BaseModel):
     photo_asset_id: int | None = None
 
 
-@app.post("/creator/design")
-def creator_design(d: DesignIn):
-    """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
+def _design_inputs(d: "DesignIn") -> tuple[int, str | None]:
+    """Fill the request from the brand kit and the draft; return (brand_id, logo data URI)."""
     with db() as c, c.cursor() as cur:
         cur.execute("select id, kit from brand where name=%s", (d.brand,))
         row = cur.fetchone()
@@ -2055,29 +2285,63 @@ def creator_design(d: DesignIn):
         if not d.body:
             first = re.split(r"(?<=[.!?])\s", str(cv[0].get("script") or "").strip(), maxsplit=1)[0]
             d.body = first[:280]
-    photo, mime = None, "image/png"
-    if d.photo_asset_id:
-        p = _asset_path(d.photo_asset_id)
-        if not p:
-            raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
-        mime = "image/jpeg"
-    t0 = time.time()
+    return bid, logo
+
+
+def _render_design(d: "DesignIn", logo: str | None, *, counter: str = "", swipe: bool = False,
+                   check: bool = True, progress: float | None = None) -> tuple[bytes, str, dict]:
+    """Render one design; returns (png, html, checks). Checks: photo resolution, text contrast
+    over the photo (scrim solved per photo), and whether the text fits (in-browser fit)."""
+    checks: dict = {}
+    photo, mime, scrim = None, "image/png", 0.92
+    if d.template in creator_design_mod.PHOTO_TEMPLATES and not d.photo_asset_id:
+        d.template = "bold"   # a photo layout without a photo falls back, never fails
     try:
         if d.photo_asset_id:
-            photo = creator_design_mod.fit_photo(str(p), d.size)
-        doc = creator_design_mod.build_html(
-            d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
-            stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo)
+            p = _asset_path(d.photo_asset_id)
+            if not p:
+                raise HTTPException(404, f"photo asset {d.photo_asset_id} not found")
+            checks.update(creator_design_mod.check_photo(str(p)))
+            share = creator_design_mod.SPLIT_SHARE if d.template == "split" else 1.0
+            photo, mime = creator_design_mod.fit_photo(str(p), d.size, height_share=share), "image/jpeg"
+            if d.template == "photo":
+                checks.update(creator_design_mod.scrim_for(photo))
+                scrim = checks["scrim"]
+        def build():
+            return creator_design_mod.build_html(
+                d.template, d.size, headline=d.headline, body=d.body, tag=d.tag, cta=d.cta, footer=d.footer,
+                stats=d.stats, accent=d.accent, photo=photo, photo_mime=mime, logo=logo, scrim=scrim,
+                counter=counter, swipe=swipe, progress=progress)
+        doc = build()
+        if check:
+            checks.update(creator_design_mod.check_layout(BROWSERLESS_CLIENT, doc, d.size))
+            if checks.get("fit") == "overflow" and (d.body or d.stats):
+                # Repair once: the headline matters most, so the supporting line/stats make room.
+                d.body, d.stats = "", []
+                doc = build()
+                checks.update(creator_design_mod.check_layout(BROWSERLESS_CLIENT, doc, d.size))
+                checks["repaired"] = "dropped body to fit"
         png = creator_design_mod.render_png(BROWSERLESS_CLIENT, doc, d.size)
     except creator_design_mod.DesignError as e:
         raise HTTPException(400 if "render" not in str(e) else 502, str(e))
     except httpx.HTTPError as e:
         raise _http_error(e, "render")
+    return png, doc, checks
+
+
+def _save_design(d: "DesignIn", bid: int, png: bytes, doc: str, checks: dict) -> dict:
+    """Write the PNG, record the asset (pending) with QC + design checks, attach to the draft."""
     w, h = creator_design_mod.SIZES[d.size]
     MEDIA.mkdir(parents=True, exist_ok=True)
     dst = MEDIA / f"cf_{bid}_{uuid.uuid4().hex[:8]}.png"
     dst.write_bytes(png)
     qc = creator_qc.safe(creator_qc.check_image, str(dst), width=w, height=h)
+    problems = [k for k, bad in (("text_overflow", checks.get("fit") == "overflow"),
+                                 ("soft_photo", checks.get("soft")),
+                                 ("low_contrast", checks.get("contrast", 99) < 4.5)) if bad]
+    qc = {**qc, "design": checks, "design_problems": problems}
+    if problems:
+        qc["ok"] = False
     run = f"design-{d.template}@{creator_design_mod.VERSION}"
     prompt = f"[design:{d.template}] {d.headline} | {d.body}".strip()
     with db() as c, c.cursor() as cur:
@@ -2094,7 +2358,76 @@ def creator_design(d: DesignIn):
         except ValueError as e:
             raise HTTPException(404, str(e))
     return {"asset_id": aid, "file": dst.name, "url": f"/media/{dst.name}", "recipe": run,
-            "content_version_id": d.content_version_id, "qc": qc, "seconds": round(time.time() - t0, 1)}
+            "content_version_id": d.content_version_id, "qc": qc}
+
+
+@app.post("/creator/design")
+def creator_design(d: DesignIn):
+    """Ad/post/story as an HTML template -> PNG (browserless). Lands as a pending asset."""
+    bid, logo = _design_inputs(d)
+    t0 = time.time()
+    png, doc, checks = _render_design(d, logo)
+    out = _save_design(d, bid, png, doc, checks)
+    return {**out, "seconds": round(time.time() - t0, 1)}
+
+
+@app.post("/creator/design/preview")
+def creator_design_preview(d: DesignIn):
+    """The real render as a PNG, nothing saved (the Create page preview)."""
+    d.content_version_id = None
+    _bid, logo = _design_inputs(d)
+    png, _doc, checks = _render_design(d, logo, check=False)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+class SlideIn(BaseModel):
+    headline: str = Field(..., min_length=1, max_length=120)
+    body: str = Field("", max_length=280)
+
+
+class CarouselIn(BaseModel):
+    brand: str
+    slides: list[SlideIn] = Field(..., min_length=3, max_length=12)
+    template: Literal["bold", "minimal"] = "bold"
+    content_version_id: str | None = None
+    cta: str = Field("", max_length=40)
+
+
+CAROUSEL_SIZE = "feed"   # 4:5 works for Instagram carousels and LinkedIn documents alike
+
+
+@app.post("/creator/carousel")
+def creator_carousel(c: CarouselIn):
+    """Carousel: one PNG per slide (hook + swipe cue first, CTA last) plus a PDF for LinkedIn."""
+    t0 = time.time()
+    n = len(c.slides)
+    out, pngs = [], []
+    for i, slide in enumerate(c.slides):
+        last = i == n - 1
+        d = DesignIn(brand=c.brand, template=c.template, size=CAROUSEL_SIZE, headline=slide.headline,
+                     body=slide.body, content_version_id=c.content_version_id,
+                     cta=c.cta if last else "", tag="")
+        bid, logo = _design_inputs(d)
+        if not last:
+            d.cta, d.footer = "", ""          # the button and footer belong on the last slide only
+        png, doc, checks = _render_design(d, logo, counter=f"{i + 1}/{n}", swipe=(i == 0),
+                                          progress=(i + 1) / n)
+        out.append(_save_design(d, bid, png, doc, checks))
+        pngs.append(png)
+    pdf_url = None
+    try:
+        pdf = creator_design_mod.pdf_from_pngs(BROWSERLESS_CLIENT, pngs, CAROUSEL_SIZE)
+        dst = MEDIA / f"cf_{bid}_{uuid.uuid4().hex[:8]}.pdf"
+        dst.write_bytes(pdf)
+        pdf_url = f"/media/{dst.name}"
+        if c.content_version_id:
+            creator_db.execute(creator_db.WS,
+                "update content_version set meta = coalesce(meta,'{}'::jsonb) || jsonb_build_object('carousel_pdf', %s::text), "
+                "updated_at = now() where workspace_id = %s::uuid and id = %s::uuid",
+                (dst.name, creator_db.WS, c.content_version_id))
+    except (creator_design_mod.DesignError, httpx.HTTPError) as e:
+        _MAINT_LOG.warning("carousel pdf failed: %s", type(e).__name__)   # PNG slides still stand
+    return {"slides": out, "pdf_url": pdf_url, "seconds": round(time.time() - t0, 1)}
 
 
 class AskIn(BaseModel):

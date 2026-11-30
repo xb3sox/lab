@@ -6,8 +6,10 @@ import { ApiError, api } from '@/lib/api'
 import { useResource, useTitle } from '@/lib/hooks'
 import { useReviewQueue } from '@/lib/reviewQueue'
 import type { ReviewItem } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { Page, TopBar } from '@/components/layout/AppShell'
-import { DataAlert, EmptyState, ErrorState, Kbd, errorList } from '@/components/common'
+import { DataAlert, EmptyState, ErrorState, errorList } from '@/components/common'
+import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -47,6 +49,7 @@ export function ReviewQueueView({
   hasMore = false,
   incomplete = false,
   onRefresh,
+  compact = false,
 }: {
   items: ReviewItem[]
   setItems: (fn: (prev: ReviewItem[]) => ReviewItem[]) => void
@@ -58,6 +61,8 @@ export function ReviewQueueView({
   incomplete?: boolean
   /** Refetch the queue (used when a decision's outcome is unknown). */
   onRefresh?: () => void
+  /** Embedded (Home): no filter tabs or shortcut hints, just the cards. */
+  compact?: boolean
 }) {
   const [chosen, setFilter] = useState<ReviewFilter>('all')
   const [active, setActive] = useState(0)
@@ -85,7 +90,16 @@ export function ReviewQueueView({
       const name = item.title ? `“${item.title.replace(/\*/g, '')}”` : 'it'
       try {
         await api.decide(item, approve, note)
+        const nextKey = (visible[visibleAt + 1] ?? visible[visibleAt - 1])?.key
+        const focusWasHere =
+          !!refs.current.get(item.key)?.contains(document.activeElement) || document.activeElement === document.body
         setItems((prev) => prev.filter((i) => i.key !== item.key))
+        if (focusWasHere) {
+          requestAnimationFrame(() => {
+            const el = nextKey ? refs.current.get(nextKey) : document.getElementById('review-heading')
+            el?.focus({ preventScroll: true })
+          })
+        }
         setActive((a) => (visibleAt >= 0 && a > visibleAt ? a - 1 : a))
         toast.success(approve ? `Approved ${name}.` : `Rejected ${name}.`, {
           description: approve ? DONE_TEXT[item.kind].ok : DONE_TEXT[item.kind].no,
@@ -117,12 +131,16 @@ export function ReviewQueueView({
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      const t = e.target
+      const inQueue = t === document.body || (t instanceof HTMLElement && !!t.closest('[data-review-queue]'))
+      if (!inQueue) return
       const k = e.key.toLowerCase()
       if (k === 'j' || k === 'k') {
         e.preventDefault()
         const next = move(active, k === 'j' ? 1 : -1, visible.length)
         setActive(next)
         const el = refs.current.get(visible[next]?.key ?? '')
+        el?.focus({ preventScroll: true })
         el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       } else if (k === 'a' && current && !pending[current.key]) {
         // Approving can schedule a post, so the shortcut asks first; the Approve button does not.
@@ -160,23 +178,27 @@ export function ReviewQueueView({
 
   return (
     <div className="mx-auto max-w-4xl">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={filter} onValueChange={(v) => { setFilter(v as ReviewFilter); setActive(0) }}>
-          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <TabsList aria-label="Show">
-              <TabsTrigger value="all">All <span className="text-muted-foreground tabular-nums">{counts.all}</span></TabsTrigger>
-              <TabsTrigger value="design" disabled={!counts.design}>Designs <span className="text-muted-foreground tabular-nums">{counts.design}</span></TabsTrigger>
-              <TabsTrigger value="text" disabled={!counts.text}>Text <span className="text-muted-foreground tabular-nums">{counts.text}</span></TabsTrigger>
-              {brands.map((b) => (
-                <TabsTrigger key={b} value={`brand:${b}`}>
-                  {b} <span className="text-muted-foreground tabular-nums">{counts[`brand:${b}`]}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
-        </Tabs>
+      <p id="review-heading" tabIndex={-1} className="sr-only">Waiting for review</p>
+      <div className={cn('mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between', compact && 'hidden')}>
+        {brands.length > 1 ? (
+          <Tabs value={filter} onValueChange={(v) => { setFilter(v as ReviewFilter); setActive(0) }}>
+            <div className="-mx-4 overflow-x-auto overflow-y-hidden scrollbar-none px-4 sm:mx-0 sm:px-0">
+              <TabsList aria-label="Show brand">
+                <TabsTrigger value="all">All <span className="tabular-nums opacity-60">{counts.all}</span></TabsTrigger>
+                {brands.map((b) => (
+                  <TabsTrigger key={b} value={`brand:${b}`}>
+                    {b} <span className="tabular-nums opacity-60">{counts[`brand:${b}`]}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+          </Tabs>
+        ) : (
+          <span />
+        )}
         <p className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex" aria-hidden="true">
-          <Kbd>J</Kbd><Kbd>K</Kbd> move <span className="mx-1">·</span> <Kbd>A</Kbd> approve <span className="mx-1">·</span> <Kbd>R</Kbd> reject
+          <KbdGroup><Kbd>J</Kbd><Kbd>K</Kbd></KbdGroup> move <span className="mx-1">·</span> <Kbd>A</Kbd> approve{' '}
+          <span className="mx-1">·</span> <Kbd>R</Kbd> reject
         </p>
       </div>
       <p className="sr-only">Keyboard: J and K move between posts, A asks to approve, R opens reject.</p>
@@ -194,7 +216,7 @@ export function ReviewQueueView({
       {visible.length === 0 ? (
         <p className="rounded-xl border border-dashed px-4 py-10 text-center text-muted-foreground">Nothing in this view.</p>
       ) : (
-        <ul className="grid gap-4" aria-label="Waiting for review">
+        <ul className="grid gap-4" aria-label="Waiting for review" data-review-queue="">
           {visible.map((item, i) => (
             <li key={item.key}>
               <ReviewCard
@@ -216,6 +238,11 @@ export function ReviewQueueView({
           ))}
         </ul>
       )}
+
+      {/* One always-mounted live region, so screen readers announce when the text changes. */}
+      <span role="status" className="sr-only">
+        {Object.keys(pending).length ? 'Saving your decision…' : ''}
+      </span>
 
       <AlertDialog open={!!confirming} onOpenChange={(o) => !o && setConfirming(null)}>
         <AlertDialogContent
@@ -297,7 +324,8 @@ export default function ReviewPage() {
             <ErrorState message={error.message} onRetry={refresh} />
           </div>
         ) : !data ? (
-          <div className="mx-auto grid max-w-4xl gap-4" aria-busy="true" aria-label="Loading">
+          <div className="mx-auto grid max-w-4xl gap-4" role="status" aria-busy="true">
+            <span className="sr-only">Loading the review queue…</span>
             <Skeleton className="h-9 w-72" />
             {Array.from({ length: 3 }, (_, i) => (
               <Skeleton key={i} className="h-72 rounded-xl" />

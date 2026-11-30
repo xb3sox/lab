@@ -74,13 +74,13 @@ class FakeDB:
         for marker in self.fail:
             if marker in text:
                 raise RuntimeError("boom")
-        if text.startswith("select count(*)::int as n from content_version where"):
+        if text.startswith("select count(*)::int as n from content_version cv where"):
             return [{"n": self.t.get("n_content", self.t.get("count", len(self.t.get("content", []))))}]
         if text.startswith("select count(*)::int as n from asset a"):
             return [{"n": self.t.get("n_assets", len(self.t.get("assets", [])))}]
         if text.startswith("select count(*)::int as n from draft"):
             return [{"n": self.t.get("n_drafts", len(self.t.get("drafts", [])))}]
-        if "from content_version cv left join brand" in text and "status = 'review'" in text:
+        if "from content_version cv left join brand" in text and "cv.status = 'review'" in text:
             return self.t.get("content", [])
         if text.startswith("select id, file, width, height from asset"):
             wanted = set(params[0])
@@ -400,3 +400,11 @@ class DecideJson(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Quality(unittest.TestCase):
+    def test_quality_is_clean_or_none(self):
+        self.assertEqual(webapi._quality({"score": "6.54", "fix": "x" * 300}), {"score": 6.5, "fix": "x" * 200})
+        self.assertEqual(webapi._quality({"score": 42}), {"score": 10.0, "fix": ""})
+        for bad in (None, "8", {"fix": "y"}, {"score": "high"}):
+            self.assertIsNone(webapi._quality(bad))

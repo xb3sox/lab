@@ -18,7 +18,7 @@ const COLUMNS: { status: ContentStatus; label: string; hint: string }[] = [
 ]
 
 export default function PipelinePage() {
-  useTitle('Pipeline')
+  useTitle('All posts')
   const content = useResource(api.content)
   const brands = useResource(api.brands)
   const brandById = useMemo(() => new Map((brands.data ?? []).map((b) => [b.id, b])), [brands.data])
@@ -30,7 +30,7 @@ export default function PipelinePage() {
 
   return (
     <>
-      <TopBar title="Pipeline" subtitle="Where every post is, from idea to live. Newest 50." />
+      <TopBar title="All posts" subtitle="Where every post is, from draft to live." />
       <Page className="max-w-none xl:max-w-[1400px]">
         {content.error && !content.data ? (
           <ErrorState message={content.error.message} onRetry={content.reload} />
@@ -39,7 +39,7 @@ export default function PipelinePage() {
             {COLUMNS.map((c) => <Skeleton key={c.status} className="h-96 rounded-xl" />)}
           </div>
         ) : content.data.length === 0 ? (
-          <EmptyState icon={Columns3} title="Nothing in the pipeline yet">
+          <EmptyState icon={Columns3} title="No posts yet">
             Turn on autopilot for a brand, or make a design, and posts show up here.
           </EmptyState>
         ) : (
@@ -50,7 +50,7 @@ export default function PipelinePage() {
                 return (
                   <section key={c.status} aria-labelledby={`col-${c.status}`} className="flex flex-col rounded-xl bg-muted/50 p-2">
                     <header className="flex items-baseline justify-between px-2 pt-1 pb-2.5">
-                      <h2 id={`col-${c.status}`} className="text-[13px] font-semibold">{c.label}</h2>
+                      <h2 id={`col-${c.status}`} className="text-meta font-semibold">{c.label}</h2>
                       <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
                     </header>
                     <ul className="grid gap-2">
@@ -59,13 +59,13 @@ export default function PipelinePage() {
                         const b = r.brand_id != null ? brandById.get(r.brand_id) : undefined
                         return (
                           <li key={r.content_version_id}>
-                            <Card className="gap-2 px-3 py-3 shadow-none">
-                              <p className="line-clamp-2 text-[13px] leading-snug font-medium">{r.title.replace(/\*/g, '') || 'Untitled'}</p>
+                            <Card className="gap-2 px-3 py-3">
+                              <p className="line-clamp-2 text-meta leading-snug font-medium">{r.title.replace(/\*/g, '') || 'Untitled'}</p>
                               <div className="flex flex-wrap items-center gap-1">
                                 <BrandBadge name={b?.name ?? null} accent={b?.kit?.accent} />
                                 <NetworkBadge network={r.channel || null} />
                               </div>
-                              <p className="text-[11px] text-muted-foreground">{timeAgo(r.updated_at ?? r.created_at)}</p>
+                              <p className="text-xs text-muted-foreground">{timeAgo(r.updated_at ?? r.created_at)}</p>
                             </Card>
                           </li>
                         )
