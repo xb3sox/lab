@@ -56,11 +56,8 @@ Never on phones.
 
 ## Open work
 
-1. **Autopilot go-live (user):** set each brand's Buffer channel ids, then enable autopilot per brand
-   in practice mode first. Optional: `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (free).
-2. **Rotate the healthchecks check**: its ping URL was printed once in a transcript.
-3. **Paid-lane budgets** before any paid key (see `AGENTS.md` → Spend).
-4. **First-run UI (user):** open-webui admin account; n8n MFA.
-5. **Tests:** API SQL against a real Postgres; `/app/` at phone width with real data.
-6. **Hardening:** rebuild open-webui for its fixable CVEs (`lab.ps1 scan`).
-7. **Assembly lane (Remotion):** needs Node in the content-factory image — decide at next rebuild.
+Track issues and dependencies on the [AI Social Studio project board](https://github.com/users/xb3sox/projects/18).
+
+- **First-run UI (user):** open-webui admin account; n8n MFA.
+- **Hardening:** rebuild open-webui for its fixable CVEs (`lab.ps1 scan`).
+- **Assembly lane (Remotion):** needs Node in the content-factory image — decide at next rebuild.
