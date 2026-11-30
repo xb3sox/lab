@@ -23,8 +23,7 @@ export interface BrandForm {
   dry_run: boolean
 }
 
-/** Look = how it appears, post = what autopilot makes, advanced = Buffer ids, limits, spend. */
-export type Tab = 'look' | 'post' | 'advanced'
+export type Tab = 'look' | 'post' | 'channels' | 'advanced'
 export type Errors = Record<string, string>
 
 export const MIX_KEYS: MixKey[] = ['design', 'reel', 'text']
@@ -133,8 +132,8 @@ export function validate(f: BrandForm): Errors {
 
 export function tabOf(field: string): Tab {
   if (field === 'name' || field === 'tone' || field.startsWith('kit')) return 'look'
+  if (field.startsWith('plan.buffer_channels')) return 'channels'
   if (
-    field.startsWith('plan.buffer_channels') ||
     field === 'plan.max_queue' ||
     field === 'plan.tier' ||
     field === 'plan.monthly_budget_usd'
