@@ -172,12 +172,18 @@ const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+let automationPaused = false
+
 export async function mockFetch(input: string, init?: RequestInit): Promise<Response> {
   const url = new URL(input, 'http://mock')
   const method = (init?.method ?? 'GET').toUpperCase()
   const p = url.pathname
   await wait(method === 'GET' ? 250 : 400)
   if (p === '/api/home') return json(home())
+  if (p === '/api/automation/pause') {
+    if (method === 'PUT') automationPaused = JSON.parse(String(init?.body)).paused
+    return json({ paused: automationPaused })
+  }
   if (p === '/api/review') return json(queueOf(review))
   if (p === '/brands' && method === 'GET') return json(brands)
   if (p === '/brands/buffer-channels' && method === 'GET') return json([])

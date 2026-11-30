@@ -43,6 +43,7 @@ STATEMENTS: tuple[str, ...] = (
         updated_at timestamptz NOT NULL DEFAULT now()
     )
     """,
+    "ALTER TABLE workspace ADD COLUMN IF NOT EXISTS automation_paused boolean NOT NULL DEFAULT false",
     # -- content: one row per version of a post the pipeline moves ------------------
     """
     CREATE TABLE IF NOT EXISTS content_version (

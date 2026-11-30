@@ -446,12 +446,13 @@ def llm_writer(chat: Callable[[list[dict]], str], *, judge: Callable[[list[dict]
 
 # ------------------------------------------------------------------ run (DB glue)
 def run(*, query, execute, write, create, decorate, now: datetime | None = None,
-        tz=None, time_left: Callable[[], float] | None = None) -> dict[str, Any]:
+        tz=None, time_left: Callable[[], float] | None = None,
+        runtime_paused=lambda: False) -> dict[str, Any]:
     """Visit every autopilot brand once. Never raises; returns a per-brand report.
 
     ``time_left()`` (seconds left in the run budget): a brand only starts with at least
     BRAND_MIN_S left; the rest are skipped and, least recently served, go first next run."""
-    report: dict[str, Any] = {"paused": paused(), "brands": []}
+    report: dict[str, Any] = {"paused": paused() or runtime_paused(), "brands": []}
     if report["paused"]:
         return report
     now = now or datetime.now(timezone.utc)
@@ -465,6 +466,9 @@ def run(*, query, execute, write, create, decorate, now: datetime | None = None,
          WHERE coalesce((to_jsonb(b) -> 'plan' ->> 'autopilot')::boolean, false)
          ORDER BY served NULLS FIRST, b.id""", ())
     for b in brands:
+        if runtime_paused():
+            report["paused"] = True
+            break
         plan = b.get("plan") or {}
         entry = {"brand": b["name"], "outcome": "skipped", "detail": ""}
         try:

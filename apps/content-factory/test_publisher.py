@@ -142,7 +142,6 @@ def publication_row(**overrides):
         "due_at": None,
         "provider_id": None,
         "external_url": None,
-        "snapshot_sha256": "a" * 64,
         "attempts": 0,
         "last_error": None,
         "title": "Post title",
@@ -151,6 +150,9 @@ def publication_row(**overrides):
         "meta": {},
     }
     row.update(overrides)
+    row.setdefault("content_channel", row["channel"])
+    row.setdefault("snapshot_sha256", publisher.approval.snapshot_sha256(
+        publisher.approval._content_from_row(dict(row, due_at=None))))
     return row
 
 
@@ -801,8 +803,35 @@ class TestBufferTransport(PublisherTestCase):
 
 
 class TestHandlePublish(PublisherTestCase):
+    def setUp(self):
+        super().setUp()
+        self.valid_approval = self.enterContext(patch.object(publisher.approval, "is_valid", return_value=True))
+
     def load_row(self, row):
         self.fake_db.rows = [[row]]
+
+    def test_queued_post_with_expired_approval_never_reaches_adapter(self):
+        row = publication_row(approval_id=PUB_ID)
+        self.load_row(row)
+        self.valid_approval.return_value = False
+        adapter = FakePublisher()
+        self.use_adapter(adapter)
+        with self.assertRaisesRegex(publisher.PublishError, "Review it again") as caught:
+            publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once_with(PUB_ID, expected_snapshot=row["snapshot_sha256"])
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(adapter.payloads, [])
+        self.assertNoNetwork()
+
+    def test_ordinary_send_rejects_stale_loaded_payload_even_when_current_approval_is_valid(self):
+        row = publication_row()
+        row["script"] = "An earlier unapproved version loaded by the worker."
+        self.load_row(row)
+        with patch.object(publisher, "get_publisher") as get_publisher:
+            with self.assertRaisesRegex(publisher.PublishError, "approval is no longer valid"):
+                publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once()
+        get_publisher.assert_not_called()
 
     def test_selftest_publication_rejects_live_adapter_after_mode_change(self):
         self.load_row(publication_row(meta={publisher.SELFTEST_DRY_RUN_ONLY: True}))
@@ -1085,7 +1114,7 @@ class TestHandlePublish(PublisherTestCase):
     def test_datetime_due_at_is_normalised_for_the_adapter(self):
         from datetime import datetime, timezone
         due = datetime(2030, 5, 4, 3, 2, 1, tzinfo=timezone.utc)
-        self.load_row(publication_row(due_at=due))
+        self.load_row(publication_row(due_at=due, meta={"due_at": "2030-05-03T03:02:01+00:00"}))
         adapter = FakePublisher()
         self.use_adapter(adapter)
         publisher.handle_publish({"publication_id": PUB_ID})

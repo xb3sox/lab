@@ -221,6 +221,49 @@ function HomeSkeleton() {
   )
 }
 
+export function AutomationPause() {
+  const { data, error, reload, setData } = useResource(api.automationPause)
+  const [saving, setSaving] = useState(false)
+
+  async function change(paused: boolean) {
+    setSaving(true)
+    try {
+      const next = await api.setAutomationPause(paused)
+      setData(() => next)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not change automation state.')
+      reload()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (error) return <Button variant="outline" onClick={reload}>Retry pause status</Button>
+  if (!data) return null
+  if (!data.paused) {
+    return <Button variant="outline" disabled={saving} onClick={() => void change(true)}>Pause AI</Button>
+  }
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" disabled={saving}>Resume AI</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Resume AI?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Autopilot can make drafts again, and approved posts that are due can be sent.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep paused</AlertDialogCancel>
+          <AlertDialogAction onClick={() => void change(false)}>Resume automation</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 function PublicationIssueCard({ issue, onResolved, reload }: {
   issue: PublicationIssue
   onResolved: (id: string) => void
@@ -270,11 +313,14 @@ export default function HomePage() {
       <TopBar
         title="Home"
         actions={
-          <Button asChild>
-            <Link to="/review">
-              <Inbox /> Review{waiting ? ` (${waiting})` : ''}
-            </Link>
-          </Button>
+          <>
+            <AutomationPause />
+            <Button asChild>
+              <Link to="/review">
+                <Inbox /> Review{waiting ? ` (${waiting})` : ''}
+              </Link>
+            </Button>
+          </>
         }
       />
       <Page>

@@ -447,7 +447,7 @@ def is_valid(approval_id: str, *, expected_snapshot: str | None = None) -> bool:
         stored = str(approval_row.get("snapshot_sha256") or "")
         if not stored:
             return False
-        if expected_snapshot is not None and stored != expected_snapshot:
+        if expected_snapshot is not None and not hmac.compare_digest(stored, expected_snapshot):
             return False
         content_id = approval_row.get("content_version_id")
         if content_id is None:
