@@ -52,6 +52,7 @@ from db import execute, query, tx, WS
 
 #: Environment flag that selects :class:`DryRunPublisher` instead of Buffer.
 DRY_RUN_ENV = "PUBLISH_DRY_RUN"
+SELFTEST_DRY_RUN_ONLY = "selftest_dry_run_only"
 #: Environment variable holding the Buffer API key. Never logged, never stored in a row.
 BUFFER_TOKEN_ENV = "BUFFER_TOKEN"
 #: Buffer's single GraphQL endpoint; override with ``BUFFER_API_URL`` for a compatible proxy.
@@ -1007,6 +1008,12 @@ def handle_publish(payload: dict) -> dict | None:
         return None
 
     adapter = get_publisher()
+    meta = row.get("meta")
+    if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
+            and not isinstance(adapter, DryRunPublisher):
+        error = PublishError("Self-test publications require the dry-run adapter.", retryable=False)
+        _mark_failed(publication_id, error, retryable=False)
+        raise error
     adapter_payload = _adapter_payload(row)
     if adapter_payload.get("media_files") and not dry_run_enabled() \
             and isinstance(adapter, BufferPublisher):
