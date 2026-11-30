@@ -20,10 +20,11 @@ import socket
 import sys
 import types
 import unittest
+from unittest.mock import call, patch
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from unittest.mock import patch
+from unittest import mock
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -141,7 +142,6 @@ def publication_row(**overrides):
         "due_at": None,
         "provider_id": None,
         "external_url": None,
-        "snapshot_sha256": "a" * 64,
         "attempts": 0,
         "last_error": None,
         "title": "Post title",
@@ -150,6 +150,9 @@ def publication_row(**overrides):
         "meta": {},
     }
     row.update(overrides)
+    row.setdefault("content_channel", row["channel"])
+    row.setdefault("snapshot_sha256", publisher.approval.snapshot_sha256(
+        publisher.approval._content_from_row(dict(row, due_at=None))))
     return row
 
 
@@ -410,6 +413,34 @@ class TestBufferGraphQL(PublisherTestCase):
 
         adapter._graphql = fake_graphql
         return adapter, calls
+
+    def test_list_channels_only_reads_organization_and_channels(self):
+        adapter = publisher.BufferPublisher(token=TOKEN)
+        channels = [{"id": "a", "service": "twitter", "displayName": "Acme"}]
+        responses = [
+            {"data": {"account": {"organizations": [{"id": "org"}]}}},
+            {"data": {"channels": channels}},
+        ]
+        with patch.dict(os.environ, {"BUFFER_ORGANIZATION_ID": ""}), \
+                patch.object(adapter, "_graphql", side_effect=responses) as graphql:
+            self.assertEqual(adapter.list_channels(), channels)
+        self.assertEqual(graphql.call_args_list, [
+            call(publisher.ACCOUNT_ORGANIZATIONS_QUERY, None, write=False),
+            call(publisher.CHANNELS_QUERY, {"organizationId": "org"}, write=False),
+        ])
+
+    def test_queue_limit_has_actionable_message(self):
+        adapter, _ = self.make_adapter({"data": {"createPost": {"__typename": "LimitReachedError"}}})
+        with self.assertRaisesRegex(publisher.PublishError, "Check the channel's queue and plan limits") as error:
+            adapter.create_post({"text": "fixture"})
+        self.assertFalse(error.exception.retryable)
+        self.assertFalse(error.exception.unknown)
+
+    def test_invalid_channel_list_has_clear_error(self):
+        adapter, _ = self.make_adapter({"data": {"channels": ["invalid"]}})
+        with patch.dict(os.environ, {"BUFFER_ORGANIZATION_ID": "org"}):
+            with self.assertRaisesRegex(publisher.PublishError, "invalid channel list"):
+                adapter.list_channels()
 
     def test_create_post_processing(self):
         response = {"data": {"createPost": {
@@ -800,6 +831,26 @@ class TestHandlePublish(PublisherTestCase):
         self.assertEqual(adapter.payloads, [])
         self.assertNoNetwork()
 
+    def test_ordinary_send_rejects_stale_loaded_payload_even_when_current_approval_is_valid(self):
+        row = publication_row()
+        row["script"] = "An earlier unapproved version loaded by the worker."
+        self.load_row(row)
+        with patch.object(publisher, "get_publisher") as get_publisher:
+            with self.assertRaisesRegex(publisher.PublishError, "approval is no longer valid"):
+                publisher.handle_publish({"publication_id": PUB_ID})
+        self.valid_approval.assert_called_once()
+        get_publisher.assert_not_called()
+
+    def test_selftest_publication_rejects_live_adapter_after_mode_change(self):
+        self.load_row(publication_row(meta={publisher.SELFTEST_DRY_RUN_ONLY: True}))
+        with mock.patch.object(publisher, "_adapter_payload") as prepare, \
+                self.assertRaises(publisher.PublishError) as caught:
+            publisher.handle_publish({"publication_id": PUB_ID})
+        prepare.assert_not_called()
+        self.assertFalse(caught.exception.retryable)
+        self.assertIn("require the dry-run adapter", str(caught.exception))
+        self.assertNoNetwork()
+
     def test_payload_validation(self):
         for payload in (None, {}, {"publication_id": "  "}, {"publication_id": []}):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
@@ -1071,7 +1122,7 @@ class TestHandlePublish(PublisherTestCase):
     def test_datetime_due_at_is_normalised_for_the_adapter(self):
         from datetime import datetime, timezone
         due = datetime(2030, 5, 4, 3, 2, 1, tzinfo=timezone.utc)
-        self.load_row(publication_row(due_at=due))
+        self.load_row(publication_row(due_at=due, meta={"due_at": "2030-05-03T03:02:01+00:00"}))
         adapter = FakePublisher()
         self.use_adapter(adapter)
         publisher.handle_publish({"publication_id": PUB_ID})

@@ -279,7 +279,9 @@ Web app: `/app/` (`apps/factory-web`, built into the image): Home, Review, Brand
 Recreate = `docker compose --project-directory C:\lab\compose up -d content-factory`. Whole-lab stop: `lab.ps1 stop apps; lab.ps1 stop work`.
 
 Proofs:
+- `lab.ps1 test` and `lab.ps1 test -SkipLive` run Content Factory API tests against disposable PostgreSQL. They reuse the local Content Factory image and pinned lab Postgres image, with no published ports or live data.
 - `lab.ps1 test full`: gate + CreatorOS E2E (real render, dry-run publish), providers, schema; deletes its own rows.
+- For an isolated rehearsal, pass `-ContainerPrefix <prefix>` after `test full`. Use prefixed Content Factory, TTS, and Postgres containers on a private test network with disposable media. Host lint, live read-only probes, and backup checks still inspect the lab host.
 - `lab.ps1 test golive [-Require buffer]`: lane-by-lane owner checklist.
 
 ## Media lanes
