@@ -605,7 +605,7 @@ class BufferPublisher:
                     details.append(str(item["message"]))
                 elif item:
                     details.append(str(item))
-            message = "; ".join(details)[:300] or "unspecified GraphQL error"
+            message = _scrub("; ".join(details))[:300] or "unspecified GraphQL error"
             # A GraphQL-level error means the mutation was not executed: terminal, not unknown.
             raise PublishError(f"Buffer GraphQL error: {message}", retryable=False)
         return decoded
@@ -666,6 +666,15 @@ class BufferPublisher:
             retryable=False,
         )
 
+    def list_channels(self) -> list[dict]:
+        organization_id = self._organization_id()
+        decoded = self._graphql(CHANNELS_QUERY, {"organizationId": organization_id}, write=False)
+        data = decoded.get("data")
+        channels = data.get("channels") if isinstance(data, dict) else None
+        if not isinstance(channels, list) or any(not isinstance(channel, dict) for channel in channels):
+            raise PublishError("Buffer returned an invalid channel list.", retryable=True)
+        return channels
+
     def _discover_channel_id(self, channel_name: str) -> str:
         """Pick the Buffer channel whose service matches the content channel."""
         if not channel_name:
@@ -675,9 +684,7 @@ class BufferPublisher:
                 retryable=False,
             )
         wanted = SERVICE_ALIASES.get(channel_name, channel_name)
-        organization_id = self._organization_id()
-        decoded = self._graphql(CHANNELS_QUERY, {"organizationId": organization_id}, write=False)
-        channels = (decoded.get("data") or {}).get("channels") or []
+        channels = self.list_channels()
         matches = [
             channel
             for channel in channels
@@ -749,6 +756,11 @@ class BufferPublisher:
             raise PublishError(
                 "Buffer response carried no createPost result; outcome not determined.",
                 unknown=True,
+            )
+        if node.get("__typename") == "LimitReachedError":
+            raise PublishError(
+                "Buffer posting limit reached. Check the channel's queue and plan limits in Buffer.",
+                retryable=False,
             )
         if node.get("message") and not node.get("post"):
             raise PublishError(f"Buffer refused the post: {node['message']}", retryable=False)

@@ -180,6 +180,7 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
   if (p === '/api/home') return json(home())
   if (p === '/api/review') return json(queueOf(review))
   if (p === '/brands' && method === 'GET') return json(brands)
+  if (p === '/brands/buffer-channels' && method === 'GET') return json([])
   if (p === '/brands' && method === 'POST') {
     const b = JSON.parse(String(init?.body ?? '{}')) as Brand
     const i = brands.findIndex((x) => x.name === b.name)

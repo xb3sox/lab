@@ -1350,6 +1350,22 @@ def list_brands():
                 for r in cur.fetchall()]
 
 
+@app.get("/brands/buffer-channels")
+def list_buffer_channels():
+    try:
+        channels = creator_publisher.BufferPublisher().list_channels()
+    except creator_publisher.PublishError as exc:
+        raise HTTPException(502, str(exc)) from None
+    return [
+        {"id": channel["id"], "service": channel["service"].lower(),
+         "name": channel.get("displayName") or channel["id"]}
+        for channel in channels
+        if isinstance(channel.get("id"), str) and channel["id"]
+        and isinstance(channel.get("service"), str) and channel["service"]
+        and not channel.get("isDisconnected")
+    ]
+
+
 @app.post("/generate")
 def generate(g: GenIn):
     with db() as c, c.cursor() as cur:
