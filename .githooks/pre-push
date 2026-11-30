@@ -1,4 +1,4 @@
 #!/bin/sh
 # Change gate, offline half: no restarts, no live probes, no secrets printed.
 # Enable once per clone:  git config core.hooksPath .githooks
-exec pwsh -NoProfile -File 'C:\lab\lab.ps1' test -SkipLive
+exec pwsh -NoProfile -File "$(git rev-parse --show-toplevel)/lab.ps1" test -SkipLive
