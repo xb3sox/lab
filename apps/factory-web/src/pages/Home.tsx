@@ -173,6 +173,7 @@ function activityLine(a: Activity): { tone: string; text: string } {
   }
   if (a.type === 'publication') {
     const where = a.detail ? ` on ${networkLabel(a.detail)}` : ''
+    if (a.handed_off) return { tone: '', text: `Sent to you to share: ${title}` }
     if (a.outcome === 'confirmed') return { tone: '', text: `Posted ${title}${where}` }
     if (a.outcome === 'failed') return { tone: 'text-destructive', text: `Could not post ${title}${where}` }
     return { tone: '', text: `Scheduled ${title}${where}` }
