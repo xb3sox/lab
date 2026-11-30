@@ -62,6 +62,9 @@ WHERE id = (
     WHERE workspace_id = %s::uuid
       AND status = 'queued'
       AND run_after <= now()
+      AND (kind <> 'publish' OR EXISTS (
+            SELECT 1 FROM workspace AS w WHERE w.id = jobs.workspace_id AND NOT w.automation_paused
+      ))
     ORDER BY run_after, created_at
     LIMIT 1
     FOR UPDATE SKIP LOCKED

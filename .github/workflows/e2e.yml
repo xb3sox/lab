@@ -56,7 +56,7 @@ jobs:
             }
             if (/AQ\.Ab|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}/.test(JSON.stringify(s))) throw new Error(n + " credential-like value");
           }
-          if (!c.skills || !Array.isArray(c.skills.targets) || c.skills.targets.length < 3) throw new Error("skills targets missing"); // agents, claude, cursor (codex reads ~/.agents)
+          if (!c.skills || typeof c.skills.labOwnedRoot !== "string" || !c.skills.labOwnedRoot.includes("{{LAB}}")) throw new Error("lab skills root missing");
           if (!Array.isArray(c.cli) || c.cli.length < 10) throw new Error("cli manifest missing");
           if (!JSON.stringify(c).includes("headerSource")) throw new Error("authenticated server must declare headerSource, not a literal header");
           const allowed = ["{{LAB}}", "{{LAB_TOOLS}}", "{{ANDROID_SDK}}", "{{USERPROFILE}}"];

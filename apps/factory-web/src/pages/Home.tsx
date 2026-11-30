@@ -5,7 +5,7 @@ import { ArrowRight, Bot, Inbox, Play } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useResource, useTitle } from '@/lib/hooks'
 import { money, networkLabel, timeAgo } from '@/lib/format'
-import type { Activity, AutopilotReport, AutopilotState, HomeBrand, HomeData } from '@/lib/types'
+import type { Activity, AutopilotReport, AutopilotState, HomeBrand, HomeData, PublicationIssue } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Page, TopBar, useReviewCount } from '@/components/layout/AppShell'
 import { useReviewQueue } from '@/lib/reviewQueue'
@@ -173,6 +173,7 @@ function activityLine(a: Activity): { tone: string; text: string } {
   }
   if (a.type === 'publication') {
     const where = a.detail ? ` on ${networkLabel(a.detail)}` : ''
+    if (a.handed_off) return { tone: '', text: `Sent to you to share: ${title}` }
     if (a.outcome === 'confirmed') return { tone: '', text: `Posted ${title}${where}` }
     if (a.outcome === 'failed') return { tone: 'text-destructive', text: `Could not post ${title}${where}` }
     return { tone: '', text: `Scheduled ${title}${where}` }
@@ -220,9 +221,87 @@ function HomeSkeleton() {
   )
 }
 
+export function AutomationPause() {
+  const { data, error, reload, setData } = useResource(api.automationPause)
+  const [saving, setSaving] = useState(false)
+
+  async function change(paused: boolean) {
+    setSaving(true)
+    try {
+      const next = await api.setAutomationPause(paused)
+      setData(() => next)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not change automation state.')
+      reload()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (error) return <Button variant="outline" onClick={reload}>Retry pause status</Button>
+  if (!data) return null
+  if (!data.paused) {
+    return <Button variant="outline" disabled={saving} onClick={() => void change(true)}>Pause AI</Button>
+  }
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" disabled={saving}>Resume AI</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Resume AI?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Autopilot can make drafts again, and approved posts that are due can be sent.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep paused</AlertDialogCancel>
+          <AlertDialogAction onClick={() => void change(false)}>Resume automation</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+function PublicationIssueCard({ issue, onResolved, reload }: {
+  issue: PublicationIssue
+  onResolved: (id: string) => void
+  reload: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const retry = issue.state === 'failed' && issue.can_retry
+
+  async function resolve() {
+    setBusy(true)
+    try {
+      await api.resolvePublicationIssue(issue.id, retry ? 'retry' : 'dismiss')
+      onResolved(issue.id)
+      toast.success(retry ? 'One retry queued.' : 'Issue dismissed.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update the post.')
+      reload()
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="gap-2 p-4">
+      <h3 className="font-semibold">{issue.title || 'Untitled post'}</h3>
+      <p className="text-sm text-muted-foreground">
+        {issue.reason || (issue.state === 'unknown' ? 'Delivery could not be confirmed.' : 'The post failed to send.')}
+        {issue.state === 'unknown' && ' Check the destination before taking further action.'}
+      </p>
+      <Button className="self-start" variant="outline" disabled={busy} onClick={() => void resolve()}>
+        {retry ? 'Retry once' : 'Dismiss'}
+      </Button>
+    </Card>
+  )
+}
+
 export default function HomePage() {
   useTitle('Home')
-  const { data, error, loading, reload } = useResource(api.home)
+  const { data, error, loading, reload, setData } = useResource(api.home)
   const { count } = useReviewCount()
   const queue = useReviewQueue()
   const waiting = count ?? data?.kpis.waiting ?? null
@@ -234,11 +313,14 @@ export default function HomePage() {
       <TopBar
         title="Home"
         actions={
-          <Button asChild>
-            <Link to="/review">
-              <Inbox /> Review{waiting ? ` (${waiting})` : ''}
-            </Link>
-          </Button>
+          <>
+            <AutomationPause />
+            <Button asChild>
+              <Link to="/review">
+                <Inbox /> Review{waiting ? ` (${waiting})` : ''}
+              </Link>
+            </Button>
+          </>
         }
       />
       <Page>
@@ -253,6 +335,19 @@ export default function HomePage() {
                 Could not load {errorList(data.errors)}. What you see may be incomplete.
               </DataAlert>
             ) : null}
+            {!!data.publication_issues?.length && (
+              <section aria-labelledby="publication-issues" className="mb-6 grid gap-3">
+                <SectionTitle id="publication-issues">Publishing issues</SectionTitle>
+                {data.publication_issues.map((issue) => (
+                  <PublicationIssueCard key={issue.id} issue={issue} reload={reload} onResolved={(id) => {
+                    setData((current) => current && {
+                      ...current, publication_issues: current.publication_issues?.filter((item) => item.id !== id),
+                    })
+                    reload()
+                  }} />
+                ))}
+              </section>
+            )}
             <section aria-labelledby="now">
               <h2 id="now" className="text-xl font-semibold tracking-tight text-balance sm:text-2xl">
                 {waiting ? (

@@ -74,6 +74,11 @@ Step 'compose render (project lab)' {
     return $null
 }
 
+Step 'Content Factory API SQL (disposable Postgres)' {
+    & (Join-Path $PSScriptRoot 'test-postgres-api.ps1') | Out-Host
+    return $null
+}
+
 # ---- c. container count and health ---------------------------------------------------------
 # Parked services are declared in config/lab-tier.json (on-demand policy). A parked service is not
 # an outage; it lowers the expected floor and flips its vhost expectation to 502 below.

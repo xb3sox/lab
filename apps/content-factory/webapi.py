@@ -18,12 +18,13 @@ import pathlib
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 import creator_ui
+import dispatch
 from db import WS, query
-from stage import awaiting_decision
+from stage import TELEGRAM_HANDOFF_SQL, awaiting_decision
 
 router = APIRouter()
 
@@ -100,8 +101,9 @@ select a.updated_at as at, a.status as outcome, cv.title, b.name as brand
  order by a.updated_at desc
  limit 12
 """
-_ACTIVITY_PUBLICATIONS_SQL = """
-select p.updated_at as at, p.state as outcome, p.channel, cv.title, b.name as brand
+_ACTIVITY_PUBLICATIONS_SQL = f"""
+select p.updated_at as at, p.state as outcome, p.channel, cv.title, b.name as brand,
+       (p.state = 'confirmed' and {TELEGRAM_HANDOFF_SQL}) as handed_off
   from publication p
   join content_version cv on cv.id = p.content_version_id and cv.workspace_id = p.workspace_id
   left join brand b on b.id = cv.brand_id
@@ -378,6 +380,7 @@ def _activity(errors: list[str]) -> list[dict]:
         (_ACTIVITY_PUBLICATIONS_SQL, (WS,), lambda r: {
             "type": "publication", "at": _iso(r.get("at")), "brand": r.get("brand"),
             "outcome": _text(r.get("outcome"), 20), "title": _text(r.get("title"), 200),
+            "handed_off": r.get("handed_off") is True,
             "detail": _text(r.get("channel"), 40)}),
     )
     for sql, params, shape in reads:
@@ -391,6 +394,25 @@ def _activity(errors: list[str]) -> list[dict]:
     return events[:ACTIVITY_LIMIT]
 
 
+def _publication_issues(errors: list[str]) -> list[dict]:
+    rows = _read(f"""SELECT p.id::text, p.state, p.last_error, cv.title,
+            ({dispatch.OWNER_RETRY_ELIGIBLE_SQL}) AS can_retry
+        FROM publication p
+        JOIN content_version cv ON cv.id = p.content_version_id AND cv.workspace_id = p.workspace_id
+        WHERE p.workspace_id = %s::uuid AND p.state IN ('failed', 'unknown') AND NOT p.issue_dismissed
+        ORDER BY p.updated_at DESC, p.id
+        LIMIT 10""", (WS,))
+    if rows is None:
+        errors.append("publication issues")
+    return [{
+        "id": row["id"],
+        "state": row["state"],
+        "title": _text(row.get("title"), 200),
+        "reason": _text(row.get("last_error"), 500).removeprefix("retryable: ").removeprefix("PublishError: ").strip(),
+        "can_retry": row.get("can_retry") is True,
+    } for row in rows or []]
+
+
 def home() -> dict:
     content_waiting = _count(_CONTENT_WAITING_SQL)
     legacy_waiting = _count(_LEGACY_WAITING_SQL)
@@ -400,6 +422,7 @@ def home() -> dict:
     errors: list[str] = []
     brands = _brands(errors)
     activity = _activity(errors)
+    issues = _publication_issues(errors)
     return {
         "workspace": _text((ws[0] if ws else {}).get("name"), 120) or None,
         "kpis": {
@@ -411,6 +434,7 @@ def home() -> dict:
         },
         "brands": brands,
         "activity": activity,
+        "publication_issues": issues,
         "errors": errors,
     }
 
@@ -418,3 +442,17 @@ def home() -> dict:
 @router.get("/api/home")
 def api_home():
     return JSONResponse(home())
+
+
+@router.post("/api/publication-issues/{publication_id}/{action}")
+def api_publication_issue(publication_id: str, action: str):
+    if action not in ("retry", "dismiss"):
+        raise HTTPException(404, "Unknown publication issue action.")
+    try:
+        if action == "retry":
+            dispatch.retry_once(publication_id)
+        else:
+            dispatch.dismiss_issue(publication_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return JSONResponse({"status": "queued" if action == "retry" else "dismissed"})

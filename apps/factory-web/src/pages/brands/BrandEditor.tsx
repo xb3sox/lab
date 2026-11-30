@@ -3,7 +3,8 @@ import { toast } from 'sonner'
 import { Info } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { accentSegments, networkLabel } from '@/lib/format'
-import type { Brand } from '@/lib/types'
+import { useResource } from '@/lib/hooks'
+import type { Brand, Network } from '@/lib/types'
 import { AssetPicker } from '@/components/AssetPicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,9 +20,54 @@ import {
 } from './brandForm'
 import { DateList, Field, MixSliders, NetworkChips, TagInput } from './fields'
 
+function BufferChannels({ networks, selected, onChange, error }: {
+  networks: Network[]
+  selected: Partial<Record<Network, string>>
+  onChange: (channels: Partial<Record<Network, string>>) => void
+  error: (field: string) => string | undefined
+}) {
+  const prefix = useId()
+  const { data, loading, error: loadError, reload } = useResource(api.bufferChannels)
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        With one brand, a blank selection can use the factory default. With multiple brands, select an account to publish.
+      </p>
+      {loading && <p role="status">Loading Buffer channels…</p>}
+      {loadError && (
+        <div role="alert">
+          <p>{loadError.message}</p>
+          <Button type="button" variant="outline" onClick={reload}>Try again</Button>
+        </div>
+      )}
+      {networks.map((network) => {
+        const options = data?.filter((channel) => channel.service === network) ?? []
+        const saved = selected[network] ?? ''
+        const connected = options.some((channel) => channel.id === saved)
+        return (
+          <Field key={network} id={`${prefix}-${network}`} label={`${networkLabel(network)} Buffer account`}
+            help={connected ? '✓ Connected' : undefined}
+            error={error(`plan.buffer_channels.${network}`)}>
+            {(aria) => (
+              <select {...aria} className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                value={saved} disabled={loading || !!loadError}
+                onChange={(event) => onChange({ ...selected, [network]: event.target.value })}>
+                <option value="">No account selected</option>
+                {saved && !connected && <option value={saved} disabled>Saved account unavailable</option>}
+                {options.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+              </select>
+            )}
+          </Field>
+        )
+      })}
+    </>
+  )
+}
+
 const TABS: { id: Tab; label: string }[] = [
   { id: 'look', label: 'Look' },
   { id: 'post', label: 'What to post' },
+  { id: 'channels', label: 'Channels' },
   { id: 'advanced', label: 'Advanced' },
 ]
 
@@ -291,33 +337,17 @@ export function BrandEditor({
                   </Field>
                 </div>
 
+              </TabsContent>
+
+              <TabsContent value="channels" className="grid gap-6">
                 {err('plan.buffer_channels') && <p role="alert" className="text-meta font-medium text-destructive">{err('plan.buffer_channels')}</p>}
                 {f.networks.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
                     Pick where to post in <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setTab('post')}>What to post</button> to set Buffer accounts.
                   </div>
                 ) : (
-                  f.networks.map((n) => (
-                    <Field
-                      key={n}
-                      id={id(`chan-${n}`)}
-                      label={`${networkLabel(n)} account in Buffer`}
-                      help="The channel id from Buffer. Leave empty to use the default account for this network."
-                      error={err(`plan.buffer_channels.${n}`)}
-                    >
-                      {(a) => (
-                        <Input
-                          {...a}
-                          value={f.channels[n] ?? ''}
-                          maxLength={64}
-                          className="font-mono"
-                          autoComplete="off"
-                          spellCheck={false}
-                          onChange={(e) => set('channels', { ...f.channels, [n]: e.target.value })}
-                        />
-                      )}
-                    </Field>
-                  ))
+                  <BufferChannels networks={f.networks} selected={f.channels} error={err}
+                    onChange={(channels) => set('channels', channels)} />
                 )}
               </TabsContent>
 

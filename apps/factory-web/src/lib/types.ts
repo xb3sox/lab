@@ -101,12 +101,21 @@ export interface HomeBrand {
 }
 
 export interface Activity {
+  handed_off?: boolean
   type: 'autopilot' | 'approval' | 'publication'
   at: string | null
   brand: string | null
   outcome: string
   title: string
   detail: string
+}
+
+export interface PublicationIssue {
+  id: string
+  title: string
+  reason: string
+  state: 'failed' | 'unknown'
+  can_retry: boolean
 }
 
 export interface HomeData {
@@ -120,6 +129,7 @@ export interface HomeData {
   }
   brands: HomeBrand[] | null
   activity: Activity[]
+  publication_issues?: PublicationIssue[]
   /** Parts that failed to load: "activity", "last_run". */
   errors: string[]
 }
@@ -134,7 +144,7 @@ export interface AssetRow {
 }
 
 export type ContentStatus =
-  | 'ideation' | 'producing' | 'review' | 'approved' | 'scheduled' | 'published' | 'archived'
+  | 'ideation' | 'producing' | 'review' | 'approved' | 'scheduled' | 'published' | 'archived' | 'handed_off'
 
 export interface ContentRow {
   content_version_id: string

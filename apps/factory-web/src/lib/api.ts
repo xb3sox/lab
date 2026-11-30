@@ -87,8 +87,14 @@ const DECIDE_TIMEOUT_MS = 30_000
 
 export const api = {
   home: () => request<HomeData>('/api/home'),
+  automationPause: () => request<{ paused: boolean }>('/api/automation/pause'),
+  setAutomationPause: (paused: boolean) =>
+    request<{ paused: boolean }>('/api/automation/pause', { ...json({ paused }), method: 'PUT' }),
+  resolvePublicationIssue: (id: string, action: 'retry' | 'dismiss') =>
+    request<{ status: string }>(`/api/publication-issues/${encodeURIComponent(id)}/${action}`, json({})),
   review: () => request<ReviewQueue>('/api/review'),
   brands: () => request<Brand[]>('/brands'),
+  bufferChannels: () => request<{ id: string; service: string; name: string }[]>('/brands/buffer-channels'),
   saveBrand: (b: BrandIn) => request<{ id: number; name: string }>('/brands', json(b)),
   assets: (status: 'pending' | 'approved' | 'rejected') =>
     request<AssetRow[]>('/assets?' + new URLSearchParams({ status }).toString()),
