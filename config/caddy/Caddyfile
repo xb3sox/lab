@@ -70,8 +70,6 @@ chat.lab.internal {
 
 postiz.lab.internal {
 	import local
-	@postiz path /*
-	import lab-auth @postiz
 	log_skip
 	reverse_proxy postiz:5000
 }
