@@ -1,4 +1,4 @@
-# Candidate include. Activation requires approval for Postiz's private Temporal dependency.
+# Private Temporal dependency approved for Postiz.
 x-hard: &hard
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]

@@ -1,6 +1,0 @@
-postiz.lab.internal {
-	import local
-	# OAuth callback query strings can carry authorization codes.
-	log_skip
-	reverse_proxy postiz:5000
-}
