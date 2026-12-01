@@ -1383,6 +1383,16 @@ def list_brands():
                 for r in cur.fetchall()]
 
 
+@app.get("/brands/postiz-channels")
+def list_postiz_channels():
+    import postiz
+
+    try:
+        return postiz.list_channels()
+    except postiz.PostizError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
 @app.get("/brands/buffer-channels")
 def list_buffer_channels():
     try:

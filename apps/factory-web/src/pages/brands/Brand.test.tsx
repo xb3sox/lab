@@ -90,6 +90,8 @@ describe('validate', () => {
 
 describe('BrandEditor', () => {
   it('shows connected Buffer accounts and saves the selected account for each network', async () => {
+    const postiz = vi.spyOn(api, 'postizChannels').mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: 'postiz_ig', service: 'instagram', name: 'Postiz Instagram' }])
     const listing = vi.spyOn(api, 'bufferChannels').mockResolvedValue([
       { id: 'abc_1', service: 'instagram', name: 'Acme Instagram' },
       { id: 'acme_li', service: 'linkedin', name: 'Acme LinkedIn' },
@@ -102,12 +104,18 @@ describe('BrandEditor', () => {
     render(<BrandEditor open onOpenChange={() => {}} brand={brand} existingNames={[]} onSaved={() => {}} />)
     await userEvent.click(screen.getByRole('tab', { name: 'Channels' }))
     await waitFor(() => expect(screen.getAllByText('✓ Connected')).toHaveLength(3))
+    expect(await screen.findByText('No Postiz accounts connected.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /connect in postiz/i }))
+      .toHaveAttribute('href', 'https://postiz.lab.internal')
+    await userEvent.click(screen.getByRole('button', { name: /refresh postiz accounts/i }))
+    expect(await screen.findByText('Postiz Instagram (instagram)')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /^X Buffer account$/i }), 'other_x')
     await userEvent.click(screen.getByRole('button', { name: /save brand/i }))
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
       plan: expect.objectContaining({ buffer_channels: { instagram: 'abc_1', linkedin: 'acme_li', twitter: 'other_x' } }),
     })))
     listing.mockRestore()
+    postiz.mockRestore()
     save.mockRestore()
   })
 

@@ -64,6 +64,33 @@ function BufferChannels({ networks, selected, onChange, error }: {
   )
 }
 
+function PostizAccounts() {
+  const { data, loading, error, reload } = useResource(api.postizChannels)
+  return (
+    <section aria-label="Postiz accounts" className="grid gap-2 border-t pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <a className="text-sm font-medium underline underline-offset-4"
+          href="https://postiz.lab.internal" target="_blank" rel="noopener noreferrer">
+          Connect in Postiz (new tab)
+        </a>
+        <Button type="button" variant="outline" onClick={reload} disabled={loading}>
+          Refresh Postiz accounts
+        </Button>
+      </div>
+      {loading && <p role="status">Loading Postiz accounts…</p>}
+      {error && <p role="status" className="text-sm text-muted-foreground">{error.message}</p>}
+      {data?.length === 0 && <p className="text-sm text-muted-foreground">No Postiz accounts connected.</p>}
+      {!!data?.length && (
+        <ul className="grid gap-1 text-sm">
+          {data.map((account) => (
+            <li className="break-words" key={account.id}>{account.name} ({account.service})</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 const TABS: { id: Tab; label: string }[] = [
   { id: 'look', label: 'Look' },
   { id: 'post', label: 'What to post' },
@@ -349,6 +376,7 @@ export function BrandEditor({
                   <BufferChannels networks={f.networks} selected={f.channels} error={err}
                     onChange={(channels) => set('channels', channels)} />
                 )}
+                <PostizAccounts />
               </TabsContent>
 
             </div>
