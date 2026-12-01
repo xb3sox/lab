@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 PROVIDER_NETWORKS = {
@@ -62,6 +63,33 @@ def list_channels() -> list[dict[str, str]]:
         and row.get("disabled") is False
         and all(isinstance(row.get(field), str) and row[field] for field in ("id", "identifier", "name"))
     ]
+
+
+def upload_media(path: Path) -> dict[str, str]:
+    """Stream a local attachment to the private Postiz upload endpoint."""
+    import httpx
+
+    key = os.environ.get("POSTIZ_API_KEY", "").strip()
+    if not key:
+        raise PostizError("Configure the Postiz workspace API key first.")
+    try:
+        with path.open("rb") as file, httpx.Client(timeout=30, trust_env=False, follow_redirects=False) as client:
+            with client.stream(
+                "POST", "http://postiz:5000/api/public/v1/upload",
+                headers={"Authorization": key}, files={"file": (path.name, file)},
+            ) as response:
+                response.raise_for_status()
+                raw = bytearray()
+                for chunk in response.iter_bytes():
+                    raw.extend(chunk)
+                    if len(raw) > 1024 * 1024:
+                        raise ValueError("oversized Postiz response")
+                data = json.loads(raw)
+    except (OSError, ValueError, httpx.HTTPError):
+        raise PostizError("Postiz could not upload the approved attachment.") from None
+    if not isinstance(data, dict) or not all(isinstance(data.get(key), str) and data[key] for key in ("id", "path")):
+        raise PostizError("Postiz did not return an uploaded attachment.")
+    return {"id": data["id"], "path": data["path"]}
 
 
 def create_post(account_id: str, identifier: str, text: str, images: list[dict]) -> str:

@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 import socket
 import urllib.error
 import urllib.parse
@@ -254,14 +255,24 @@ def _adapter_payload(row: dict) -> dict:
 
 
 def _submit_postiz(payload: dict, account_id: str) -> dict:
-    if payload["asset_ids"] or payload["media_files"]:
-        raise PublishError("Postiz media publishing is unavailable for this route.")
     network = SERVICE_ALIASES.get(payload["channel"].lower(), payload["channel"].lower())
+    names = payload["media_files"]
+    if len(names) != len(payload["asset_ids"]):
+        raise PublishError("An approved attachment is unavailable. Review the post again.")
+    if payload["meta"].get("format") == "reel" or payload["meta"].get("render"):
+        raise PublishError("Use the existing Telegram handoff for reels.")
+    if network == "instagram":
+        raise PublishError("Postiz Instagram requires a public media URL. Choose the existing Buffer route.")
+    root = Path(os.environ.get("MEDIA_DIR") or "/media").resolve()
+    paths = [(root / name).resolve() for name in names]
+    if any(root not in path.parents or not path.is_file() for path in paths):
+        raise PublishError("An approved attachment is unavailable. Review the post again.")
     try:
         account = next((channel for channel in postiz.list_channels() if channel["id"] == account_id), None)
         if not account or postiz.PROVIDER_NETWORKS.get(account["service"]) != network:
             raise PublishError("The approved Postiz account is unavailable for this network.")
-        provider_id = postiz.create_post(account_id, account["service"], payload["text"], [])
+        images = [postiz.upload_media(path) for path in paths]
+        provider_id = postiz.create_post(account_id, account["service"], payload["text"], images)
     except postiz.PostizSubmissionUnknown as error:
         raise PublishError(str(error), unknown=True) from None
     except postiz.PostizError as error:

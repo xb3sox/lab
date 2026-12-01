@@ -989,6 +989,37 @@ class TestHandlePublish(PublisherTestCase):
         self.assertEqual(result["provider_id"], "postiz:post1")
         self.assertEqual(buffer.payloads, [])
 
+    def test_postiz_uses_only_approved_local_media(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[7], media_files=["approved.png"],
+                                      postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin"}
+        uploaded = {"id": "media1", "path": "/uploads/approved.png"}
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as folder, env(MEDIA_DIR=folder):
+            path = Path(folder).resolve() / "approved.png"
+            path.write_bytes(b"attachment")
+            with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                    patch.object(publisher.postiz, "upload_media", return_value=uploaded) as upload, \
+                    patch.object(publisher.postiz, "create_post", return_value="post1") as send:
+                result = publisher.handle_publish({"publication_id": PUB_ID})
+            upload.assert_called_once_with(path)
+        send.assert_called_once_with("account1", "linkedin", "Post script body", [uploaded])
+        self.assertEqual(result["state"], "processing")
+        self.assertEqual(buffer.payloads, [])
+
+    def test_missing_postiz_attachment_blocks_submission(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[7], media_files=[],
+                                      postiz_channels={"linkedin": "account1"}))
+        self.use_adapter(FakePublisher())
+        with patch.object(publisher.postiz, "create_post") as send, \
+                self.assertRaisesRegex(publisher.PublishError, "approved attachment is unavailable"):
+            publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_not_called()
+
     def test_postiz_timeout_is_unknown_without_buffer_fallback(self):
         self.load_row(publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"}))
         buffer = FakePublisher()

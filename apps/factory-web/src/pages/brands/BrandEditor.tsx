@@ -79,7 +79,7 @@ function PublishingChannels({ networks, selected, onChange, error }: {
       {postiz.loading && <p role="status">Loading Postiz accounts…</p>}
       {postiz.error && <p role="status" className="text-sm text-muted-foreground">{postiz.error.message}</p>}
       {postiz.data?.length === 0 && <p className="text-sm text-muted-foreground">No Postiz accounts connected.</p>}
-      {!!postiz.data?.length && <p className="text-sm text-muted-foreground">Postiz currently supports text posts in the lab.</p>}
+      {!!postiz.data?.length && <p className="text-sm text-muted-foreground">Use Buffer for Instagram. Reels use Telegram handoff.</p>}
     </section>
     </>
   )

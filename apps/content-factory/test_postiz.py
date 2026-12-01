@@ -1,6 +1,8 @@
 import json
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import postiz
@@ -85,3 +87,23 @@ class StatusTests(unittest.TestCase):
         request.assert_called_with(
             "GET", "posts?startDate=2026-12-01T11%3A00%3A00%2B00%3A00&endDate=2026-12-01T13%3A00%3A00%2B00%3A00"
         )
+
+
+class MediaTests(unittest.TestCase):
+    @patch.dict("os.environ", {"POSTIZ_API_KEY": "fixture-key"})
+    def test_upload_streams_multipart_to_the_private_service(self):
+        import httpx
+
+        def receive(request):
+            self.assertEqual(str(request.url), "http://postiz:5000/api/public/v1/upload")
+            self.assertEqual(request.headers["Authorization"], "fixture-key")
+            self.assertIn(b'filename="image.png"', request.read())
+            self.assertIn(b"approved attachment", request.content)
+            return httpx.Response(201, json={"id": "media1", "path": "/uploads/image.png", "status": "ready"})
+
+        with TemporaryDirectory() as folder:
+            image = Path(folder) / "image.png"
+            image.write_bytes(b"approved attachment")
+            client = httpx.Client(transport=httpx.MockTransport(receive))
+            with patch("httpx.Client", return_value=client):
+                self.assertEqual(postiz.upload_media(image), {"id": "media1", "path": "/uploads/image.png"})
