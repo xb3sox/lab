@@ -40,7 +40,7 @@ The current Run Autopilot action can run every enabled brand. A brand-specific p
 | --- | --- |
 | Revenue and conversion | Hide until a connected or imported source provides values with a date range, currency where applicable, and defined attribution. |
 | Followers and Reach | Hide until a source provides the metric for the selected scope. Show change only when a comparable prior period exists. |
-| Engage | Hide comments and DMs until an approved connection reads that platform's inbox. Keep Engage outside the six top-level destinations. |
+| Engage | Keep Engage hidden. The owner reads supported comments in Buffer Community and handles DMs in each network's native inbox. |
 | Audience | Hide audience growth, demographics, and segments until sourced aggregates exist for the selected scope. |
 | Platform Performance and What Worked | Hide unsupported metrics and inferred performance claims. Keep manually recorded lessons available. |
 
