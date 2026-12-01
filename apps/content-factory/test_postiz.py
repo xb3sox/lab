@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import postiz
@@ -68,3 +69,19 @@ class PublishTests(unittest.TestCase):
         response.read.return_value = b'[{"postId":"created1","integration":"other-account"}]'
         with self.assertRaises(postiz.PostizSubmissionUnknown):
             postiz.create_post("account1", "linkedin", "Hello", [])
+
+
+class StatusTests(unittest.TestCase):
+    @patch("postiz._request")
+    def test_only_the_requested_post_can_confirm_delivery(self, request):
+        accepted = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        request.return_value = {"posts": [
+            {"id": "other", "state": "PUBLISHED"}, {"id": "ours", "state": "QUEUE"},
+        ]}
+        self.assertEqual(postiz.get_status("ours", accepted), "processing")
+        self.assertEqual(postiz.get_status("other", accepted), "published")
+        with self.assertRaises(postiz.PostizError):
+            postiz.get_status("missing", accepted)
+        request.assert_called_with(
+            "GET", "posts?startDate=2026-12-01T11%3A00%3A00%2B00%3A00&endDate=2026-12-01T13%3A00%3A00%2B00%3A00"
+        )

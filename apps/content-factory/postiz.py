@@ -3,7 +3,8 @@
 import http.client
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 PROVIDER_NETWORKS = {
     "x": "twitter",
@@ -86,3 +87,22 @@ def create_post(account_id: str, identifier: str, text: str, images: list[dict])
         if data[0].get("integration") == account_id and isinstance(post_id, str) and post_id:
             return post_id
     raise PostizSubmissionUnknown("Check Postiz before sending this post again.")
+
+
+def get_status(post_id: str, accepted_at: datetime) -> str:
+    """Read the scheduled window around the original immediate submission."""
+    window = timedelta(hours=1)
+    query = urlencode({
+        "startDate": (accepted_at - window).isoformat(),
+        "endDate": (accepted_at + window).isoformat(),
+    })
+    data = _request("GET", f"posts?{query}")
+    posts = data.get("posts") if isinstance(data, dict) else None
+    if not isinstance(posts, list):
+        raise PostizError("Postiz status is unavailable.")
+    for row in posts:
+        if isinstance(row, dict) and row.get("id") == post_id:
+            return {"PUBLISHED": "published", "ERROR": "failed", "QUEUE": "processing"}.get(
+                str(row.get("state")), "unknown"
+            )
+    raise PostizError("Postiz did not return the submitted post.")
