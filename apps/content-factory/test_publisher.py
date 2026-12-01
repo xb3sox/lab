@@ -961,6 +961,21 @@ class TestHandlePublish(PublisherTestCase):
         self.assertFalse(caught.exception.retryable)
         self.assertEqual(self.fake_db.executes[0][2], ("PublishError: rate limited", False, WS, PUB_ID))
 
+    def test_owner_retry_rejects_telegram_fallback_when_media_urls_are_unavailable(self):
+        self.load_row(publication_row())
+        adapter = publisher.BufferPublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher, "_adapter_payload", return_value={"media_files": ["image.png"]}), \
+                patch.object(publisher, "dry_run_enabled", return_value=False), \
+                patch.object(publisher, "_public_urls", return_value=[]), \
+                patch.object(publisher.TelegramHandoff, "create_post") as telegram_send, \
+                patch.object(adapter, "create_post") as buffer_send:
+            with self.assertRaisesRegex(publisher.PublishError, "Buffer publishing route changed"):
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        telegram_send.assert_not_called()
+        buffer_send.assert_not_called()
+        self.assertEqual(self.fake_db.executes[0][2][1:], (False, WS, PUB_ID))
+
     def test_terminal_failure_marks_failed_and_reraises(self):
         self.load_row(publication_row())
         self.use_adapter(FakePublisher(error=publisher.PublishError("bad key", retryable=False)))

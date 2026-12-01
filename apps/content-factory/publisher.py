@@ -1043,8 +1043,6 @@ def handle_publish(payload: dict) -> dict | None:
                 or not approval.matches_snapshot(dict(row, due_at=None), snapshot):
             raise PublishError("The approval is no longer valid. Review the post again.")
         adapter = get_publisher()
-        if owner_retry and not isinstance(adapter, BufferPublisher):
-            raise PublishError("The Buffer publishing route changed. Review the post again.")
         meta = row.get("meta")
         if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
                 and not isinstance(adapter, DryRunPublisher):
@@ -1056,6 +1054,8 @@ def handle_publish(payload: dict) -> dict | None:
                 adapter_payload["image_urls"] = urls
             else:
                 adapter = TelegramHandoff()
+        if owner_retry and not isinstance(adapter, BufferPublisher):
+            raise PublishError("The Buffer publishing route changed. Review the post again.")
         result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:
