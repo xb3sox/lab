@@ -5,6 +5,15 @@ import json
 import os
 from datetime import datetime, timezone
 
+PROVIDER_NETWORKS = {
+    "x": "twitter",
+    "linkedin": "linkedin",
+    "linkedin-page": "linkedin",
+    "facebook": "facebook",
+    "instagram": "instagram",
+    "instagram-standalone": "instagram",
+}
+
 
 class PostizError(RuntimeError):
     pass

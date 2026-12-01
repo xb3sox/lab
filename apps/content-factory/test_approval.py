@@ -342,6 +342,19 @@ BASE_CONTENT = {
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_postiz_destination_is_bound_without_changing_legacy_hashes(self):
+        row = dict(BASE_CONTENT, channel="x")
+        legacy = approval.snapshot_sha256(approval._content_from_row(row))
+        self.assertEqual(legacy, approval.snapshot_sha256(dict(row, postiz_channel_id="")))
+        routed = dict(row, postiz_channels={"twitter": "first-account"})
+        digest = approval.snapshot_sha256(approval._content_from_row(routed))
+        self.assertNotEqual(legacy, digest)
+        self.assertTrue(approval.matches_snapshot(routed, digest))
+        self.assertFalse(approval.matches_snapshot(row, digest))
+        self.assertFalse(approval.matches_snapshot(
+            dict(row, postiz_channels={"twitter": "second-account"}), digest
+        ))
+
     def test_digest_is_stable_hex(self):
         first = approval.snapshot_sha256(BASE_CONTENT)
         second = approval.snapshot_sha256(dict(BASE_CONTENT))

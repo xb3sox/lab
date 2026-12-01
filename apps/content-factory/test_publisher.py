@@ -976,6 +976,31 @@ class TestHandlePublish(PublisherTestCase):
         buffer_send.assert_not_called()
         self.assertEqual(self.fake_db.executes[0][2][1:], (False, WS, PUB_ID))
 
+    def test_approved_postiz_destination_uses_only_postiz(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin-page"}
+        with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                patch.object(publisher.postiz, "create_post", return_value="post1") as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_called_once_with("account1", "linkedin-page", "Post script body", [])
+        self.assertEqual(result["state"], "processing")
+        self.assertEqual(result["provider_id"], "postiz:post1")
+        self.assertEqual(buffer.payloads, [])
+
+    def test_postiz_timeout_is_unknown_without_buffer_fallback(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin"}
+        with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                patch.object(publisher.postiz, "create_post", side_effect=publisher.postiz.PostizSubmissionUnknown("Check Postiz")) as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_called_once()
+        self.assertEqual(result["state"], "unknown")
+        self.assertEqual(buffer.payloads, [])
+
     def test_terminal_failure_marks_failed_and_reraises(self):
         self.load_row(publication_row())
         self.use_adapter(FakePublisher(error=publisher.PublishError("bad key", retryable=False)))
