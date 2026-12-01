@@ -67,3 +67,9 @@ chat.lab.internal {
 	import local
 	reverse_proxy open-webui:8080
 }
+
+postiz.lab.internal {
+	import local
+	log_skip
+	reverse_proxy postiz:5000
+}

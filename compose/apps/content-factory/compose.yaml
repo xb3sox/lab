@@ -28,6 +28,7 @@ services:
       WORKSPACE_ID: ${WORKSPACE_ID:-00000000-0000-4000-8000-000000000001}
       PUBLISH_DRY_RUN: ${PUBLISH_DRY_RUN:-1}
       BUFFER_TOKEN: ${BUFFER_TOKEN:-}
+      POSTIZ_API_KEY: ${POSTIZ_API_KEY:-}
       # Channel resolution overrides (see .env.example); a platform name is never sent as an id.
       BUFFER_ORGANIZATION_ID: ${BUFFER_ORGANIZATION_ID:-}
       BUFFER_CHANNEL_ID: ${BUFFER_CHANNEL_ID:-}

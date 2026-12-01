@@ -23,6 +23,7 @@ import types
 import unittest
 import urllib.request
 from contextlib import contextmanager
+from unittest import mock
 
 # --- hermetic import: db.py imports psycopg, which is not installed on the host python -------
 try:  # pragma: no cover - depends on the interpreter, not on the test logic
@@ -440,6 +441,13 @@ class DryRunTests(ReconcileTestCase):
 
 
 class StatusMappingTests(ReconcileTestCase):
+    def test_postiz_readback_bypasses_buffer(self):
+        with mock.patch.object(reconcile.postiz, "get_status", return_value="published") as read:
+            adapter, counts = self.run_one("failed", provider_id="postiz:post1")
+        self.assertEqual(adapter.calls, [])
+        self.assertEqual(counts["confirmed"], 1)
+        read.assert_called_once_with("post1", publication_row()["updated_at"])
+
     def run_one(self, status, readback_state="processing", provider_id=PROVIDER,
                 publication_id=PUB_ID):
         adapter = FakeAdapter(status=status)

@@ -19,6 +19,7 @@ export interface BrandPlan {
   pillars: string[]
   networks: Network[]
   buffer_channels: Partial<Record<Network, string>>
+  postiz_channels?: Partial<Record<Network, string>>
   per_day: number
   mix: Mix
   max_queue: number
@@ -62,6 +63,7 @@ export interface ReviewItem {
   title: string
   text: string
   network: string | null
+  publisher?: 'postiz' | null
   format: 'design' | 'reel' | 'text'
   media: Media | null
   autopilot: boolean

@@ -60,7 +60,10 @@ export function fromBrand(b: Brand): BrandForm {
     logo_asset_id: k.logo_asset_id ?? null,
     pillars: [...(p.pillars ?? [])],
     networks,
-    channels: { ...(p.buffer_channels ?? {}) },
+    channels: {
+      ...(p.buffer_channels ?? {}),
+      ...Object.fromEntries(Object.entries(p.postiz_channels ?? {}).map(([network, id]) => [network, `postiz:${id}`])),
+    },
     per_day: num(p.per_day, 0),
     mix,
     max_queue: num(p.max_queue, 10),
@@ -125,7 +128,7 @@ export function validate(f: BrandForm): Errors {
   if (!(f.monthly_budget_usd >= 0 && f.monthly_budget_usd <= 1000)) e['plan.monthly_budget_usd'] = 'Choose 0 to 1000 USD.'
   for (const n of f.networks) {
     const c = (f.channels[n] ?? '').trim()
-    if (c && !CHANNEL.test(c)) e[`plan.buffer_channels.${n}`] = 'Letters, digits, - or _ only (up to 64).'
+    if (c && !CHANNEL.test(c.replace(/^postiz:/, ''))) e[`plan.buffer_channels.${n}`] = 'Letters, digits, - or _ only (up to 64).'
   }
   return e
 }
@@ -156,9 +159,11 @@ export function routeServerErrors(fields: Errors): Errors {
 export function toPayload(f: BrandForm): BrandIn {
   const nets = NETWORKS.filter((n) => f.networks.includes(n))
   const channels: Partial<Record<Network, string>> = {}
+  const postizChannels: Partial<Record<Network, string>> = {}
   for (const n of nets) {
     const c = (f.channels[n] ?? '').trim()
-    if (c) channels[n] = c
+    if (c.startsWith('postiz:')) postizChannels[n] = c.slice('postiz:'.length)
+    else if (c) channels[n] = c
   }
   const opt = (s: string) => (s.trim() ? s.trim() : null)
   return {
@@ -175,6 +180,7 @@ export function toPayload(f: BrandForm): BrandIn {
       pillars: f.pillars.map((p) => p.trim()).filter(Boolean),
       networks: nets,
       buffer_channels: channels,
+      postiz_channels: postizChannels,
       per_day: f.per_day,
       mix: { design: f.mix.design, reel: f.mix.reel, text: f.mix.text },
       max_queue: f.max_queue,

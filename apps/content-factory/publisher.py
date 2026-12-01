@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 import socket
 import urllib.error
 import urllib.parse
@@ -45,6 +46,7 @@ from typing import Protocol, runtime_checkable
 
 import approval
 import jobs
+import postiz
 from db import execute, query, tx, WS
 
 # --------------------------------------------------------------------------------------------
@@ -147,7 +149,7 @@ def get_publisher() -> Publisher:
 
 def _scrub(text: str) -> str:
     """Remove the configured Buffer token from ``text`` in case an error echoes it."""
-    for name in (BUFFER_TOKEN_ENV, "TELEGRAM_BOT_TOKEN"):
+    for name in (BUFFER_TOKEN_ENV, "TELEGRAM_BOT_TOKEN", "POSTIZ_API_KEY"):
         token = (os.environ.get(name) or "").strip()
         if token and token in text:
             text = text.replace(token, "***")
@@ -252,6 +254,32 @@ def _adapter_payload(row: dict) -> dict:
     }
 
 
+def _submit_postiz(payload: dict, account_id: str) -> dict:
+    network = SERVICE_ALIASES.get(payload["channel"].lower(), payload["channel"].lower())
+    names = payload["media_files"]
+    if len(names) != len(payload["asset_ids"]):
+        raise PublishError("An approved attachment is unavailable. Review the post again.")
+    if payload["meta"].get("format") == "reel" or payload["meta"].get("render"):
+        raise PublishError("Use the existing Telegram handoff for reels.")
+    if network == "instagram":
+        raise PublishError("Postiz Instagram requires a public media URL. Choose the existing Buffer route.")
+    root = Path(os.environ.get("MEDIA_DIR") or "/media").resolve()
+    paths = [(root / name).resolve() for name in names]
+    if any(root not in path.parents or not path.is_file() for path in paths):
+        raise PublishError("An approved attachment is unavailable. Review the post again.")
+    try:
+        account = next((channel for channel in postiz.list_channels() if channel["id"] == account_id), None)
+        if not account or postiz.PROVIDER_NETWORKS.get(account["service"]) != network:
+            raise PublishError("The approved Postiz account is unavailable for this network.")
+        images = [postiz.upload_media(path) for path in paths]
+        provider_id = postiz.create_post(account_id, account["service"], payload["text"], images)
+    except postiz.PostizSubmissionUnknown as error:
+        raise PublishError(str(error), unknown=True) from None
+    except postiz.PostizError as error:
+        raise PublishError(str(error)) from None
+    return {"provider_id": f"postiz:{provider_id}", "state": "processing"}
+
+
 # --------------------------------------------------------------------------------------------
 # SQL (parameterized, every statement workspace-scoped)
 # --------------------------------------------------------------------------------------------
@@ -280,6 +308,8 @@ SELECT p.id,
        -- to_jsonb(b) so a database without brand.plan yet still loads (column added at startup)
        (SELECT to_jsonb(b) -> 'plan' -> 'buffer_channels' FROM brand AS b WHERE b.id = c.brand_id)
          AS brand_channels,
+       (SELECT to_jsonb(b) -> 'plan' -> 'postiz_channels' FROM brand AS b WHERE b.id = c.brand_id)
+         AS postiz_channels,
        (SELECT count(*) FROM brand) AS brand_count
 FROM publication AS p
 JOIN content_version AS c
@@ -1043,20 +1073,27 @@ def handle_publish(payload: dict) -> dict | None:
                 or not approval.matches_snapshot(dict(row, due_at=None), snapshot):
             raise PublishError("The approval is no longer valid. Review the post again.")
         adapter = get_publisher()
-        if owner_retry and not isinstance(adapter, BufferPublisher):
-            raise PublishError("The Buffer publishing route changed. Review the post again.")
         meta = row.get("meta")
         if isinstance(meta, dict) and meta.get(SELFTEST_DRY_RUN_ONLY) is True \
                 and not isinstance(adapter, DryRunPublisher):
             raise PublishError("Self-test publications require the dry-run adapter.", retryable=False)
         adapter_payload = _adapter_payload(row)
-        if adapter_payload.get("media_files") and not dry_run_enabled() and isinstance(adapter, BufferPublisher):
-            urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
-            if urls:
-                adapter_payload["image_urls"] = urls
-            else:
-                adapter = TelegramHandoff()
-        result = adapter.create_post(adapter_payload)
+        postiz_account = approval.postiz_channel_id(row)
+        if postiz_account and not isinstance(adapter, DryRunPublisher):
+            if owner_retry:
+                raise PublishError("The Buffer publishing route changed. Review the post again.")
+            adapter = None
+            result = _submit_postiz(adapter_payload, postiz_account)
+        else:
+            if adapter_payload.get("media_files") and not dry_run_enabled() and isinstance(adapter, BufferPublisher):
+                urls = _public_urls(adapter_payload["media_files"], adapter_payload.get("meta"))
+                if urls:
+                    adapter_payload["image_urls"] = urls
+                else:
+                    adapter = TelegramHandoff()
+            if owner_retry and not isinstance(adapter, BufferPublisher):
+                raise PublishError("The Buffer publishing route changed. Review the post again.")
+            result = adapter.create_post(adapter_payload)
     except PublishError as error:
         if error.unknown:
             _mark_unknown(publication_id, str(error))

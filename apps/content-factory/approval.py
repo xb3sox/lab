@@ -65,9 +65,11 @@ HASHED_FIELDS: tuple[str, ...] = tuple(
 # to a uuid column implicitly in Postgres.
 
 SELECT_CONTENT_SQL = """
-SELECT id, workspace_id, title, script, channel, asset_ids, meta
-FROM content_version
-WHERE workspace_id = %s::uuid AND id = %s::uuid
+SELECT c.id, c.workspace_id, c.title, c.script, c.channel, c.asset_ids, c.meta,
+       (SELECT to_jsonb(b) -> 'plan' -> 'postiz_channels' FROM brand b WHERE b.id = c.brand_id)
+         AS postiz_channels
+FROM content_version c
+WHERE c.workspace_id = %s::uuid AND c.id = %s::uuid
 """
 
 INSERT_APPROVAL_SQL = """
@@ -204,7 +206,7 @@ def _snapshot_payload(content: Mapping[str, Any]) -> dict:
     if not isinstance(content, Mapping):
         raise TypeError("snapshot_sha256: content must be a mapping")
     fields = {name: content.get(name) for name in HASHED_FIELDS}
-    return {
+    payload = {
         "title": _text(fields.get("title")),
         "script": _text(fields.get("script")),
         "channel": _text(fields.get("channel")),
@@ -213,6 +215,20 @@ def _snapshot_payload(content: Mapping[str, Any]) -> dict:
         "visibility": _optional_text(fields.get("visibility")),
         "category": _optional_text(fields.get("category")),
     }
+    if content.get("postiz_channel_id"):
+        payload["postiz_channel_id"] = content["postiz_channel_id"]
+    return payload
+
+
+def postiz_channel_id(row: Mapping[str, Any]) -> str:
+    channels = row.get("postiz_channels")
+    if not isinstance(channels, Mapping):
+        return ""
+    network = str(row.get("channel") or "").lower()
+    if network == "x":
+        network = "twitter"
+    value = channels.get(network)
+    return value if isinstance(value, str) else ""
 
 
 def _content_from_row(row: Mapping[str, Any], due_at: Any = None) -> dict:
@@ -235,6 +251,7 @@ def _content_from_row(row: Mapping[str, Any], due_at: Any = None) -> dict:
         "asset_ids": row.get("asset_ids"),
         "visibility": row.get("visibility", meta.get("visibility")),
         "category": row.get("category", meta.get("category")),
+        "postiz_channel_id": postiz_channel_id(row),
     }
 
 

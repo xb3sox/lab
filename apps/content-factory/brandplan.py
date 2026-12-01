@@ -18,6 +18,7 @@ class BrandPlan(BaseModel):
     pillars: list[str] = Field(default_factory=list, max_length=5)
     networks: list[Network] = Field(default_factory=list)
     buffer_channels: dict[str, str] = Field(default_factory=dict)
+    postiz_channels: dict[str, str] = Field(default_factory=dict)
     per_day: int = Field(0, ge=0, le=5)
     mix: dict[str, int] = Field(default_factory=lambda: {"design": 70, "reel": 20, "text": 10})
     max_queue: int = Field(10, ge=1, le=50)
@@ -81,11 +82,14 @@ class BrandPlan(BaseModel):
 
     @model_validator(mode="after")
     def _channels(self):
-        for net, cid in self.buffer_channels.items():
-            if net not in self.networks:
-                raise ValueError(f"channel set for {net!r}, which is not an enabled network")
-            if not _CHANNEL_RE.match(cid):
-                raise ValueError(f"Buffer channel id for {net} must be 1-64 letters, digits, - or _")
+        if self.buffer_channels.keys() & self.postiz_channels.keys():
+            raise ValueError("Choose one publishing channel per network.")
+        for provider, channels in (("Buffer", self.buffer_channels), ("Postiz", self.postiz_channels)):
+            for net, cid in channels.items():
+                if net not in self.networks:
+                    raise ValueError(f"channel set for {net!r}, which is not an enabled network")
+                if not _CHANNEL_RE.fullmatch(cid):
+                    raise ValueError(f"{provider} channel id for {net} must be 1-64 letters, digits, - or _")
         return self
 
 

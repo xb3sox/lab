@@ -13,6 +13,7 @@ include:
   - apps/searxng/compose.yaml
   - apps/tts/compose.yaml
   - apps/whisper/compose.yaml
+  - apps/postiz/compose.yaml
 
 networks:
   edge: {name: core_edge}                       # Caddy -> apps
