@@ -109,12 +109,20 @@ class PostgresApiTest(unittest.TestCase):
             {"id": "page", "name": "Example page", "service": "linkedin-page"},
             {"id": "other", "name": "Unsupported", "service": "discord"},
         ]
-        with patch("postiz.list_channels", return_value=channels) as discover:
+        with patch.dict(os.environ, {"POSTIZ_API_KEY": "fixture-key"}), \
+                patch("postiz.list_channels", return_value=channels) as discover:
             self.assertEqual(anonymous.get(path).status_code, 401)
             discover.assert_not_called()
             response = self.client.get(path)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), [{"id": "page", "name": "Example page", "service": "linkedin"}])
+
+    def test_unconfigured_postiz_discovery_has_no_upstream_call(self):
+        with patch.dict(os.environ, {"POSTIZ_API_KEY": ""}), patch("postiz.list_channels") as discover:
+            response = self.client.get("/brands/postiz-channels")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json())
+        discover.assert_not_called()
 
     def test_legacy_brand_save_cannot_erase_postiz_route(self):
         name = "Postiz protection fixture"

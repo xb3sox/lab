@@ -1393,6 +1393,8 @@ def list_brands():
 def list_postiz_channels():
     import postiz
 
+    if not postiz.configured():
+        return None
     try:
         channels = postiz.list_channels()
     except postiz.PostizError as exc:

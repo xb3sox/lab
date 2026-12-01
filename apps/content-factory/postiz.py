@@ -25,8 +25,16 @@ class PostizSubmissionUnknown(PostizError):
     pass
 
 
+def _api_key() -> str:
+    return os.environ.get("POSTIZ_API_KEY", "").strip()
+
+
+def configured() -> bool:
+    return bool(_api_key())
+
+
 def _request(method: str, path: str, body: dict | None = None):
-    key = os.environ.get("POSTIZ_API_KEY", "").strip()
+    key = _api_key()
     if not key:
         raise PostizError("Configure the Postiz workspace API key first.")
 
@@ -69,7 +77,7 @@ def upload_media(path: Path) -> dict[str, str]:
     """Stream a local attachment to the private Postiz upload endpoint."""
     import httpx
 
-    key = os.environ.get("POSTIZ_API_KEY", "").strip()
+    key = _api_key()
     if not key:
         raise PostizError("Configure the Postiz workspace API key first.")
     try:

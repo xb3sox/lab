@@ -66,7 +66,7 @@ function PublishingChannels({ networks, selected, onChange, error }: {
           </Field>
         )
       })}
-    <section aria-label="Postiz accounts" className="grid gap-2 border-t pt-4">
+    {(postiz.data || postiz.error) && <section aria-label="Postiz accounts" className="grid gap-2 border-t pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <a className="text-sm font-medium underline underline-offset-4"
           href="https://postiz.lab.internal" target="_blank" rel="noopener noreferrer">
@@ -80,7 +80,7 @@ function PublishingChannels({ networks, selected, onChange, error }: {
       {postiz.error && <p role="status" className="text-sm text-muted-foreground">{postiz.error.message}</p>}
       {postiz.data?.length === 0 && <p className="text-sm text-muted-foreground">No Postiz accounts connected.</p>}
       {!!postiz.data?.length && <p className="text-sm text-muted-foreground">Use Buffer for Instagram. Reels use Telegram handoff.</p>}
-    </section>
+    </section>}
     </>
   )
 }
