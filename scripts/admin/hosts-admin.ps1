@@ -8,7 +8,8 @@ $names = @(
     'factory.lab.internal',
     'lab.internal',
     'search.lab.internal',
-    'chat.lab.internal'
+    'chat.lab.internal',
+    'postiz.lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = @(Get-Content $hosts)
