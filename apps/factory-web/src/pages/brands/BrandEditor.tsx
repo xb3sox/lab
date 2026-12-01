@@ -20,7 +20,7 @@ import {
 } from './brandForm'
 import { DateList, Field, MixSliders, NetworkChips, TagInput } from './fields'
 
-function BufferChannels({ networks, selected, onChange, error }: {
+function PublishingChannels({ networks, selected, onChange, error }: {
   networks: Network[]
   selected: Partial<Record<Network, string>>
   onChange: (channels: Partial<Record<Network, string>>) => void
@@ -28,6 +28,7 @@ function BufferChannels({ networks, selected, onChange, error }: {
 }) {
   const prefix = useId()
   const { data, loading, error: loadError, reload } = useResource(api.bufferChannels)
+  const postiz = useResource(api.postizChannels)
   return (
     <>
       <p className="text-sm text-muted-foreground">
@@ -41,16 +42,21 @@ function BufferChannels({ networks, selected, onChange, error }: {
         </div>
       )}
       {networks.map((network) => {
-        const options = data?.filter((channel) => channel.service === network) ?? []
+        const options = [
+          ...(data ?? []).filter((channel) => channel.service === network)
+            .map((channel) => ({ id: channel.id, name: `Buffer · ${channel.name}` })),
+          ...(postiz.data ?? []).filter((channel) => channel.service === network && network !== 'instagram')
+            .map((channel) => ({ id: `postiz:${channel.id}`, name: `Postiz · ${channel.name}` })),
+        ]
         const saved = selected[network] ?? ''
         const connected = options.some((channel) => channel.id === saved)
         return (
-          <Field key={network} id={`${prefix}-${network}`} label={`${networkLabel(network)} Buffer account`}
+          <Field key={network} id={`${prefix}-${network}`} label={`${networkLabel(network)} publishing account`}
             help={connected ? '✓ Connected' : undefined}
             error={error(`plan.buffer_channels.${network}`)}>
             {(aria) => (
               <select {...aria} className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                value={saved} disabled={loading || !!loadError}
+                value={saved} disabled={loading && postiz.loading}
                 onChange={(event) => onChange({ ...selected, [network]: event.target.value })}>
                 <option value="">No account selected</option>
                 {saved && !connected && <option value={saved} disabled>Saved account unavailable</option>}
@@ -60,34 +66,22 @@ function BufferChannels({ networks, selected, onChange, error }: {
           </Field>
         )
       })}
-    </>
-  )
-}
-
-function PostizAccounts() {
-  const { data, loading, error, reload } = useResource(api.postizChannels)
-  return (
     <section aria-label="Postiz accounts" className="grid gap-2 border-t pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <a className="text-sm font-medium underline underline-offset-4"
           href="https://postiz.lab.internal" target="_blank" rel="noopener noreferrer">
           Connect in Postiz (new tab)
         </a>
-        <Button type="button" variant="outline" onClick={reload} disabled={loading}>
+        <Button type="button" variant="outline" onClick={postiz.reload} disabled={postiz.loading}>
           Refresh Postiz accounts
         </Button>
       </div>
-      {loading && <p role="status">Loading Postiz accounts…</p>}
-      {error && <p role="status" className="text-sm text-muted-foreground">{error.message}</p>}
-      {data?.length === 0 && <p className="text-sm text-muted-foreground">No Postiz accounts connected.</p>}
-      {!!data?.length && (
-        <ul className="grid gap-1 text-sm">
-          {data.map((account) => (
-            <li className="break-words" key={account.id}>{account.name} ({account.service})</li>
-          ))}
-        </ul>
-      )}
+      {postiz.loading && <p role="status">Loading Postiz accounts…</p>}
+      {postiz.error && <p role="status" className="text-sm text-muted-foreground">{postiz.error.message}</p>}
+      {postiz.data?.length === 0 && <p className="text-sm text-muted-foreground">No Postiz accounts connected.</p>}
+      {!!postiz.data?.length && <p className="text-sm text-muted-foreground">Postiz currently supports text posts in the lab.</p>}
     </section>
+    </>
   )
 }
 
@@ -370,13 +364,12 @@ export function BrandEditor({
                 {err('plan.buffer_channels') && <p role="alert" className="text-meta font-medium text-destructive">{err('plan.buffer_channels')}</p>}
                 {f.networks.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
-                    Pick where to post in <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setTab('post')}>What to post</button> to set Buffer accounts.
+                    Pick where to post in <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setTab('post')}>What to post</button> to set publishing accounts.
                   </div>
                 ) : (
-                  <BufferChannels networks={f.networks} selected={f.channels} error={err}
+                  <PublishingChannels networks={f.networks} selected={f.channels} error={err}
                     onChange={(channels) => set('channels', channels)} />
                 )}
-                <PostizAccounts />
               </TabsContent>
 
             </div>

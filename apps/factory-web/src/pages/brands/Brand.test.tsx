@@ -89,9 +89,9 @@ describe('validate', () => {
 })
 
 describe('BrandEditor', () => {
-  it('shows connected Buffer accounts and saves the selected account for each network', async () => {
+  it('refreshes Postiz accounts and saves one publishing account per network', async () => {
     const postiz = vi.spyOn(api, 'postizChannels').mockResolvedValueOnce([])
-      .mockResolvedValue([{ id: 'postiz_ig', service: 'instagram', name: 'Postiz Instagram' }])
+      .mockResolvedValue([{ id: 'postiz_li', service: 'linkedin', name: 'Postiz LinkedIn' }])
     const listing = vi.spyOn(api, 'bufferChannels').mockResolvedValue([
       { id: 'abc_1', service: 'instagram', name: 'Acme Instagram' },
       { id: 'acme_li', service: 'linkedin', name: 'Acme LinkedIn' },
@@ -108,11 +108,15 @@ describe('BrandEditor', () => {
     expect(screen.getByRole('link', { name: /connect in postiz/i }))
       .toHaveAttribute('href', 'https://postiz.lab.internal')
     await userEvent.click(screen.getByRole('button', { name: /refresh postiz accounts/i }))
-    expect(await screen.findByText('Postiz Instagram (instagram)')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^X Buffer account$/i }), 'other_x')
+    expect(await screen.findByRole('option', { name: 'Postiz · Postiz LinkedIn' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^LinkedIn publishing account$/i }), 'postiz:postiz_li')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^X publishing account$/i }), 'other_x')
     await userEvent.click(screen.getByRole('button', { name: /save brand/i }))
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      plan: expect.objectContaining({ buffer_channels: { instagram: 'abc_1', linkedin: 'acme_li', twitter: 'other_x' } }),
+      plan: expect.objectContaining({
+        buffer_channels: { instagram: 'abc_1', twitter: 'other_x' },
+        postiz_channels: { linkedin: 'postiz_li' },
+      }),
     })))
     listing.mockRestore()
     postiz.mockRestore()

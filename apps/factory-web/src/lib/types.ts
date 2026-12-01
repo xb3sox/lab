@@ -19,6 +19,7 @@ export interface BrandPlan {
   pillars: string[]
   networks: Network[]
   buffer_channels: Partial<Record<Network, string>>
+  postiz_channels?: Partial<Record<Network, string>>
   per_day: number
   mix: Mix
   max_queue: number

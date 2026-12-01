@@ -1388,9 +1388,13 @@ def list_postiz_channels():
     import postiz
 
     try:
-        return postiz.list_channels()
+        channels = postiz.list_channels()
     except postiz.PostizError as exc:
         raise HTTPException(502, str(exc)) from None
+    return [
+        {**channel, "service": postiz.PROVIDER_NETWORKS[channel["service"]]}
+        for channel in channels if channel["service"] in postiz.PROVIDER_NETWORKS
+    ]
 
 
 @app.get("/brands/buffer-channels")
