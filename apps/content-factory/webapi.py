@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+import approval
 import creator_ui
 import dispatch
 from db import WS, query
@@ -34,7 +35,7 @@ _VIDEO_EXT = (".mp4", ".webm", ".mov")
 
 _REVIEW_CONTENT_SQL = """
 select cv.id::text as id, cv.title, cv.script, cv.channel, cv.asset_ids, cv.meta, cv.created_at,
-       b.name as brand
+       b.name as brand, to_jsonb(b) -> 'plan' -> 'postiz_channels' as postiz_channels
   from content_version cv
   left join brand b on b.id = cv.brand_id
  where cv.workspace_id = %s::uuid and """ + awaiting_decision("cv") + """
@@ -229,6 +230,7 @@ def review_queue() -> dict:
             "title": _text(row.get("title"), 200),
             "text": _text(row.get("script")),
             "network": _text(row.get("channel"), 40) or None,
+            "publisher": "postiz" if approval.postiz_channel_id(row) else None,
             "format": "design" if media else (fmt if fmt in ("reel", "text", "design") else "text"),
             "media": media,
             "autopilot": bool(meta.get("autopilot")),

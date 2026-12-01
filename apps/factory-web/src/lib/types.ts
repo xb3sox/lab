@@ -63,6 +63,7 @@ export interface ReviewItem {
   title: string
   text: string
   network: string | null
+  publisher?: 'postiz' | null
   format: 'design' | 'reel' | 'text'
   media: Media | null
   autopilot: boolean
