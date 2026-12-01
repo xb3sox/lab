@@ -2,11 +2,12 @@
 // delete retired ones, then report the latest heartbeat ("exists" is never confused with "up").
 // Run from C:\lab\scripts (node_modules/socket.io-client) with KUMA_URL/KUMA_USER/KUMA_PASS and
 // NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt.
-// Add --postiz after the optional Postiz service has been activated.
+// Use --postiz to reconcile only the Postiz monitor.
 const { io } = require('socket.io-client');
 
 const URL = process.env.KUMA_URL || 'https://kuma.lab.internal';
 const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
+const postizOnly = process.argv.includes('--postiz');
 
 // Only services Kuma can actually reach over core_edge. browserless lives on the isolated
 // core_render network, so a monitor there would be a
@@ -15,7 +16,7 @@ const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 // of real outage. Restarts and recreates finish well inside that, so they stay silent.
 const POLICY = { interval: 60, retryInterval: 60, maxretries: 3, resendInterval: 0 };
 
-const desired = [
+const desired = postizOnly ? [{ name: 'postiz', type: 'http', url: 'http://postiz:5000/' }] : [
   { name: 'vaultwarden', type: 'http', url: 'http://vaultwarden:80' },
   { name: 'n8n', type: 'http', url: 'http://n8n:5678' },
   { name: 'litellm', type: 'http', url: 'http://litellm:4000/health/liveliness' },
@@ -28,11 +29,8 @@ const desired = [
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
   { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
 ];
-if (process.argv.includes('--postiz')) {
-  desired.push({ name: 'postiz', type: 'http', url: 'http://postiz:5000/' });
-}
 // Monitors for removed or unreachable services; deleted if a previous run created them.
-const doomed = ['browserless', 'temporal', 'comfyui', 'vane',
+const doomed = postizOnly ? [] : ['browserless', 'temporal', 'comfyui', 'vane',
   'comfyui-health', 'twenty', 'umami', 'changedetection', 'phoenix'];
 
 const base = (m) => ({
@@ -43,6 +41,7 @@ const base = (m) => ({
   ignoreTls: false,
   upsideDown: false,
   accepted_statuscodes: ['200-299'],
+  conditions: [],
   dns_resolve_type: 'A',
   dns_resolve_server: '1.1.1.1',
   notificationIDList: {},
@@ -56,11 +55,13 @@ function connect() {
     const socket = io(URL, { transports: ['websocket'], reconnection: false, timeout: 10000 });
     const state = { notifications: null, monitors: null, beats: {} };
     socket.on('heartbeatList', (id, beats) => { state.beats[id] = beats || []; });
+    socket.on('heartbeat', (beat) => { state.beats[beat.monitorID] = [beat]; });
     socket.on('notificationList', (l) => { state.notifications = l || []; });
     socket.on('monitorList', (l) => { state.monitors = l && !Array.isArray(l) ? Object.values(l) : (l || []); });
     socket.once('connect_error', reject);
     socket.once('connect', () => {
-      socket.emit('login', { username: process.env.KUMA_USER, password: process.env.KUMA_PASS, token: '' }, (res) => {
+      socket.timeout(10000).emit('login', { username: process.env.KUMA_USER, password: process.env.KUMA_PASS, token: '' }, (error, res) => {
+        if (error) { reject(new Error('Kuma did not acknowledge login')); return; }
         if (!res || !res.ok) { reject(new Error('kuma login failed: ' + (res && res.msg))); return; }
         resolve({ socket, state });
       });
