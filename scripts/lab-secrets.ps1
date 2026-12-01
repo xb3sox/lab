@@ -117,6 +117,7 @@ if ($Mode -eq 'Paths') {
         (Join-Path $lab 'compose\core\.env'),
         (Join-Path $lab 'compose\work\.env'),
         (Join-Path $lab 'compose\apps\content-factory\.env'),
+        (Join-Path $lab 'compose\apps\postiz\.env'),
         (Join-Path $lab 'compose\apps\searxng\.env'),
         (Join-Path $lab 'compose\apps\open-webui\.env'),
         (Join-Path $lab 'config\caddy\auth.caddyfile'),

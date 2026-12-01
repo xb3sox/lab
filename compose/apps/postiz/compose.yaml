@@ -1,0 +1,80 @@
+# Private Temporal dependency approved for Postiz.
+x-hard: &hard
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  postiz:
+    <<: *hard
+    # The prior release used these capabilities for nginx startup.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    image: ghcr.io/gitroomhq/postiz-app:v2.26.1@sha256:7db231e7a04a0ec8a39b37c1d38cfad70d73fee746148cbbecd86d235657ecdf
+    container_name: postiz
+    networks: [edge, data]
+    expose: ["5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      postiz-temporal: {condition: service_healthy}
+    environment:
+      MAIN_URL: https://postiz.lab.internal
+      FRONTEND_URL: https://postiz.lab.internal
+      NEXT_PUBLIC_BACKEND_URL: https://postiz.lab.internal/api
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      DATABASE_URL: ${POSTIZ_DATABASE_URL:?Set POSTIZ_DATABASE_URL}
+      REDIS_URL: ${POSTIZ_REDIS_URL:?Set POSTIZ_REDIS_URL}
+      TEMPORAL_ADDRESS: postiz-temporal:7233
+      JWT_SECRET: ${POSTIZ_JWT_SECRET:?Set POSTIZ_JWT_SECRET}
+      ENCRYPTION_PROVIDER: local
+      ENCRYPTION_KEY: ${POSTIZ_ENCRYPTION_KEY:?Set POSTIZ_ENCRYPTION_KEY}
+      DISABLE_REGISTRATION: ${POSTIZ_DISABLE_REGISTRATION:-true}
+      IS_GENERAL: "true"
+      RUN_CRON: "true"
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      LINKEDIN_CLIENT_ID: ${POSTIZ_LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${POSTIZ_LINKEDIN_CLIENT_SECRET:-}
+      X_API_KEY: ${POSTIZ_X_API_KEY:-}
+      X_API_SECRET: ${POSTIZ_X_API_SECRET:-}
+      FACEBOOK_APP_ID: ${POSTIZ_FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${POSTIZ_FACEBOOK_APP_SECRET:-}
+      TZ: Asia/Riyadh
+    volumes:
+      - D:/lab-data/postiz/config:/config
+      - D:/lab-data/postiz/uploads:/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "const r=require('http').get('http://localhost:5000/',res=>process.exit(res.statusCode<500?0:1));r.on('error',()=>process.exit(1));r.setTimeout(4000,()=>{r.destroy();process.exit(1)})"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  postiz-temporal:
+    <<: *hard
+    image: temporalio/auto-setup:1.29.7@sha256:f14912b699cf73015ad5c4fc18d522d4b014db90e794039214dfb7c022c2644f
+    container_name: postiz-temporal
+    networks: [data]
+    expose: ["7233"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      DBNAME: postiz_temporal
+      VISIBILITY_DBNAME: postiz_temporal_visibility
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: postiz_temporal
+      POSTGRES_PWD: ${POSTIZ_TEMPORAL_DB_PASSWORD:?Set POSTIZ_TEMPORAL_DB_PASSWORD}
+      SKIP_DB_CREATE: "true"
+      ENABLE_ES: "false"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "postiz-temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s

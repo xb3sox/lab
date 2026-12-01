@@ -139,6 +139,13 @@ class ReviewQueue(unittest.TestCase):
         self.assertEqual(draft["format"], "text")
         self.assertIsNone(draft["media"])
 
+    def test_review_discloses_postiz_route_without_disclosing_account_id(self):
+        db = FakeDB(content=[{"id": CV, "channel": "x", "asset_ids": [],
+                              "postiz_channels": {"twitter": "private-account"}}])
+        item = self.run_queue(db)["items"][0]
+        self.assertEqual(item["publisher"], "postiz")
+        self.assertNotIn("private-account", repr(item))
+
     def test_tenant_predicate_and_bound_params(self):
         db = FakeDB(content=[{"id": CV, "title": "", "script": "", "channel": "", "asset_ids": [3],
                               "meta": {}, "created_at": T1, "brand": None}])

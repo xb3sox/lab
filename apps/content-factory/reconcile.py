@@ -55,6 +55,7 @@ from typing import Any
 
 import jobs
 import publisher
+import postiz
 from db import WS, execute, query
 
 # --------------------------------------------------------------------------------------------
@@ -390,7 +391,13 @@ def reconcile_processing(limit: int = DEFAULT_LIMIT) -> dict:
                 counts["unknown"] += 1
                 continue
             try:
-                status = adapter.get_status(provider_id)
+                if provider_id.startswith("postiz:"):
+                    try:
+                        status = postiz.get_status(provider_id.removeprefix("postiz:"), candidate["updated_at"])
+                    except postiz.PostizError as error:
+                        raise publisher.PublishError(str(error)) from None
+                else:
+                    status = adapter.get_status(provider_id)
             except publisher.PublishError as error:
                 if error.unknown:
                     # The provider says the read itself is ambiguous: never guess, never retry

@@ -117,6 +117,7 @@ export const ReviewCard = forwardRef<HTMLElement, ReviewCardProps>(function Revi
               <BrandBadge name={item.brand} accent={accent} className="text-foreground" />
               {item.network && <span aria-hidden="true">·</span>}
               <NetworkBadge network={item.network} />
+              {item.publisher === 'postiz' && <span>via Postiz</span>}
               {!item.media && (
                 <>
                   <span aria-hidden="true">·</span>

@@ -74,7 +74,7 @@ def postable_networks(plan: dict) -> list[str]:
     """Enabled networks autopilot may write for: publishable ones, and, once the brand lists any
     Buffer channel ids, only those with an id (a missing id would fail after approval)."""
     nets = [n for n in plan.get("networks") or [] if n in PUBLISHABLE]
-    channels = plan.get("buffer_channels") or {}
+    channels = (plan.get("buffer_channels") or {}) | (plan.get("postiz_channels") or {})
     if channels:
         nets = [n for n in nets if channels.get(n)]
     return nets

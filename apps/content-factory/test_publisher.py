@@ -961,6 +961,92 @@ class TestHandlePublish(PublisherTestCase):
         self.assertFalse(caught.exception.retryable)
         self.assertEqual(self.fake_db.executes[0][2], ("PublishError: rate limited", False, WS, PUB_ID))
 
+    def test_owner_retry_rejects_telegram_fallback_when_media_urls_are_unavailable(self):
+        self.load_row(publication_row())
+        adapter = publisher.BufferPublisher()
+        self.use_adapter(adapter)
+        with patch.object(publisher, "_adapter_payload", return_value={"media_files": ["image.png"]}), \
+                patch.object(publisher, "dry_run_enabled", return_value=False), \
+                patch.object(publisher, "_public_urls", return_value=[]), \
+                patch.object(publisher.TelegramHandoff, "create_post") as telegram_send, \
+                patch.object(adapter, "create_post") as buffer_send:
+            with self.assertRaisesRegex(publisher.PublishError, "Buffer publishing route changed"):
+                publisher.handle_publish({"publication_id": PUB_ID, "owner_retry": True})
+        telegram_send.assert_not_called()
+        buffer_send.assert_not_called()
+        self.assertEqual(self.fake_db.executes[0][2][1:], (False, WS, PUB_ID))
+
+    def test_approved_postiz_destination_uses_only_postiz(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin-page"}
+        with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                patch.object(publisher.postiz, "create_post", return_value="post1") as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_called_once_with("account1", "linkedin-page", "Post script body", [])
+        self.assertEqual(result["state"], "processing")
+        self.assertEqual(result["provider_id"], "postiz:post1")
+        self.assertEqual(buffer.payloads, [])
+
+    def test_postiz_dry_run_and_duplicate_claim_cannot_submit(self):
+        row = publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"})
+        self.load_row(row)
+        self.use_adapter(publisher.DryRunPublisher())
+        with patch.object(publisher.postiz, "list_channels") as discover, \
+                patch.object(publisher.postiz, "create_post") as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+            self.assertTrue(result["provider_id"].startswith("dryrun:"))
+            self.load_row(row)
+            self.use_adapter(FakePublisher())
+            with patch.object(publisher, "_claim", return_value=None):
+                self.assertIsNone(publisher.handle_publish({"publication_id": PUB_ID}))
+        discover.assert_not_called()
+        send.assert_not_called()
+
+    def test_postiz_uses_only_approved_local_media(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[7], media_files=["approved.png"],
+                                      postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin"}
+        uploaded = {"id": "media1", "path": "/uploads/approved.png"}
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as folder, env(MEDIA_DIR=folder):
+            path = Path(folder).resolve() / "approved.png"
+            path.write_bytes(b"attachment")
+            with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                    patch.object(publisher.postiz, "upload_media", return_value=uploaded) as upload, \
+                    patch.object(publisher.postiz, "create_post", return_value="post1") as send:
+                result = publisher.handle_publish({"publication_id": PUB_ID})
+            upload.assert_called_once_with(path)
+        send.assert_called_once_with("account1", "linkedin", "Post script body", [uploaded])
+        self.assertEqual(result["state"], "processing")
+        self.assertEqual(buffer.payloads, [])
+
+    def test_missing_postiz_attachment_blocks_submission(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[7], media_files=[],
+                                      postiz_channels={"linkedin": "account1"}))
+        self.use_adapter(FakePublisher())
+        with patch.object(publisher.postiz, "create_post") as send, \
+                self.assertRaisesRegex(publisher.PublishError, "approved attachment is unavailable"):
+            publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_not_called()
+
+    def test_postiz_timeout_is_unknown_without_buffer_fallback(self):
+        self.load_row(publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"}))
+        buffer = FakePublisher()
+        self.use_adapter(buffer)
+        account = {"id": "account1", "service": "linkedin"}
+        with patch.object(publisher.postiz, "list_channels", return_value=[account]), \
+                patch.object(publisher.postiz, "create_post", side_effect=publisher.postiz.PostizSubmissionUnknown("Check Postiz")) as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+        send.assert_called_once()
+        self.assertEqual(result["state"], "unknown")
+        self.assertEqual(buffer.payloads, [])
+
     def test_terminal_failure_marks_failed_and_reraises(self):
         self.load_row(publication_row())
         self.use_adapter(FakePublisher(error=publisher.PublishError("bad key", retryable=False)))

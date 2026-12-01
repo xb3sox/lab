@@ -1356,14 +1356,20 @@ def health():
 
 @app.post("/brands")
 def add_brand(b: BrandIn):
+    can_replace_routes = b.plan is None or "postiz_channels" in b.plan.model_fields_set
     with db() as c, c.cursor() as cur:
         cur.execute(
             "insert into brand(name,tone,kit,plan) values(%s,%s,%s::jsonb,%s::jsonb) on conflict (name) do update set "
             "tone=excluded.tone, kit=case when %s then excluded.kit else brand.kit end, "
-            "plan=case when %s then excluded.plan else brand.plan end returning id",
+            "plan=case when %s then excluded.plan else brand.plan end "
+            "where %s or coalesce(brand.plan->'postiz_channels', '{}'::jsonb) = '{}'::jsonb returning id",
             (b.name, b.tone, json.dumps(b.kit.model_dump(exclude_none=True) if b.kit else {}),
-             json.dumps(b.plan.model_dump() if b.plan else {}), b.kit is not None, b.plan is not None))
-        bid = cur.fetchone()[0]
+             json.dumps(b.plan.model_dump() if b.plan else {}), b.kit is not None, b.plan is not None,
+             can_replace_routes))
+        row = cur.fetchone()
+        if row is None:
+            raise HTTPException(409, "Use Brands in the app to edit a plan with Postiz accounts.")
+        bid = row[0]
         c.commit()
     if b.plan is not None and b.plan.autopilot and not b.plan.dry_run:
         # Going live: test-run ideas would otherwise fill the queue limit for up to 7 days.
@@ -1381,6 +1387,22 @@ def list_brands():
         cur.execute("select id,name,tone,kit,plan from brand order by id")
         return [{"id": r[0], "name": r[1], "tone": r[2], "kit": r[3] or {}, "plan": r[4] or {}}
                 for r in cur.fetchall()]
+
+
+@app.get("/brands/postiz-channels")
+def list_postiz_channels():
+    import postiz
+
+    if not postiz.configured():
+        return None
+    try:
+        channels = postiz.list_channels()
+    except postiz.PostizError as exc:
+        raise HTTPException(502, str(exc)) from None
+    return [
+        {**channel, "service": postiz.PROVIDER_NETWORKS[channel["service"]]}
+        for channel in channels if channel["service"] in postiz.PROVIDER_NETWORKS
+    ]
 
 
 @app.get("/brands/buffer-channels")
@@ -1964,6 +1986,8 @@ async def brands_form(request: Request):
             er = e.errors()[0]
             raise ValueError(f"plan: {'.'.join(str(x) for x in er['loc'])}: {er['msg']}")
         add_brand(BrandIn(name=f["name"], tone=f.get("tone", ""), kit=kit, plan=plan))
+    except HTTPException as e:
+        return RedirectResponse("/creator/brands?" + urlencode({"error": e.detail}), status_code=303)
     except (ValueError, TypeError) as e:
         return RedirectResponse("/creator/brands?" + urlencode({"error": str(e)[:200]}), status_code=303)
     return RedirectResponse("/creator/brands?msg=saved", status_code=303)
