@@ -10,9 +10,9 @@ x-hard: &hard
 services:
   postiz:
     <<: *hard
-    # This exact amd64 image previously needed these capabilities for nginx startup.
+    # The prior release used these capabilities for nginx startup.
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
-    image: ghcr.io/gitroomhq/postiz-app:v2.26.0@sha256:875e61ac5d0ac43c3dec78a78a7032dfb03d9a8c6d4936ebb18adb606cc207c5
+    image: ghcr.io/gitroomhq/postiz-app:v2.26.1@sha256:7db231e7a04a0ec8a39b37c1d38cfad70d73fee746148cbbecd86d235657ecdf
     container_name: postiz
     networks: [edge, data]
     expose: ["5000"]
