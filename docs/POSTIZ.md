@@ -4,10 +4,11 @@ The candidate deploys Postiz and its required Temporal runtime without publishin
 
 ## Before activation
 
-- Obtain owner approval for private Temporal. Then add `apps/postiz/compose.yaml` to the lab Compose includes and mount and import `config/caddy/postiz.caddyfile` alongside the existing Caddy snippets. Use the existing owner-managed hosts script to assign `postiz.lab.internal` and add the Postiz health check to Kuma during activation.
+- Obtain owner approval for private Temporal. Then add `apps/postiz/compose.yaml` to the lab Compose includes and mount and import `config/caddy/postiz.caddyfile` alongside the existing Caddy snippets. Use the existing owner-managed hosts script to assign `postiz.lab.internal`.
 - Provision PostgreSQL owner roles `postiz` and `postiz_temporal` with distinct passwords. Create `postiz` owned by `postiz`, plus `postiz_temporal` and `postiz_temporal_visibility` owned by `postiz_temporal`. Temporal initializes its schema in those databases. Use an authenticated administrative session and interactive password entry.
 - Copy the Postiz environment example to the ignored app `.env`. Use a URL-encoded PostgreSQL password in `POSTIZ_DATABASE_URL` and the authenticated core Redis URL with a dedicated unused logical database in `POSTIZ_REDIS_URL`. Generate a random JWT secret and a separate 32-byte base64 encryption key. Store the encryption key in the encrypted backup. Losing it prevents decrypting existing social tokens.
 - Run `lab.ps1 lint` and Compose config validation with the final configuration. Start or recreate live services only with owner authorization. Verify Postiz and Temporal health, internal HTTPS, and the absence of direct host port bindings.
+- Run `node scripts/kuma-monitors.cjs --postiz` with the existing Kuma configuration after Postiz is healthy. If Postiz is retired later, remove its monitor in Kuma.
 
 ## Connect an account
 

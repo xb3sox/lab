@@ -100,6 +100,21 @@ class PostgresApiTest(unittest.TestCase):
         self.assertEqual(listing.status_code, 200, listing.text)
         self.assertNotIn(cid, {row["content_version_id"] for row in listing.json()})
 
+    def test_postiz_discovery_requires_factory_auth_and_filters_unsupported_accounts(self):
+        anonymous = TestClient(app)
+        self.addCleanup(anonymous.close)
+        path = "/brands/postiz-channels"
+        channels = [
+            {"id": "page", "name": "Example page", "service": "linkedin-page"},
+            {"id": "other", "name": "Unsupported", "service": "discord"},
+        ]
+        with patch("postiz.list_channels", return_value=channels) as discover:
+            self.assertEqual(anonymous.get(path).status_code, 401)
+            discover.assert_not_called()
+            response = self.client.get(path)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), [{"id": "page", "name": "Example page", "service": "linkedin"}])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

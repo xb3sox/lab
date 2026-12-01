@@ -2,6 +2,7 @@
 // delete retired ones, then report the latest heartbeat ("exists" is never confused with "up").
 // Run from C:\lab\scripts (node_modules/socket.io-client) with KUMA_URL/KUMA_USER/KUMA_PASS and
 // NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt.
+// Add --postiz after the optional Postiz service has been activated.
 const { io } = require('socket.io-client');
 
 const URL = process.env.KUMA_URL || 'https://kuma.lab.internal';
@@ -27,8 +28,11 @@ const desired = [
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
   { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
 ];
+if (process.argv.includes('--postiz')) {
+  desired.push({ name: 'postiz', type: 'http', url: 'http://postiz:5000/' });
+}
 // Monitors for removed or unreachable services; deleted if a previous run created them.
-const doomed = ['browserless', 'temporal', 'postiz', 'comfyui', 'vane',
+const doomed = ['browserless', 'temporal', 'comfyui', 'vane',
   'comfyui-health', 'twenty', 'umami', 'changedetection', 'phoenix'];
 
 const base = (m) => ({
