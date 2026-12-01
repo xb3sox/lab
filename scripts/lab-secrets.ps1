@@ -124,6 +124,7 @@ if ($Mode -eq 'Paths') {
         (Join-Path $lab 'config\garage\garage.toml'),
         'D:\lab-data\exports\app-basic-auth.txt',
         'D:\lab-data\exports\vault-account.txt',
+        'D:\lab-data\exports\postiz-owner.txt',
         'D:\lab-data\exports\kuma-admin.txt',
         'D:\lab-data\exports\telegram-bot.txt',
         'D:\lab-data\exports\telegram-chat.txt',
