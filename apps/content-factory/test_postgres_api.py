@@ -26,7 +26,8 @@ class PostgresApiTest(unittest.TestCase):
             raise RuntimeError("The API test requires its disposable database")
         with psycopg.connect(dsn) as conn, conn.cursor() as cur:
             # The real migration starts after the legacy brand and asset tables exist.
-            cur.execute("create table brand (id serial primary key, name text not null, plan jsonb)")
+            cur.execute("create table brand (id serial primary key, name text unique not null, "
+                        "tone text, kit jsonb, plan jsonb)")
             cur.execute("create table asset (id serial primary key, file text, status text)")
             ensure_creator_schema(cur)
             seed_workspace(conn)
@@ -114,6 +115,25 @@ class PostgresApiTest(unittest.TestCase):
             response = self.client.get(path)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), [{"id": "page", "name": "Example page", "service": "linkedin"}])
+
+    def test_legacy_brand_save_cannot_erase_postiz_route(self):
+        name = "Postiz protection fixture"
+        account = {"linkedin": "postiz-account"}
+        plan = {"networks": ["linkedin"], "postiz_channels": account}
+        response = self.client.post("/brands", json={"name": name, "plan": plan})
+        self.assertEqual(response.status_code, 200, response.text)
+
+        legacy_plan = {"networks": ["linkedin"], "buffer_channels": {"linkedin": "buffer-account"}}
+        response = self.client.post("/brands", json={"name": name, "plan": legacy_plan})
+        self.assertEqual(response.status_code, 409, response.text)
+        saved = next(brand for brand in self.client.get("/brands").json() if brand["name"] == name)
+        self.assertEqual(saved["plan"]["postiz_channels"], account)
+
+        response = self.client.post("/brands", json={"name": name, "plan": {**legacy_plan, "postiz_channels": {}}})
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = next(brand for brand in self.client.get("/brands").json() if brand["name"] == name)
+        self.assertEqual(saved["plan"]["postiz_channels"], {})
+        self.assertEqual(saved["plan"]["buffer_channels"], {"linkedin": "buffer-account"})
 
 
 if __name__ == "__main__":
