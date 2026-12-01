@@ -16,7 +16,11 @@ const postizOnly = process.argv.includes('--postiz');
 // of real outage. Restarts and recreates finish well inside that, so they stay silent.
 const POLICY = { interval: 60, retryInterval: 60, maxretries: 3, resendInterval: 0 };
 
-const desired = postizOnly ? [{ name: 'postiz', type: 'http', url: 'http://postiz:5000/' }] : [
+const postizMonitor = {
+  name: 'postiz', type: 'http', url: 'http://postiz:5000/api/public/v1/is-connected',
+  accepted_statuscodes: ['401', '403'],
+};
+const desired = postizOnly ? [postizMonitor] : [
   { name: 'vaultwarden', type: 'http', url: 'http://vaultwarden:80' },
   { name: 'n8n', type: 'http', url: 'http://n8n:5678' },
   { name: 'litellm', type: 'http', url: 'http://litellm:4000/health/liveliness' },
@@ -28,6 +32,7 @@ const desired = postizOnly ? [{ name: 'postiz', type: 'http', url: 'http://posti
   { name: 'open-webui', type: 'http', url: 'http://open-webui:8080/health' },
   { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
   { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
+  postizMonitor,
 ];
 // Monitors for removed or unreachable services; deleted if a previous run created them.
 const doomed = postizOnly ? [] : ['browserless', 'temporal', 'comfyui', 'vane',
@@ -96,7 +101,8 @@ const call = (socket, event, ...args) => new Promise((resolve) => {
   for (const want of desired) {
     const cur = existing.get(want.name);
     if (cur) {
-      const drift = Object.entries({ ...POLICY, ...want }).filter(([k, v]) => cur[k] !== v);
+      const drift = Object.entries({ ...POLICY, ...want })
+        .filter(([k, v]) => JSON.stringify(cur[k]) !== JSON.stringify(v));
       if (!drift.length) { console.log(`ok ${want.name}`); continue; }
       const res = await call(socket, 'editMonitor', { ...cur, ...want, ...POLICY });
       if (!res || !res.ok) throw new Error(`edit ${want.name} failed: ${JSON.stringify(res)}`);
