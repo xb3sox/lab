@@ -989,6 +989,21 @@ class TestHandlePublish(PublisherTestCase):
         self.assertEqual(result["provider_id"], "postiz:post1")
         self.assertEqual(buffer.payloads, [])
 
+    def test_postiz_dry_run_and_duplicate_claim_cannot_submit(self):
+        row = publication_row(channel="linkedin", asset_ids=[], postiz_channels={"linkedin": "account1"})
+        self.load_row(row)
+        self.use_adapter(publisher.DryRunPublisher())
+        with patch.object(publisher.postiz, "list_channels") as discover, \
+                patch.object(publisher.postiz, "create_post") as send:
+            result = publisher.handle_publish({"publication_id": PUB_ID})
+            self.assertTrue(result["provider_id"].startswith("dryrun:"))
+            self.load_row(row)
+            self.use_adapter(FakePublisher())
+            with patch.object(publisher, "_claim", return_value=None):
+                self.assertIsNone(publisher.handle_publish({"publication_id": PUB_ID}))
+        discover.assert_not_called()
+        send.assert_not_called()
+
     def test_postiz_uses_only_approved_local_media(self):
         self.load_row(publication_row(channel="linkedin", asset_ids=[7], media_files=["approved.png"],
                                       postiz_channels={"linkedin": "account1"}))
