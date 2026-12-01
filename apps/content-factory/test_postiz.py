@@ -18,7 +18,7 @@ class ChannelDiscoveryTests(unittest.TestCase):
         self.assertEqual(postiz.list_channels(), [{"id": "a", "service": "linkedin", "name": "Example"}])
         connect.assert_called_once_with("postiz", 5000, timeout=5)
         connect.return_value.request.assert_called_once_with(
-            "GET", "/api/public/v1/integrations", headers={"Authorization": "fixture-key"}
+            "GET", "/api/public/v1/integrations", body=None, headers={"Authorization": "fixture-key"}
         )
         connect.return_value.close.assert_called_once()
 
@@ -31,3 +31,40 @@ class ChannelDiscoveryTests(unittest.TestCase):
             postiz.list_channels()
         response.read.assert_not_called()
         connect.return_value.request.assert_called_once()
+
+
+class PublishTests(unittest.TestCase):
+    @patch.dict("os.environ", {"POSTIZ_API_KEY": "fixture-key"})
+    @patch("postiz.http.client.HTTPConnection")
+    def test_submits_one_post_to_one_account(self, connect):
+        response = connect.return_value.getresponse.return_value
+        response.status = 201
+        response.read.return_value = b'[{"postId":"created1","integration":"account1"}]'
+        self.assertEqual(postiz.create_post("account1", "linkedin", "Hello", []), "created1")
+        args, kwargs = connect.return_value.request.call_args
+        self.assertEqual(args, ("POST", "/api/public/v1/posts"))
+        body = json.loads(kwargs["body"])
+        self.assertEqual(body["type"], "now")
+        self.assertEqual(body["posts"], [{
+            "integration": {"id": "account1"},
+            "settings": {"__type": "linkedin"},
+            "value": [{"content": "Hello", "image": []}],
+        }])
+        connect.return_value.request.assert_called_once()
+
+    @patch.dict("os.environ", {"POSTIZ_API_KEY": "fixture-key"})
+    @patch("postiz.http.client.HTTPConnection")
+    def test_uncertain_submission_is_never_reissued(self, connect):
+        connect.return_value.getresponse.side_effect = TimeoutError("private fixture")
+        with self.assertRaisesRegex(postiz.PostizSubmissionUnknown, "Check Postiz"):
+            postiz.create_post("account1", "linkedin", "Hello", [])
+        connect.return_value.request.assert_called_once()
+
+    @patch.dict("os.environ", {"POSTIZ_API_KEY": "fixture-key"})
+    @patch("postiz.http.client.HTTPConnection")
+    def test_wrong_integration_in_response_is_unknown(self, connect):
+        response = connect.return_value.getresponse.return_value
+        response.status = 201
+        response.read.return_value = b'[{"postId":"created1","integration":"other-account"}]'
+        with self.assertRaises(postiz.PostizSubmissionUnknown):
+            postiz.create_post("account1", "linkedin", "Hello", [])
