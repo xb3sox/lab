@@ -13,10 +13,19 @@ Postiz and its private Temporal runtime have no published host ports. They reuse
 
 ## Connect an account
 
-1. The owner creates the first Postiz account during a controlled setup window with registration open, then disables registration. Create one workspace API key and set `POSTIZ_API_KEY` in the ignored content-factory environment.
-2. For each chosen network, the owner configures the relevant app credentials and registers the provider-specific callback under `https://postiz.lab.internal/integrations/social/`. Complete consent in Postiz from a browser on the tailnet. If the provider requires a public endpoint, keep that account on Buffer.
-3. Open **Brands → Channels**, click **Connect in Postiz**, then return and click **Refresh Postiz accounts**. Choose a provider and account for each network and save. Changing a Postiz destination requires fresh approval for previously approved content.
+The deployed workspace key is already configured. For a fresh install, create the owner account, close registration, and set `POSTIZ_API_KEY` in the ignored content-factory environment.
 
-Postiz can upload approved local attachments for supported accounts. Instagram stays on the existing Buffer route because its media fetch needs a reachable URL. Reels keep the existing Telegram handoff. If a Postiz submission shows as unknown, check Postiz before sending again.
+1. Create or select a provider developer app. Register the callback below and save its credential pair in the ignored `compose/apps/postiz/.env`. Keep the values out of chat and Git.
+2. After the approved Postiz recreate, open **Brands → Channels → Connect in Postiz**. Add the channel and finish provider consent from a browser on the tailnet. If the provider refuses the private callback, use Buffer for that account.
+3. In Brands, select **Refresh Postiz accounts**, choose the account for that network, and save. Changing the destination requires fresh approval for previously approved content.
+
+| Provider | Callback | Variables |
+| --- | --- | --- |
+| [LinkedIn](https://docs.postiz.com/self-host/providers/linkedin) | `https://postiz.lab.internal/integrations/social/linkedin` | `POSTIZ_LINKEDIN_CLIENT_ID`, `POSTIZ_LINKEDIN_CLIENT_SECRET` |
+| [LinkedIn Page](https://docs.postiz.com/self-host/providers/linkedin-page) | `https://postiz.lab.internal/integrations/social/linkedin-page` | Same LinkedIn pair |
+| [X](https://docs.postiz.com/self-host/providers/x-twitter) | `https://postiz.lab.internal/integrations/social/x` | `POSTIZ_X_API_KEY`, `POSTIZ_X_API_SECRET` |
+| [Facebook Page](https://docs.postiz.com/self-host/providers/facebook) | `https://postiz.lab.internal/integrations/social/facebook` | `POSTIZ_FACEBOOK_APP_ID`, `POSTIZ_FACEBOOK_APP_SECRET` |
+
+Postiz can upload approved local attachments for supported accounts. Instagram stays on Buffer because its media fetch needs a reachable URL. Use the existing Buffer route for reels so they reach Telegram handoff. If a Postiz submission shows as unknown, check Postiz before sending again.
 
 [Postiz Compose](https://docs.postiz.com/self-host/installation/docker-compose) · [Configuration](https://docs.postiz.com/self-host/configuration/reference) · [LinkedIn](https://docs.postiz.com/self-host/providers/linkedin) · [X](https://docs.postiz.com/self-host/providers/x-twitter)
