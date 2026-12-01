@@ -26,6 +26,7 @@ $capAllow = @{
     'caddy'       = @('NET_BIND_SERVICE')
     'postgres'    = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'redis'       = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
+    'postiz'      = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
 }
 # Network isolation: these services may sit on exactly one network.
