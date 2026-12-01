@@ -48,7 +48,7 @@ services:
       - D:/lab-data/postiz/config:/config
       - D:/lab-data/postiz/uploads:/uploads
     healthcheck:
-      test: ["CMD", "node", "-e", "const r=require('http').get('http://localhost:5000/',res=>process.exit(res.statusCode<500?0:1));r.on('error',()=>process.exit(1));r.setTimeout(4000,()=>{r.destroy();process.exit(1)})"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5000/api/public/v1/is-connected',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit([401,403].includes(r.status)?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -71,6 +71,8 @@ services:
       POSTGRES_USER: postiz_temporal
       POSTGRES_PWD: ${POSTIZ_TEMPORAL_DB_PASSWORD:?Set POSTIZ_TEMPORAL_DB_PASSWORD}
       SKIP_DB_CREATE: "true"
+      # Reserve the limited Text search attributes for Postiz's own fields.
+      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: "true"
       ENABLE_ES: "false"
     healthcheck:
       test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "postiz-temporal:7233"]
