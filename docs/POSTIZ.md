@@ -4,7 +4,7 @@ Postiz and its private Temporal runtime have no published host ports. They reuse
 
 ## Before activation
 
-- The owner runs `scripts/admin/hosts-admin.ps1` as administrator. The existing Caddy lab login protects the Postiz site during first-run registration.
+- The owner runs `scripts/admin/hosts-admin.ps1` as administrator. For a fresh install, temporarily add the existing Caddy lab login before opening first-run registration. Remove that gate once the owner account exists and registration is closed. The deployed site uses Postiz's own sign-in.
 - Provision fresh PostgreSQL databases and owner roles `postiz` and `postiz_temporal` with distinct passwords. Create `postiz` owned by `postiz`, plus `postiz_temporal` and `postiz_temporal_visibility` owned by `postiz_temporal`. Temporal initializes its schema in those databases. Use an authenticated administrative session and interactive password entry. Keep any historical Postiz database or Temporal backup offline to avoid restoring old scheduled posts.
 - Copy the Postiz environment example to the ignored app `.env`. Use a URL-encoded PostgreSQL password in `POSTIZ_DATABASE_URL` and the authenticated core Redis URL with a dedicated unused logical database in `POSTIZ_REDIS_URL`. Generate a random JWT secret and a separate 32-byte base64 encryption key. Store the encryption key in the encrypted backup. Losing it prevents decrypting existing social tokens.
 - Scan the final pinned Postiz and Temporal images before activation. Review critical findings with fixes available and update the pins when a compatible patched image is available.
