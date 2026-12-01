@@ -85,7 +85,7 @@ foreach ($v in $vols) {
 #    For open-webui only webui.db (+ uploads/vector_db) matters.
 foreach ($dir in @('D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
         'D:\lab-data\media\content-factory', 'D:\lab-data\open-webui',
-        'D:\lab-data\searxng')) {
+        'D:\lab-data\searxng', 'D:\lab-data\postiz\uploads')) {
     if (Test-Path $dir) {
         $leaf = Split-Path $dir -Leaf
         $name = "dir-$leaf-$stamp.tar.gz"
