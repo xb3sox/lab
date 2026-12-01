@@ -56,7 +56,7 @@ services:
 
   postiz-temporal:
     <<: *hard
-    image: temporalio/auto-setup:1.28.1@sha256:607d68caa111338d754771efb876c92dfcdae06d056e4530bb31cd0f37406e6a
+    image: temporalio/auto-setup:1.29.7@sha256:f14912b699cf73015ad5c4fc18d522d4b014db90e794039214dfb7c022c2644f
     container_name: postiz-temporal
     networks: [data]
     expose: ["7233"]
