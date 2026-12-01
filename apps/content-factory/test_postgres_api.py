@@ -12,10 +12,12 @@ if os.environ.get("LAB_DISPOSABLE_API_TEST") != "1":
 import psycopg
 from fastapi.testclient import TestClient
 
+import postiz
+import publisher
+import reconcile
 from creator_schema import ensure_creator_schema, seed_workspace
 from db import WS, execute, query
 from main import app
-import publisher
 
 
 class PostgresApiTest(unittest.TestCase):
@@ -69,16 +71,19 @@ class PostgresApiTest(unittest.TestCase):
         self.assertEqual(query(WS, "select id from publication where workspace_id = %s and content_version_id = %s",
                                (WS, cid)), [])
 
-    def test_changed_postiz_destination_cannot_send_a_queued_approval(self):
-        cid = self.create_content("Postiz route fixture")
+    def schedule_postiz_fixture(self, name):
+        cid = self.create_content(name)
         brand = query(WS, "insert into brand(name, plan) values (%s, %s::jsonb) returning id",
-                      ("Postiz fixture", '{"postiz_channels":{"linkedin":"old-account"}}'))[0]["id"]
+                      (name, '{"postiz_channels":{"linkedin":"approved-account"}}'))[0]["id"]
         execute(WS, "update content_version set brand_id = %s where workspace_id = %s and id = %s",
                 (brand, WS, cid))
         self.approve(cid)
         scheduled = self.client.post(f"/creator/schedule/{cid}", json={})
         self.assertEqual(scheduled.status_code, 200, scheduled.text)
-        publication_id = scheduled.json()["publication_id"]
+        return brand, scheduled.json()["publication_id"]
+
+    def test_changed_postiz_destination_cannot_send_a_queued_approval(self):
+        brand, publication_id = self.schedule_postiz_fixture("Postiz route fixture")
         execute(WS, "update brand set plan = %s::jsonb where id = %s",
                 ('{"postiz_channels":{"linkedin":"different-account"}}', brand))
 
@@ -89,6 +94,28 @@ class PostgresApiTest(unittest.TestCase):
         row = query(WS, "select state, provider_id from publication where workspace_id = %s and id = %s",
                     (WS, publication_id))[0]
         self.assertEqual(row, {"state": "failed", "provider_id": None})
+
+    def test_postiz_publication_is_claimed_once_and_confirmed_by_readback(self):
+        _, publication_id = self.schedule_postiz_fixture("Postiz delivery fixture")
+        account = {"id": "approved-account", "service": "linkedin"}
+        with patch.dict(os.environ, {"PUBLISH_DRY_RUN": "0"}), \
+                patch.object(postiz, "list_channels", return_value=[account]), \
+                patch.object(postiz, "create_post", return_value="postiz-fixture-id") as send, \
+                patch.object(postiz, "get_status", return_value="published") as status, \
+                patch.object(publisher.BufferPublisher, "create_post") as buffer:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: publisher.handle_publish({"publication_id": publication_id}), range(2)))
+            send.assert_called_once_with("approved-account", "linkedin", "Fixture", [])
+            buffer.assert_not_called()
+            prefixed_id = "postiz:postiz-fixture-id"
+            sql = "select state, provider_id from publication where workspace_id = %s and id = %s"
+            self.assertEqual(query(WS, sql, (WS, publication_id))[0],
+                             {"state": "processing", "provider_id": prefixed_id})
+            self.assertEqual(reconcile.reconcile_processing()["confirmed"], 1)
+            status.assert_called_once()
+            self.assertEqual(status.call_args.args[0], "postiz-fixture-id")
+            self.assertEqual(query(WS, sql, (WS, publication_id))[0],
+                             {"state": "confirmed", "provider_id": prefixed_id})
 
     def test_foreign_workspace_cannot_be_read_or_scheduled(self):
         tenant, cid = str(uuid4()), str(uuid4())
