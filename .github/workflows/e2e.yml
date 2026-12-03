@@ -4,11 +4,12 @@ name: e2e
 # (*.lab.internal) and the Android suite needs an emulator, so real runs stay on the lab host:
 #   C:\lab\scripts\e2e.ps1 -All            (verify + web + desktop + report)
 #   C:\lab\scripts\e2e.ps1 -Android        (opt-in, needs a bootable device)
-# The repo now has a private remote (xb3sox/lab) and CI runs on push/PR; the lab-only
+# The repo now has a private remote (xb3sox/lab) and CI runs on ready PRs to main or manually; the lab-only
 # suites (web against *.lab.internal, Android) still run on the host, never in Actions.
 on:
-  push:
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
 
 env:
@@ -16,6 +17,14 @@ env:
 
 jobs:
   config:
+    # Skip drafts and title/body edits without using a runner.
+    if: >-
+      ${{ github.event_name != 'pull_request' ||
+          (!github.event.pull_request.draft &&
+           (github.event.action != 'edited' || github.event.changes.base.ref.from != '')) }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
