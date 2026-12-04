@@ -30,6 +30,8 @@ Re-verify, never trust prose.
   `claude`/`codex mcp add`), checked by `lab.ps1 test agents`. Skill packs: `npx skills add`. Lab skills are
   links, never copies. No second driver for a surface; `enabled:false` removes a server. Keys stay `${VAR}`.
 - **One tool per job.** No second workflow engine, vector DB, publisher or runner. Do not re-architect.
+  Recorded exceptions (owner, 2026-12-05): Postiz + Buffer split publishing by network (table below);
+  `postiz-temporal` is Postiz-internal, never a lab scheduler.
 - **`browserless` must run**: RAG ingestion renders through it.
 - **Canary** (`canary-push.ps1`) gates on the Docker engine + the six `core` containers, not just host
   reachability: Kuma lives in Docker, so a dead engine must still alert from outside.
@@ -44,9 +46,16 @@ Re-verify, never trust prose.
 ## Spend and publishing
 
 - Nothing spends or publishes without an explicit human "yes" in the conversation.
-- Publishing is LIVE: `PUBLISH_DRY_RUN=0`, Buffer (LinkedIn, X, Instagram). Media posts go to the owner's
-  Telegram (`telegram:<id>`) unless the owner sets `PUBLISH_MEDIA_VIA=r2` (images/carousels via a public
-  R2 bucket to Buffer; reels always stay on Telegram). Owner decision, 2026-11-29. Every post needs human approval at `/review`. Metricool = read-only analytics.
+- Publishing is LIVE: `PUBLISH_DRY_RUN=0`. Every post needs human approval at `/review`. Metricool = read-only analytics.
+
+  | Network | Route | Note |
+  |---|---|---|
+  | LinkedIn, X, Facebook | Postiz | chosen per brand in Brands → Channels (`postiz_channel_id`) |
+  | Instagram | Buffer | Postiz needs a reachable media URL |
+  | Reels, media posts | Telegram handoff (`telegram:<id>`) | owner taps Share; `PUBLISH_MEDIA_VIA=r2` sends images/carousels via R2 to Buffer, reels stay on Telegram |
+
+  A Postiz submission never falls back to Buffer or Telegram; "unknown" = check Postiz before resending.
+  Owner decisions 2026-11-29 (Buffer/Telegram) and 2026-12-05 (Postiz split).
 - **Stop publishing:** `PUBLISH_DRY_RUN=1` in `compose/apps/content-factory/.env`, recreate content-factory.
 - **Emergency stop:** `lab.ps1 stop apps` then `lab.ps1 stop work` (core stays up). `down` is not the stop.
 - Paid keys stay out of `.env` (encrypted archive only). Before any paid lane: add a `litellm` DB +
