@@ -9,41 +9,6 @@ x-hard: &hard
     options: {max-size: "10m", max-file: "3"}
 
 services:
-  ollama:
-    <<: *hard
-    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
-    container_name: ollama
-    # Bounded so a model load cannot take the desktop with it (host has 32 GB, WSL VM 20 GB).
-    # Generous enough for a 4B model + KV cache; raise deliberately, never remove.
-    mem_limit: 10g
-    memswap_limit: 10g
-    cpus: 6
-    pids_limit: 512
-    environment:
-      OLLAMA_HOST: 0.0.0.0:11434
-      OLLAMA_KEEP_ALIVE: 5m
-      OLLAMA_NUM_PARALLEL: "1"
-      OLLAMA_MAX_LOADED_MODELS: "1"
-      OLLAMA_CONTEXT_LENGTH: "4096"
-      OLLAMA_FLASH_ATTENTION: "1"
-      OLLAMA_KV_CACHE_TYPE: "q8_0"
-      # SWAY browser extension calls Ollama directly from its service worker.
-      OLLAMA_ORIGINS: "chrome-extension://*"
-    # Localhost only — not exposed to the LAN/tailnet.
-    ports: ["127.0.0.1:11434:11434"]
-    volumes:
-      - D:/lab-data/models/ollama:/root/.ollama
-    # core_data is internal (no internet); ollama needs outbound for model pulls.
-    # edge only: keeps AI services off the DB network.
-    networks: [edge]
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
   litellm:
     <<: *hard
     image: ghcr.io/berriai/litellm@sha256:11175975a3093e05e92faee2fe2fe3412a3ae2fcaa849eb0fe25d5f0d8bcb2e9
@@ -56,23 +21,9 @@ services:
       ZAI_API_KEY: ${ZAI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OLLAMA_API_BASE: http://ollama:11434
     volumes:
       - ../../config/litellm/config.yaml:/app/config.yaml:ro
     networks: [edge]
-    depends_on: [ollama]
-
-  # Playwright-driven headless Chromium, driven by n8n for post-publish verification.
-  # No UI, no Caddy block: reachable only from core_render at http://browserless:3000 (content-factory is the only client).
-  browserless:
-    <<: *hard
-    image: ghcr.io/browserless/chromium:v2.63.1@sha256:a79e03601b98ca7dc69bb518e7ffec9bbc7e368cde9b28d793a0c81e3193c0bb
-    container_name: browserless
-    environment:
-      TIMEOUT: "60000"
-      CONCURRENT_TIMEOUT: "60000"
-    shm_size: "1g"
-    networks: [render]
 
   n8n:
     <<: *hard
@@ -96,8 +47,9 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
       CF_API_TOKEN: ${CF_API_TOKEN}
       VERIFY_WEBHOOK_KEY: ${VERIFY_WEBHOOK_KEY}
-      # n8n 2.0 flips this default to true, which blocks $env in expressions; both workflows
-      # read CF_API_TOKEN / TELEGRAM_* / VERIFY_WEBHOOK_KEY through expressions. Keeping it false
+      # CF_API_TOKEN and VERIFY_WEBHOOK_KEY are unused since content-factory left (2026-12-05); drop them
+      # with the next planned n8n recreate. n8n 2.0 flips this default to true, which blocks $env in
+      # expressions; the error-handler reads TELEGRAM_* through expressions. Keeping it false
       # preserves 1.x behaviour (single-user instance, no untrusted workflow authors).
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       GENERIC_TIMEZONE: Asia/Riyadh

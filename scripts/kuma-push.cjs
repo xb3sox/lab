@@ -2,7 +2,7 @@
 // capability URLs to a protected file for the scheduled watchdogs. Idempotent: a monitor is found by
 // name and reused, never duplicated. No token is ever printed.
 //
-// Why push: the worker-freshness and backup-freshness checks run on the Windows host, not inside the
+// Why push: the backup-freshness check runs on the Windows host, not inside the
 // Kuma container, and a push monitor is the only Kuma type where the host reports the result.
 //
 // Env (KUMA_USER/KUMA_PASS fall back to D:\lab-data\exports\kuma-admin.txt):
@@ -28,15 +28,8 @@ const ADMIN_FILE = process.env.KUMA_ADMIN_FILE || 'D:\\lab-data\\exports\\kuma-a
 const VERIFY = process.argv.includes('--verify');
 
 // interval = how long Kuma waits for the next push before flagging DOWN; it is deliberately ~2x the
-// scheduled-script cadence (5 min worker, 15 min backup) so one skipped task run is not an alert.
+// scheduled-script cadence (15 min backup) so one skipped task run is not an alert.
 const DESIRED = [
-  {
-    name: 'factory-worker',
-    interval: 600,
-    retryInterval: 300,
-    description: 'content-factory worker freshness: /health ok=true, worker.alive=true, ' +
-      'worker.last_beat_age_s<60 (scripts/worker-watchdog.ps1, lab.ps1 tick, every 5 min)',
-  },
   {
     name: 'backup-freshness',
     interval: 3600,

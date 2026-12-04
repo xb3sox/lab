@@ -36,14 +36,13 @@ $counts = [ordered]@{
     stamp    = $stamp
     captured = (Get-Date).ToString('u')
     dbs      = ((docker exec postgres psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1") -join ',').Trim()
-    chunks   = ((docker exec postgres psql -U postgres -d factory -tAc "select count(*) from rag_chunks") -join '').Trim()
-    sources  = ((docker exec postgres psql -U postgres -d factory -tAc "select count(*) from rag_sources") -join '').Trim()
     workflows = ((docker exec postgres psql -U n8n -d n8n -tAc "select count(*) from workflow_entity") -join '').Trim()
-    vector   = ((docker exec postgres psql -U postgres -d factory -tAc "select extversion from pg_extension where extname='vector'") -join '').Trim()
+    orgs     = (('select count(*) from "Organization";' | docker exec -i postgres psql -U postgres -d postiz -tA) -join '').Trim()
+    channels = (('select count(*) from "Integration";' | docker exec -i postgres psql -U postgres -d postiz -tA) -join '').Trim()
 }
 $countsFile = Join-Path $out "counts-$stamp.json"
 $counts | ConvertTo-Json | Set-Content -LiteralPath $countsFile -Encoding utf8
-Write-Host "counts -> $countsFile (dbs=$($counts.dbs) chunks=$($counts.chunks) sources=$($counts.sources) workflows=$($counts.workflows))"
+Write-Host "counts -> $countsFile (dbs=$($counts.dbs) workflows=$($counts.workflows) orgs=$($counts.orgs) channels=$($counts.channels))"
 
 # 2. consistent SQLite copies. A live SQLite file tarred mid-write is a torn copy: copy the
 #    db + wal + shm together in a throwaway container, VACUUM INTO one file, verify integrity,
@@ -52,8 +51,7 @@ $sqliteDir = Join-Path $out "_sqlite-$stamp"
 New-Item -ItemType Directory -Force -Path $sqliteDir | Out-Null
 $sqliteTargets = @(
     @{ Src = 'core_kumadata';     Db = 'kuma.db';     Out = 'kuma.db' },
-    @{ Src = 'core_vaultdata';    Db = 'db.sqlite3';  Out = 'vaultwarden-db.sqlite3' },
-    @{ Src = 'D:/lab-data/open-webui'; Db = 'webui.db'; Out = 'open-webui.db' }
+    @{ Src = 'core_vaultdata';    Db = 'db.sqlite3';  Out = 'vaultwarden-db.sqlite3' }
 )
 foreach ($t in $sqliteTargets) {
     $mount = if ($t.Src -like 'D:/*') { "$($t.Src):/data:ro" } else { "$($t.Src):/data:ro" }
@@ -78,26 +76,19 @@ foreach ($v in $vols) {
     Write-Host "vol -> $out\$name ($([math]::Round((Get-Item "$out\$name").Length/1KB)) KB)"
 }
 
-# 4. host directories that are not Docker volumes.
-#    Two caches are excluded on purpose (both re-downloadable, both were most of the staging size):
-#    D:\lab-data\whisper (ggml-small.bin, 465 MB) and D:\lab-data\open-webui\cache (embedding
-#    models, 888 MB - also the dir that made the nightly tar fail with "Cannot stat" mid-write).
-#    For open-webui only webui.db (+ uploads/vector_db) matters.
-foreach ($dir in @('D:\lab-data\objects\data', 'D:\lab-data\objects\meta',
-        'D:\lab-data\media\content-factory', 'D:\lab-data\open-webui',
-        'D:\lab-data\searxng', 'D:\lab-data\postiz\uploads')) {
+# 4. host directories that are not Docker volumes. Retired apps live in D:\lab-data\archive
+#    (not backed up nightly; their final copies are already there).
+foreach ($dir in @('D:\lab-data\searxng', 'D:\lab-data\postiz\uploads')) {
     if (Test-Path $dir) {
         $leaf = Split-Path $dir -Leaf
         $name = "dir-$leaf-$stamp.tar.gz"
-        $exclude = @()
-        if ($leaf -eq 'open-webui') { $exclude = @('--exclude', 'open-webui/cache') }
-        & "$env:SystemRoot\System32\tar.exe" -czf "$out\$name" @exclude -C (Split-Path $dir -Parent) $leaf
+        & "$env:SystemRoot\System32\tar.exe" -czf "$out\$name" -C (Split-Path $dir -Parent) $leaf
         Assert-Exit "tar $dir"
         Write-Host "dir -> $out\$name"
     }
 }
 
-# 5. encrypted secrets archive (gitignored .env files, caddy hashes, garage rpc secret,
+# 5. encrypted secrets archive (gitignored .env files, caddy hashes,
 #    operator credentials). Encrypted with the restic repository password; the password
 #    file itself is never inside it. See docs/RUNBOOK.md -> Recovery.
 $secrets = Join-Path $out "secrets-$stamp.tar.gz.aes"

@@ -29,7 +29,7 @@ param(
     # Every monitor (Kuma) runs inside Docker, so engine death is invisible from inside. Gate the
     # heartbeat on the engine + the always-on core project, and report a failure to healthchecks
     # instead of a ping, so "Docker Desktop silently died" alerts from outside the host.
-    [int]$MinCoreContainers = 6,
+    [int]$MinCoreContainers = 5,
     [switch]$SkipStackCheck,
     [switch]$DryRun
 )
@@ -53,8 +53,8 @@ if (-not $SkipStackCheck) {
         $sv = & docker version --format '{{.Server.Version}}' 2>$null
         if (-not $sv) { $why = 'docker engine unreachable' }
         else {
-            # The six always-on core services (compose\core\compose.yaml), counted by container name.
-            $coreNames = 'caddy', 'postgres', 'redis', 'uptime-kuma', 'vaultwarden', 'garage'
+            # The five always-on core services (compose\core\compose.yaml), counted by container name.
+            $coreNames = 'caddy', 'postgres', 'redis', 'uptime-kuma', 'vaultwarden'
             $core = @(& docker ps --format '{{.Names}}' 2>$null | Where-Object { $coreNames -contains $_ }).Count
             if ($core -lt $MinCoreContainers) { $why = "only $core/$MinCoreContainers core containers running (engine up, stack down)" }
         }

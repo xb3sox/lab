@@ -3,7 +3,7 @@
 #
 #   - apps/<name>/compose.yaml
 #
-# No `name:` and no `networks:` block here: the root file owns both (edge, data, render).
+# No `name:` and no `networks:` block here: the root file owns both (edge, data).
 # A named volume must carry an explicit `name: apps_<vol>` so it survives any project rename.
 
 services:

@@ -1,20 +1,4 @@
 model_list:
-  # cheap local tier
-  - model_name: local
-    litellm_params:
-      model: ollama/qwen3.5:4b
-      api_base: http://ollama:11434
-
-  - model_name: local-fast
-    litellm_params:
-      model: ollama/qwen3:4b-instruct-2507-q4_K_M
-      api_base: http://ollama:11434
-
-  - model_name: local-tiny
-    litellm_params:
-      model: ollama/qwen2.5:0.5b
-      api_base: http://ollama:11434
-
   # cloud tiers
   - model_name: deepseek-chat
     litellm_params:
@@ -60,7 +44,7 @@ model_list:
       api_base: https://api.z.ai/api/paas/v4
       api_key: os.environ/ZAI_API_KEY
 
-  # role aliases used by content-factory autopilot (AUTOPILOT_MODEL / AUTOPILOT_JUDGE_MODEL)
+  # role aliases for n8n workflows: writer drafts, judge scores
   - model_name: writer
     litellm_params:
       model: openai/glm-4.7-flash
@@ -72,20 +56,14 @@ model_list:
       model: groq/openai/gpt-oss-120b
       api_key: os.environ/GROQ_API_KEY
 
-  - model_name: embed
-    litellm_params:
-      model: ollama/qwen3-embedding:0.6b
-      api_base: http://ollama:11434
-
 router_settings:
   fallbacks:
     - deepseek-chat: [gemini-flash]
     - deepseek-reasoner: [gemini-pro]
-    - local: [gemini-flash]
-    - writer: [openrouter-free, local-fast]
-    - judge: [zai-flash, local-fast]
-    - zai-flash: [openrouter-free, local-fast]
-    - groq-oss: [local-fast]
+    - writer: [openrouter-free, gemini-flash]
+    - judge: [zai-flash, gemini-flash]
+    - zai-flash: [openrouter-free, gemini-flash]
+    - groq-oss: [zai-flash]
 
 litellm_settings:
   drop_params: true

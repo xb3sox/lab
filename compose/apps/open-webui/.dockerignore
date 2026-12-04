@@ -1,4 +1,0 @@
-# The build context is this directory only: the Dockerfile fetches the release tarball itself.
-# Keep the context tiny (the extracted source and tarball are working artifacts, not build inputs).
-*.tar.gz
-ext/

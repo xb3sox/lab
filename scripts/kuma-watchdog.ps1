@@ -58,10 +58,9 @@ $edgeSites = [ordered]@{
   'kuma.lab.internal'    = 302
   'vault.lab.internal'   = 200   # / only: 401/407 is normal for /admin
   'n8n.lab.internal'     = 401
-  'factory.lab.internal' = 401
   'llm.lab.internal'     = 401
   'search.lab.internal'  = 200
-  'chat.lab.internal'    = 200
+  'postiz.lab.internal'  = 307
 }
 # Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json) - expected, not an outage.
 $tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'

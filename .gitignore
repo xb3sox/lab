@@ -16,7 +16,7 @@ __pycache__/
 *.pyc
 .DS_Store
 
-# garage rpc secret
+# garage rpc secret (garage retired 2026-12-05; the file stays on disk, never commit it)
 config/garage/garage.toml
 config/caddy/auth.caddyfile
 

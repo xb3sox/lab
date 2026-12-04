@@ -5,12 +5,10 @@
 # Steps (see docs/RUNBOOK.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
 #   b. every compose project renders: core, work, apps (tenants are included)
-#   c. at least 15 containers and none unhealthy
-#   d. n8n drift, read-only SQL: 3 active workflows and error routing points at error-handler
-#   e. 8 live vhosts answer through Caddy (all Caddy sites, open-webui included)
-#   f. content-factory auth: /rag/stats needs x-api-key, and ?token= stays refused
-#   g. RAG similarity floor: an unrelated query returns no hits
-#   h. newest pg dump is fresh (< 26 h) and non-empty (> 1 KB)
+#   c. at least 10 containers and none unhealthy
+#   d. n8n drift, read-only SQL: every active workflow except error-handler routes errors to it
+#   e. 7 live vhosts answer through Caddy (all Caddy sites)
+#   f. newest pg dump is fresh (< 26 h) and non-empty (> 1 KB)
 # Run: pwsh -File C:\lab\scripts\selftest.ps1            (full gate)
 #      pwsh -File C:\lab\scripts\selftest.ps1 -SkipLive  (offline half: what .githooks/pre-push runs)
 param([switch]$SkipLive)
@@ -51,15 +49,6 @@ function Probe([string]$vhost, [string]$path, [string[]]$headers, [string]$want)
     return "$vhost$label=$code (want $want)"
 }
 
-# API_TOKEN from the untracked env file; used in request headers only, never written to output.
-function ApiToken {
-    $f = Join-Path $repo 'compose\apps\content-factory\.env'
-    if (-not (Test-Path $f)) { return $null }
-    $line = Get-Content $f | Where-Object { $_ -match '^\s*API_TOKEN\s*=' } | Select-Object -First 1
-    if (-not $line) { return $null }
-    return ($line -replace '^\s*API_TOKEN\s*=', '').Trim().Trim('"').Trim("'")
-}
-
 # ---- a. compiled invariants -----------------------------------------------------------------
 Step 'lint (compiled invariants)' {
     $out = & pwsh -NoProfile -File (Join-Path $repo 'scripts\lint.ps1') 2>&1
@@ -74,11 +63,6 @@ Step 'compose render (project lab)' {
     return $null
 }
 
-Step 'Content Factory API SQL (disposable Postgres)' {
-    & (Join-Path $PSScriptRoot 'test-postgres-api.ps1') | Out-Host
-    return $null
-}
-
 # ---- c. container count and health ---------------------------------------------------------
 # Parked services are declared in config/lab-tier.json (on-demand policy). A parked service is not
 # an outage; it lowers the expected floor and flips its vhost expectation to 502 below.
@@ -90,7 +74,7 @@ if (Test-Path $tierPath) {
         $parked = @($tier.parked)
     } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
 }
-$minContainers = 15 - $parked.Count   # 15 services in project lab
+$minContainers = 10 - $parked.Count   # 10 services in project lab
 Step 'containers / none unhealthy' {
     $labRunning = @(docker ps --filter 'label=com.docker.compose.project=lab' -q)
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
@@ -106,38 +90,34 @@ Step 'containers / none unhealthy' {
 # ---- d. n8n drift, read-only ---------------------------------------------------------------
 # SQL only: n8n-sync.ps1 imports and restarts n8n, so the gate must never call it. error-handler is
 # the reporting target, so it has no settings.errorWorkflow of its own (it cannot report its own
-# failure); rag-daily and verify-live must point at its id.
-Step 'n8n drift (3 active, error routing)' {
+# failure); every other active workflow must point at its id.
+Step 'n8n drift (error-handler active, error routing)' {
     $sql = "select name || '|' || coalesce(settings->>'errorWorkflow','') || '|' || id from workflow_entity where active = true order by name"
     $lines = @(docker exec postgres psql -U n8n -d n8n -tAc $sql 2>&1 | Where-Object { $_ -match '\|' })
-    if ($lines.Count -ne 3) { return "expected 3 active workflows, found $($lines.Count)" }
     $rows = @{}
     foreach ($line in $lines) {
         $p = $line -split '\|'
         if ($p.Count -lt 3) { return "cannot parse row: $line" }
         $rows[$p[0]] = @{ Error = $p[1]; Id = $p[2] }
     }
-    foreach ($w in @('error-handler', 'rag-daily', 'verify-live')) {
-        if (-not $rows.ContainsKey($w)) { return "missing active workflow: $w" }
-    }
+    if (-not $rows.ContainsKey('error-handler')) { return 'missing active workflow: error-handler' }
     $handler = $rows['error-handler'].Id
-    foreach ($w in @('rag-daily', 'verify-live')) {
-        if (-not $rows[$w].Error) { return "$w has no settings.errorWorkflow" }
+    foreach ($w in $rows.Keys) {
+        if ($w -eq 'error-handler') { continue }
         if ($rows[$w].Error -ne $handler) { return "$w errorWorkflow is not the error-handler id" }
     }
     return $null
 }
 
-# ---- e/f. live probes ----------------------------------------------------------------------
+# ---- e. live probes ----------------------------------------------------------------------
 $vhosts = [ordered]@{
     'lab.internal'     = 200
     'kuma.lab.internal'    = 302
     'vault.lab.internal'   = 200
     'n8n.lab.internal'     = 401   # Caddy basic_auth; /webhook/* is exempt by contract
-    'factory.lab.internal' = 401
     'llm.lab.internal'     = 401
     'search.lab.internal'  = 200
-    'chat.lab.internal'    = 200
+    'postiz.lab.internal'  = 307   # Postiz's own login redirect
 }
 # Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json), not their app code.
 if ($tier -and $tier.vhosts) {
@@ -146,11 +126,9 @@ if ($tier -and $tier.vhosts) {
     }
 }
 if ($SkipLive) {
-    Skip 'live vhosts (8)'
-    Skip 'content-factory auth'
-    Skip 'RAG similarity floor'
+    Skip 'live vhosts (7)'
 } else {
-    Step 'live vhosts (8)' {
+    Step 'live vhosts (7)' {
         $bad = @()
         foreach ($h in $vhosts.Keys) {
             $why = Probe $h '/' @() ([string]$vhosts[$h])
@@ -159,41 +137,9 @@ if ($SkipLive) {
         if ($bad) { return ($bad -join '; ') }
         return $null
     }
-
-    Step 'content-factory auth' {
-        $tok = ApiToken
-        if (-not $tok) { return 'API_TOKEN not set in compose/apps/content-factory/.env' }
-        $bad = @()
-        $why = Probe 'factory.lab.internal' '/rag/stats' @() '401'
-        if ($why) { $bad += $why }
-        $why = Probe 'factory.lab.internal' '/rag/stats' @("x-api-key: $tok") '200'
-        if ($why) { $bad += $why }
-        # The query-string token was removed in the 2026-11-14 hardening; it must stay
-        # refused. Use a decoy: passing the live token in a URL writes it to the access log.
-        $why = Probe 'factory.lab.internal' '/rag/stats?token=selftest-decoy-not-a-token' @() '401'
-        if ($why) { $bad += $why }
-        if ($bad) { return ($bad -join '; ') }
-        return $null
-    }
-
-    Step 'RAG similarity floor (no hits)' {
-        $tok = ApiToken
-        if (-not $tok) { return 'API_TOKEN not set in compose/apps/content-factory/.env' }
-        $body = '{"query":"zebra quantum chromodynamics lagrangian"}'
-        $resp = ''
-        for ($try = 1; $try -le 2; $try++) {
-            $resp = (@(& curl.exe -sk --max-time 60 --resolve 'factory.lab.internal:443:127.0.0.1' `
-                        -H "x-api-key: $tok" -H 'content-type: application/json' -X POST -d $body `
-                        'https://factory.lab.internal/search' 2>$null) -join ' ')
-            if ($resp -match '"hits"\s*:\s*\[\s*\]') { return $null }
-            if ($try -lt 2) { Start-Sleep -Milliseconds 2000 }
-        }
-        $trunc = $resp.Substring(0, [math]::Min(120, $resp.Length))
-        return "expected no hits, got: $trunc"
-    }
 }
 
-# ---- h. backup freshness -------------------------------------------------------------------
+# ---- f. backup freshness -------------------------------------------------------------------
 Step 'backup freshness (<26h, >1KB)' {
     $f = Get-ChildItem 'D:\lab-data\backups\staging\pg-*.sql.gz' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1

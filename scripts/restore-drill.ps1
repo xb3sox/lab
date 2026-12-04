@@ -71,13 +71,12 @@ try {
 
   $got = @{
     dbs       = ((docker exec $Container psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1") -join ',').Trim()
-    chunks    = ((docker exec $Container psql -U postgres -d factory -tAc "select count(*) from rag_chunks") -join '').Trim()
-    sources   = ((docker exec $Container psql -U postgres -d factory -tAc "select count(*) from rag_sources") -join '').Trim()
     workflows = ((docker exec $Container psql -U postgres -d n8n -tAc "select count(*) from workflow_entity") -join '').Trim()
-    vector    = ((docker exec $Container psql -U postgres -d factory -tAc "select extversion from pg_extension where extname='vector'") -join '').Trim()
+    orgs      = (('select count(*) from "Organization";' | docker exec -i $Container psql -U postgres -d postiz -tA) -join '').Trim()
+    channels  = (('select count(*) from "Integration";' | docker exec -i $Container psql -U postgres -d postiz -tA) -join '').Trim()
   }
-  Write-Host "restored: dbs=[$($got.dbs)] vector=$($got.vector) chunks=$($got.chunks) sources=$($got.sources) workflows=$($got.workflows)"
-  foreach ($k in 'dbs', 'chunks', 'sources', 'workflows', 'vector') {
+  Write-Host "restored: dbs=[$($got.dbs)] workflows=$($got.workflows) orgs=$($got.orgs) channels=$($got.channels)"
+  foreach ($k in 'dbs', 'workflows', 'orgs', 'channels') {
     if ([string]$expect.$k -ne [string]$got[$k]) { $bad += "$k dump-time=$($expect.$k) restored=$($got[$k])" }
   }
 
@@ -116,12 +115,10 @@ sys.exit(1 if bad else 0)
   & "$env:SystemRoot\System32\tar.exe" -xzf $secTar -C $secDir
   if ($LASTEXITCODE -ne 0) { $bad += 'secrets payload tar failed' }
   $secFiles = @(Get-ChildItem $secDir -Recurse -File | Where-Object { $_.Name -notin @('payload.tar.gz') })
-  $need = @('.env', 'auth.caddyfile', 'garage.toml', 'N8N' )  # presence checks below
   $found = @{
     coreEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\core\\\.env$' }).Count
     workEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\work\\\.env$' }).Count
     caddyAuth = @($secFiles | Where-Object { $_.Name -eq 'auth.caddyfile' }).Count
-    garage    = @($secFiles | Where-Object { $_.Name -eq 'garage.toml' }).Count
     manifest  = @($secFiles | Where-Object { $_.Name -eq 'MANIFEST.txt' }).Count
   }
   foreach ($k in $found.Keys) { if ($found[$k] -lt 1) { $bad += "secrets archive missing $k" } }

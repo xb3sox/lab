@@ -6,16 +6,11 @@
 name: lab
 
 include:
-  - core/compose.yaml                   # caddy postgres redis uptime-kuma vaultwarden garage
-  - work/compose.yaml                   # ollama litellm browserless n8n
-  - apps/content-factory/compose.yaml
-  - apps/open-webui/compose.yaml
+  - core/compose.yaml                   # caddy postgres redis uptime-kuma vaultwarden
+  - work/compose.yaml                   # litellm n8n
   - apps/searxng/compose.yaml
-  - apps/tts/compose.yaml
-  - apps/whisper/compose.yaml
   - apps/postiz/compose.yaml
 
 networks:
   edge: {name: core_edge}                       # Caddy -> apps
   data: {name: core_data, internal: true}       # postgres/redis; no internet
-  render: {name: core_render}                   # browserless only (+ content-factory, the one bridge)

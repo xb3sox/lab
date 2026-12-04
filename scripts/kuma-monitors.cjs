@@ -9,9 +9,7 @@ const URL = process.env.KUMA_URL || 'https://kuma.lab.internal';
 const CHANNEL = process.env.KUMA_NOTIFY_NAME || 'telegram';
 const postizOnly = process.argv.includes('--postiz');
 
-// Only services Kuma can actually reach over core_edge. browserless lives on the isolated
-// core_render network, so a monitor there would be a
-// permanent false DOWN: renderer health is covered by the app's /verify and the rag-daily workflow.
+// Only services Kuma can actually reach over core_edge.
 // Alert policy: a monitor goes DOWN (and Telegram fires) only after 3 failed retries, about 4 min
 // of real outage. Restarts and recreates finish well inside that, so they stay silent.
 const POLICY = { interval: 60, retryInterval: 60, maxretries: 3, resendInterval: 0 };
@@ -24,19 +22,15 @@ const desired = postizOnly ? [postizMonitor] : [
   { name: 'vaultwarden', type: 'http', url: 'http://vaultwarden:80' },
   { name: 'n8n', type: 'http', url: 'http://n8n:5678' },
   { name: 'litellm', type: 'http', url: 'http://litellm:4000/health/liveliness' },
-  { name: 'factory', type: 'http', url: 'http://content-factory:8000/health' },
-  { name: 'ollama', type: 'http', url: 'http://ollama:11434/api/tags' },
-  { name: 'garage', type: 'port', hostname: 'garage', port: 3900 },
   // Container names: Kuma cannot resolve *.lab.internal (that lives in the Windows hosts file).
   { name: 'searxng', type: 'http', url: 'http://searxng:8080/' },
-  { name: 'open-webui', type: 'http', url: 'http://open-webui:8080/health' },
-  { name: 'whisper', type: 'http', url: 'http://whisper-asr:9000' },
-  { name: 'tts', type: 'http', url: 'http://tts:8880/health' },
   postizMonitor,
 ];
 // Monitors for removed or unreachable services; deleted if a previous run created them.
 const doomed = postizOnly ? [] : ['browserless', 'temporal', 'comfyui', 'vane',
-  'comfyui-health', 'twenty', 'umami', 'changedetection', 'phoenix'];
+  'comfyui-health', 'twenty', 'umami', 'changedetection', 'phoenix',
+  // removed 2026-12-05 (minimal lab); factory-worker is the content-factory push monitor
+  'factory', 'factory-worker', 'ollama', 'garage', 'open-webui', 'whisper', 'tts'];
 
 const base = (m) => ({
   parent: null,
