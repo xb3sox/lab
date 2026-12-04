@@ -37,8 +37,8 @@ $counts = [ordered]@{
     captured = (Get-Date).ToString('u')
     dbs      = ((docker exec postgres psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1") -join ',').Trim()
     workflows = ((docker exec postgres psql -U n8n -d n8n -tAc "select count(*) from workflow_entity") -join '').Trim()
-    orgs     = ((docker exec postgres psql -U postgres -d postiz -tAc 'select count(*) from "Organization"') -join '').Trim()
-    channels = ((docker exec postgres psql -U postgres -d postiz -tAc 'select count(*) from "Integration"') -join '').Trim()
+    orgs     = (('select count(*) from "Organization";' | docker exec -i postgres psql -U postgres -d postiz -tA) -join '').Trim()
+    channels = (('select count(*) from "Integration";' | docker exec -i postgres psql -U postgres -d postiz -tA) -join '').Trim()
 }
 $countsFile = Join-Path $out "counts-$stamp.json"
 $counts | ConvertTo-Json | Set-Content -LiteralPath $countsFile -Encoding utf8

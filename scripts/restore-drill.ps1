@@ -72,8 +72,8 @@ try {
   $got = @{
     dbs       = ((docker exec $Container psql -U postgres -tAc "select datname from pg_database where datistemplate=false order by 1") -join ',').Trim()
     workflows = ((docker exec $Container psql -U postgres -d n8n -tAc "select count(*) from workflow_entity") -join '').Trim()
-    orgs      = ((docker exec $Container psql -U postgres -d postiz -tAc 'select count(*) from "Organization"') -join '').Trim()
-    channels  = ((docker exec $Container psql -U postgres -d postiz -tAc 'select count(*) from "Integration"') -join '').Trim()
+    orgs      = (('select count(*) from "Organization";' | docker exec -i $Container psql -U postgres -d postiz -tA) -join '').Trim()
+    channels  = (('select count(*) from "Integration";' | docker exec -i $Container psql -U postgres -d postiz -tA) -join '').Trim()
   }
   Write-Host "restored: dbs=[$($got.dbs)] workflows=$($got.workflows) orgs=$($got.orgs) channels=$($got.channels)"
   foreach ($k in 'dbs', 'workflows', 'orgs', 'channels') {
