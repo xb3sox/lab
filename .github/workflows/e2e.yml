@@ -76,17 +76,10 @@ jobs:
           set -e
           files=$(grep -Rl --include='*.yaml' -E '^[[:space:]]+ports:' compose/ || true)
           echo "files with ports: ${files:-none}"
-          # One documented exception (AGENTS.md, mirrors scripts/lint.ps1): ollama on loopback 11434.
           for f in $files; do
-            case "$f" in compose/core/compose.yaml|compose/work/compose.yaml) ;; *)
+            case "$f" in compose/core/compose.yaml) ;; *)
               echo "ports: declared in $f"; exit 1;; esac
           done
           owners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/core/compose.yaml | sort -u)
           echo "core services with ports: $owners"
           [ "$owners" = "caddy:" ] || { echo 'ports: only caddy may publish in core'; exit 1; }
-          if grep -qE '^[[:space:]]+ports:' compose/work/compose.yaml; then
-            wowners=$(awk '/^  [a-zA-Z0-9_-]+:$/{svc=$1} /^[[:space:]]+ports:/{print svc}' compose/work/compose.yaml | sort -u)
-            [ "$wowners" = "ollama:" ] || { echo "ports: only ollama may publish in work (got $wowners)"; exit 1; }
-            binds=$(grep -E '^[[:space:]]+ports:' compose/work/compose.yaml)
-            echo "$binds" | grep -qE '\["127\.0\.0\.1:11434:11434"\]' || { echo "ports: ollama must bind 127.0.0.1:11434 only ($binds)"; exit 1; }
-          fi

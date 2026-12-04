@@ -90,11 +90,9 @@ if (-not $SkipTasks) {
 
 # ---- 4. first real heartbeat + read it back -------------------------------------------------
 if (-not $SkipRun) {
-    & (Join-Path $scripts 'worker-watchdog.ps1')
-    $w = $LASTEXITCODE
     & (Join-Path $scripts 'backup-monitor.ps1')
     $b = $LASTEXITCODE
-    Write-Host "alerting-setup: worker-watchdog exit=$w, backup-monitor exit=$b (0 = healthy and pushed)"
+    Write-Host "alerting-setup: backup-monitor exit=$b (0 = healthy and pushed)"
     $v = Invoke-Node -File (Join-Path $scripts 'kuma-push.cjs') -NodeArgs @('--verify')
     if ($v -ne 0) { Write-Host 'alerting-setup: WARNING - at least one push monitor has no UP beat yet' }
 }

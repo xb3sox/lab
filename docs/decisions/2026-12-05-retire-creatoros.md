@@ -1,6 +1,8 @@
 # Retire CreatorOS → Postiz + n8n + AI apps
 
-Status: **proposed** (owner, 2026-12-05). Supersedes the 2026-12-05 "split CreatorOS into its own repo" plan
+Status: **superseded** the same day by the minimal-lab cleanup: content-factory, Buffer and browserless were removed outright (phases 1–3 skipped; image cards went with browserless). Phase 0 (freeze, export, archive, tag `creatoros-final`) was done.
+
+Original status: proposed (owner, 2026-12-05). Supersedes the 2026-12-05 "split CreatorOS into its own repo" plan
 and the 2026-11-29 social-studio plan (autopilot is dropped, not just its guards).
 
 ## 🎯 Goal

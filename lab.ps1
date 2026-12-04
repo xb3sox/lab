@@ -22,13 +22,10 @@ if ($stack -contains $Cmd) {
 switch ($Cmd) {
     'lint'    { exit (Run 'lint.ps1' $Rest) }
     'test'    {
-        # test            change gate (lint, compose, containers, n8n, vhosts, auth, RAG, backup)
+        # test            change gate (lint, compose, containers, n8n, vhosts, backup)
         # test -SkipLive  offline half (pre-push hook)
-        # test full       gate + CreatorOS E2E + providers + schema (writes and deletes its own rows)
-        # test golive     owner lanes and keys    test agents   agent toolchain + MCP probes
+        # test agents     agent toolchain + MCP probes
         switch ($Rest[0]) {
-            'full'   { exit (Run 'system-selftest.ps1' @($Rest | Select-Object -Skip 1)) }
-            'golive' { exit (Run 'go-live-check.ps1' @($Rest | Select-Object -Skip 1)) }
             'agents' { exit (Run 'e2e.ps1' @('-Verify')) }
             default  { exit (Run 'selftest.ps1' $Rest) }
         }
@@ -37,7 +34,7 @@ switch ($Cmd) {
     # delay its engine signal; every job is time-boxed so one hang cannot stall the tick.
     'tick'    {
         $bad = 0
-        foreach ($j in 'canary-push.ps1', 'kuma-watchdog.ps1', 'worker-watchdog.ps1', 'backup-monitor.ps1') {
+        foreach ($j in 'canary-push.ps1', 'kuma-watchdog.ps1', 'backup-monitor.ps1') {
             $p = Start-Process $pwsh -ArgumentList '-NoProfile', '-File', (Join-Path $s $j) -NoNewWindow -PassThru
             if (-not $p.WaitForExit(120000)) { $p.Kill($true); $code = 124 } else { $p.WaitForExit(); $code = $p.ExitCode }
             if ($code -ne 0) { $bad++; Write-Host "lab: $j exit $code" -ForegroundColor Yellow }
@@ -64,7 +61,6 @@ switch ($Cmd) {
     'agents'  { exit (Run 'agents.ps1' $Rest) }
     'scan'    { exit (Run 'scan-images.ps1' $Rest) }
     'sandbox' { exit (Run 'sandbox-run.ps1' $Rest) }
-    'verify'  { exit (Run 'verify-live.ps1' $Rest) }
     'alerts'  { exit (Run 'alerting-setup.ps1' $Rest) }
     # Registers the 3 host tasks and removes the ones they replaced. Idempotent.
     'tasks'   {
@@ -92,13 +88,13 @@ lab.ps1 <command>
   status | list | audit                 stack state, inventory, drift
   up | down | stop | start | restart | logs | pull [core|work|apps|<tenant>|all]
   lint                                  compiled invariants (run before any restart)
-  test [-SkipLive] | full | golive | agents
+  test [-SkipLive] | agents
   tick                                  watchdogs + canary (task lab-tick, 5 min)
   nightly                               backup + offsite (task lab-nightly, 03:00)
   backup | offsite | drill | secrets    one backup step
   sync n8n                              workflows-as-code
   agents [-DryRun]                      install MCPs + lab skills (claude/codex CLIs)
-  scan | sandbox | verify | alerts | tasks
+  scan | sandbox | alerts | tasks
 Emergency stop: lab.ps1 stop apps ; lab.ps1 stop work   (core keeps TLS, monitoring, vault)
 Admin-only: scripts\admin\*.ps1
 '@ | Write-Host

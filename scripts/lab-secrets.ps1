@@ -116,12 +116,11 @@ if ($Mode -eq 'Paths') {
     $items = @(
         (Join-Path $lab 'compose\core\.env'),
         (Join-Path $lab 'compose\work\.env'),
+        # retired app, kept: holds the Telegram/Postiz/R2 keys the n8n workflows will reuse
         (Join-Path $lab 'compose\apps\content-factory\.env'),
         (Join-Path $lab 'compose\apps\postiz\.env'),
         (Join-Path $lab 'compose\apps\searxng\.env'),
-        (Join-Path $lab 'compose\apps\open-webui\.env'),
         (Join-Path $lab 'config\caddy\auth.caddyfile'),
-        (Join-Path $lab 'config\garage\garage.toml'),
         'D:\lab-data\exports\app-basic-auth.txt',
         'D:\lab-data\exports\vault-account.txt',
         'D:\lab-data\exports\postiz-owner.txt',

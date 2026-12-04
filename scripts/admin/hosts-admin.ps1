@@ -5,10 +5,8 @@ $names = @(
     'vault.lab.internal',
     'llm.lab.internal',
     'n8n.lab.internal',
-    'factory.lab.internal',
     'lab.internal',
     'search.lab.internal',
-    'chat.lab.internal',
     'postiz.lab.internal'
 )
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"

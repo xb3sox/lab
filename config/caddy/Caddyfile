@@ -47,11 +47,6 @@ n8n.lab.internal {
 # the llm site block lives in auth.caddyfile (gitignored: they carry bcrypt hashes),
 # imported above from next to the (local) snippet so (vault-admin) is defined before use
 
-factory.lab.internal {
-	import local
-	reverse_proxy content-factory:8000
-}
-
 lab.internal {
 	import local
 	root * /srv
@@ -61,11 +56,6 @@ lab.internal {
 search.lab.internal {
 	import local
 	reverse_proxy searxng:8080
-}
-
-chat.lab.internal {
-	import local
-	reverse_proxy open-webui:8080
 }
 
 postiz.lab.internal {

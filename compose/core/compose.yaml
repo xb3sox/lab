@@ -105,17 +105,6 @@ services:
     networks: [edge]
     cap_drop: [ALL]
 
-  garage:
-    <<: *hard
-    cap_drop: [ALL]
-    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
-    container_name: garage
-    volumes:
-      - ../../config/garage/garage.toml:/etc/garage.toml:ro
-      - D:/lab-data/objects/meta:/var/lib/garage/meta
-      - D:/lab-data/objects/data:/var/lib/garage/data
-    networks: [edge]
-
 volumes:
   caddy_data: {name: core_caddy_data}
   caddy_config: {name: core_caddy_config}

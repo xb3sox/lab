@@ -24,7 +24,7 @@
 .EXAMPLE
   pwsh C:\lab\scripts\sandbox-run.ps1 -Path C:\temp\probe -Image alpine:3.21 -Command 'id; ls -1 /work'
 .EXAMPLE
-  pwsh C:\lab\scripts\sandbox-run.ps1 -Path C:\lab\apps\content-factory -Image python:3.12-slim `
+  pwsh C:\lab\scripts\sandbox-run.ps1 -Path C:\lab\scripts -Image python:3.12-slim `
     -Command 'python -c "import os;print(os.access(chr(47)+chr(119)+chr(111)+chr(114)+chr(107), os.W_OK))"'
 .NOTES
   Exit code is the container's. Nothing is written outside -Path; /tmp is a container tmpfs.

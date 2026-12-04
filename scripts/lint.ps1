@@ -7,8 +7,7 @@
 #   5. every *.lab.internal site in the Caddyfile has a hosts entry, and every hosts name has a site
 #   6. no .env / key material is tracked by git
 #   7. cap_add only the proven capabilities listed in $capAllow
-#   8. browserless only on core_render, core_data internal, and only
-#      content-factory may bridge core_render and core_data
+#   8. core_data is declared internal (no internet)
 #   9. every image carries @sha256 (locally built images have no registry digest and are exempt)
 # Run: C:\lab\scripts\lint.ps1   (add -Quiet for one-line output)
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Quiet',
@@ -29,11 +28,6 @@ $capAllow = @{
     'postiz'      = @('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID')
     'uptime-kuma' = @('CHOWN', 'SETGID', 'SETUID')
 }
-# Network isolation: these services may sit on exactly one network.
-$singleNet = @{ browserless = 'core_render' }
-# content-factory is the designed bridge: it talks to postgres (core_data) and browserless (core_render).
-# Nothing else may be on both - that is what keeps a rendered page from reaching the DB network.
-$renderBridge = @('content-factory')
 # One project: compose\compose.yaml includes every service file, so rendering it checks them all.
 # Every compose.yaml under compose\ (except _template) must be included, or it would never run.
 $rootCompose = Join-Path $repo 'compose\compose.yaml'
@@ -69,24 +63,12 @@ foreach ($f in $composeFiles) {
         foreach ($cap in @($svc.cap_add)) {
             if ($cap -and $allowedCaps -notcontains $cap) { Fail "$($f.Name):$name cap_add not allowlisted: $cap" }
         }
-        $netNames = @($svc.networks.PSObject.Properties.Name | ForEach-Object { [string]$cfg.networks.$_.name })
-        if ($singleNet.ContainsKey($name) -and ($netNames -join ',') -ne $singleNet[$name]) {
-            Fail "$($f.Name):$name must be on $($singleNet[$name]) only (on: $($netNames -join ','))"
-        }
-        if ($netNames -contains 'core_render' -and $netNames -contains 'core_data' -and $renderBridge -notcontains $name) {
-            Fail "$($f.Name):$name joins core_render and core_data"
-        }
         if (@($svc.security_opt) -notcontains 'no-new-privileges:true') { Fail "$($f.Name):$name missing no-new-privileges:true" }
         if ($svc.privileged -eq $true) { Fail "$($f.Name):$name is privileged" }
         foreach ($v in @($svc.volumes)) {
             if ($v -and ([string]$v.source) -match 'docker\.sock') { Fail "$($f.Name):$name mounts the Docker socket" }
         }
         $published = @($svc.ports) | Where-Object { $_ }
-        # One documented exception (AGENTS.md -> Hard rules): ollama on loopback 11434 only, for the
-        # SWAY browser extension. Any other host_ip or port on ollama still fails.
-        if ($name -eq 'ollama') {
-            $published = @($published | Where-Object { -not ([string]$_.host_ip -eq '127.0.0.1' -and [string]$_.published -eq '11434' -and [string]$_.target -eq '11434') })
-        }
         if ($published.Count -gt 0 -and $name -ne 'caddy') {
             Fail "$($f.Name):$name publishes ports ($($published -join ',')) - only caddy may"
         }
@@ -125,7 +107,7 @@ foreach ($h in $hostsNames) {
 $tracked = & git -C $repo ls-files
 foreach ($t in $tracked) {
     if ($t -match '(^|/)\.env($|\.)' -and $t -notmatch '\.example$') { Fail "tracked secret file: $t" }
-    if ($t -match 'garage\.toml$' -or $t -match 'auth\.caddyfile$') { Fail "tracked secret file: $t" }
+    if ($t -match 'auth\.caddyfile$') { Fail "tracked secret file: $t" }
 }
 
 # ---- report --------------------------------------------------------------------------------
