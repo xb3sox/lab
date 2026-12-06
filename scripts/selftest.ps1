@@ -4,7 +4,7 @@
 # commit or a push.
 # Steps (see docs/RUNBOOK.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
-#   b. every compose project renders: core, work, apps 
+#   b. every compose project renders: platform, automation, publishing
 #   c. at least 10 containers and none unhealthy
 #   d. n8n drift, read-only SQL: every active workflow except error-handler routes errors to it
 #   e. 7 live vhosts answer through Caddy (all Caddy sites)

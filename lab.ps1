@@ -53,6 +53,8 @@ switch ($Cmd) {
         exit (Run 'n8n-sync.ps1' @($Rest | Select-Object -Skip 1))
     }
     'scan'    { exit (Run 'scan-images.ps1' $Rest) }
+    # Android automation + app tests: Maestro flows in mobile\flows over adb (host-side, no container).
+    'mobile'  { exit (Run 'mobile.ps1' $Rest) }
     # Kuma as code: Telegram channel, monitors, push URLs. Idempotent; never edit monitors in the UI.
     'kuma'    {
         $env:NODE_EXTRA_CA_CERTS = 'D:\lab-data\exports\root.crt'; $env:NODE_PATH = Join-Path $s 'node_modules'
@@ -82,7 +84,7 @@ switch ($Cmd) {
         @'
 lab.ps1 <command>
   status | list | audit                 stack state, inventory, drift
-  up | down | stop | start | restart | logs | pull [core|work|apps|<app>|all]
+  up | down | stop | start | restart | logs | pull [platform|automation|publishing|<app>|all]
   lint                                  compiled invariants (run before any restart)
   test [-SkipLive]
   tick                                  watchdogs + canary (task lab-tick, 5 min)
@@ -90,8 +92,9 @@ lab.ps1 <command>
   backup | offsite | drill | secrets    one backup step
   sync n8n                              workflows-as-code
   kuma                                  Kuma monitors + alerts as code
+  mobile up|devices|test [flow]|studio|down   Android automation (Maestro)
   scan | tasks
-Emergency stop: lab.ps1 stop apps ; lab.ps1 stop work   (core keeps TLS, monitoring, vault)
+Emergency stop: lab.ps1 stop publishing ; lab.ps1 stop automation   (platform keeps TLS, monitoring, vault)
 Admin-only: scripts\admin\*.ps1
 '@ | Write-Host
         exit $(if ($Cmd -eq 'help') { 0 } else { 1 })

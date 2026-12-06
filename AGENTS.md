@@ -9,8 +9,9 @@ Re-verify, never trust prose.
 
 ## Hard rules
 
-- **Minimal lab** (owner, 2026-12-05): 10 containers. `core` caddy, postgres, redis, uptime-kuma,
-  vaultwarden · `work` litellm, n8n · `apps` searxng, postiz, postiz-temporal. Removed: content-factory,
+- **Minimal lab** (owner, 2026-12-05): 10 containers in 3 groups (`compose/<group>/`): `platform` caddy,
+  postgres, redis, uptime-kuma, vaultwarden · `automation` litellm, n8n, searxng · `publishing` postiz,
+  postiz-temporal. Volume names keep their old `core_*`/`work_*` prefixes on purpose (data). Removed: content-factory,
   open-webui, tts, whisper, garage, ollama, browserless, Buffer, agent tooling (2026-12-06). Their data and the
   `factory` DB dump are in `D:\lab-data\archive`. Re-adding any of them is a new-service change, not a restore.
 - **Ports.** Only Caddy publishes: `127.0.0.1:80/443`, `100.83.176.115:443`. Everything else `expose:`.
@@ -18,7 +19,7 @@ Re-verify, never trust prose.
   (allowlist in `scripts/lint.ps1`). Never `docker.sock`, never `privileged`.
 - **Images.** `tag@sha256` (or `@sha256`), never `:latest`. A local build uses `build:` with a digest-pinned base.
   Never `docker image prune` / `system prune --all`: digest pins look dangling and get deleted.
-- **New service.** Copy `compose/apps/_template`, add it to `include:` in `compose/compose.yaml` (never `name:` in an
+- **New service.** Copy `compose/_template` to `compose/<group>/<name>`, add it to `include:` in `compose/compose.yaml` (never `name:` in an
   included file: it renames volumes), data under `D:\lab-data\<app>` + `scripts/backup.ps1`, Caddy block,
   `scripts/admin/hosts-admin.ps1`, Kuma monitor in `scripts/kuma.cjs`.
 - **Auth.** Apps without their own auth sit behind Caddy `(lab-auth)` (`n8n` except `/webhook/*`, which must
@@ -28,7 +29,7 @@ Re-verify, never trust prose.
   Every workflow keeps `settings.errorWorkflow` = error-handler. Never edit in the n8n UI.
 - **One tool per job.** No second workflow engine, vector DB, publisher or runner. Do not re-architect.
   Recorded exception (owner, 2026-12-05): `postiz-temporal` is Postiz-internal, never a lab scheduler.
-- **Canary** (`canary-push.ps1`) gates on the Docker engine + the five `core` containers, not just host
+- **Canary** (`canary-push.ps1`) gates on the Docker engine + the five `platform` containers, not just host
   reachability: Kuma lives in Docker, so a dead engine must still alert from outside.
 - **Before any restart**: `lab.ps1 lint` clean and `docker compose --project-directory C:\lab\compose config --quiet` = 0.
   The stack is live: do not restart containers or tasks unless asked.
@@ -38,6 +39,8 @@ Re-verify, never trust prose.
 - **Network.** WARP stays disconnected (kills tailnet ingress). Never install Caddy's root CA on phones
   (no Name Constraints). CLI tools use `NODE_EXTRA_CA_CERTS=D:\lab-data\exports\root.crt`.
   Hosts names only via `scripts/admin/hosts-admin.ps1` (admin).
+- **Mobile.** Android automation and app tests = Maestro flows in `mobile/flows/` via `lab.ps1 mobile` (host-side,
+  no container). Never automate social apps (Instagram, X, LinkedIn): terms forbid it. Install only trusted APKs.
 
 ## Spend and publishing
 
@@ -45,7 +48,7 @@ Re-verify, never trust prose.
 - **Publishing:** Postiz is the only publisher (LinkedIn, X, Facebook; Instagram once its Meta app and R2
   storage exist). An automation may create Postiz **drafts** only; the owner schedules them. Metricool = read-only analytics.
 - **Stop publishing:** `docker stop postiz`.
-- **Emergency stop:** `lab.ps1 stop apps` then `lab.ps1 stop work` (core stays up). `down` is not the stop.
+- **Emergency stop:** `lab.ps1 stop publishing` then `lab.ps1 stop automation` (platform stays up). `down` is not the stop.
 - Paid keys stay out of `.env` (encrypted archive only). Before any paid lane: add a `litellm` DB +
   `DATABASE_URL`, restart litellm, set `max_budget`, then add ONE key.
 
@@ -57,7 +60,7 @@ Re-verify, never trust prose.
 
 ## Secrets — never print, commit or move
 
-- `compose/{core,work}/.env`, `compose/apps/*/.env` (including the retired `compose/apps/content-factory/.env`:
+- `compose/**/.env` (including the retired `compose/apps/content-factory/.env`:
   it holds the Telegram, Postiz and R2 keys future n8n workflows reuse)
 - `config/caddy/auth.caddyfile` (bcrypt; regenerate with `docker exec caddy caddy hash-password`, never in `.env`)
 - Live `D:\lab-data\searxng\settings.yml` (repo copy is a template); retired `config/garage/garage.toml`

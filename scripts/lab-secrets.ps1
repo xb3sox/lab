@@ -114,12 +114,12 @@ if ($Mode -eq 'Paths') {
 } else {
     # explicit allowlist: secrets the lab cannot regenerate. restic-pass.txt is deliberately absent.
     $items = @(
-        (Join-Path $lab 'compose\core\.env'),
-        (Join-Path $lab 'compose\work\.env'),
+        (Join-Path $lab 'compose\platform\.env'),
+        (Join-Path $lab 'compose\automation\.env'),
+        (Join-Path $lab 'compose\automation\searxng\.env'),
+        (Join-Path $lab 'compose\publishing\postiz\.env'),
         # retired app, kept: holds the Telegram/Postiz/R2 keys the n8n workflows will reuse
         (Join-Path $lab 'compose\apps\content-factory\.env'),
-        (Join-Path $lab 'compose\apps\postiz\.env'),
-        (Join-Path $lab 'compose\apps\searxng\.env'),
         (Join-Path $lab 'config\caddy\auth.caddyfile'),
         'D:\lab-data\exports\app-basic-auth.txt',
         'D:\lab-data\exports\vault-account.txt',

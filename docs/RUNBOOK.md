@@ -44,7 +44,7 @@ generation, and `restic-pass.txt` from offline storage. `C:\lab` is hardcoded.
 | 6 | SearXNG: restore `dir-searxng`, or render `config/searxng/settings.yml` with `SEARXNG_SECRET` (UTF-8 no BOM, ACL-lock) | a file, not a directory |
 | 7 | Elevated: `hosts-admin.ps1`, `tailnet-firewall.ps1`; optional `rdp.ps1` (tailnet-only + hardened) | hosts has 7 names |
 | 8 | [Restore](#restore) volumes, Postgres, host dirs | counts match |
-| 9 | `lab.ps1 lint`; `lab.ps1 up core` → `up work` → `up apps` | 10 containers, ports only on caddy |
+| 9 | `lab.ps1 lint`; `lab.ps1 up platform` → `up automation` → `up publishing` | 10 containers, ports only on caddy |
 | 10 | `lab.ps1 sync n8n` · `lab.ps1 kuma` · `lab.ps1 tasks` + `lab-dns` (below); Tailscale DNS: `100.83.176.115` for `lab.internal` | all monitors UP |
 | 11 | `lab.ps1 test` · `backup` · `drill` · `offsite -Repo 'G:\My Drive\lab-restic' -Init` (fresh repo only) | `RESTORE DRILL PASSED` |
 
@@ -98,7 +98,7 @@ loses offsite + secrets.
 | Restored dump carries role hashes | keep the old `.env` passwords, or `ALTER ROLE` |
 | Caddy `admin off` | `docker restart caddy` after any Caddyfile/auth change; first TLS call after may fail once |
 | Compose on one fragment → separate project, name clash | `lab.ps1 up <app>` or `--project-directory C:\lab\compose`; never `name:` |
-| New tailnet IP | caddy `ports:` in `compose/core/compose.yaml` + `scripts/lab-dns.js` |
+| New tailnet IP | caddy `ports:` in `compose/platform/compose.yaml` + `scripts/lab-dns.js` |
 | n8n 2.x CLI collides on broker port 5679 | `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n …` |
 | SearXNG in-container edits lost | edit template, regenerate host file, `lab.ps1 restart searxng` |
 | ghcr.io throttled | retry; never `:latest` |
@@ -112,11 +112,11 @@ loses offsite + secrets.
 
 ### Add an app
 
-1. Copy `compose/apps/_template` → `compose/apps/<name>`; digest-pinned image, `expose:` only, no `name:`.
+1. Copy `compose/_template` → `compose/<group>/<name>` (automation or publishing); digest-pinned image, `expose:` only, no `name:`.
 2. Add it to `include:` in `compose/compose.yaml`.
 3. DB (if needed), password typed by you, never echoed:
    `docker exec -it postgres psql -U postgres -c "CREATE ROLE <name> LOGIN PASSWORD '…'" -c "CREATE DATABASE <name> OWNER <name>" -c "REVOKE ALL ON DATABASE <name> FROM PUBLIC"`.
-   Password → `compose/apps/<name>/.env` (ACL-lock; add to `scripts/lab-secrets.ps1`).
+   Password → `compose/<group>/<name>/.env` (ACL-lock; add to `scripts/lab-secrets.ps1`).
 4. Data dir `D:\lab-data\<name>` + `scripts/backup.ps1`.
 5. Caddy block (`import lab-auth` if no own auth), `scripts/admin/hosts-admin.ps1`, monitor in `scripts/kuma.cjs`.
 6. `lab.ps1 lint` → `lab.ps1 up <name>` → `docker restart caddy` → `lab.ps1 kuma` → `lab.ps1 test`.
@@ -139,7 +139,7 @@ Own login; no host ports; Postgres roles `postiz` and `postiz_temporal` (databas
 `postiz_temporal_visibility`); Redis on its own logical DB; tokens encrypted with `POSTIZ_ENCRYPTION_KEY` (in the
 encrypted backup; losing it loses every social token). The workspace API key goes into n8n credentials, never JSON.
 
-Connect an account: provider app → callback below → keys in `compose/apps/postiz/.env` (never chat/Git) →
+Connect an account: provider app → callback below → keys in `compose/publishing/postiz/.env` (never chat/Git) →
 recreate Postiz (owner yes) → **Add Channel** from a tailnet browser.
 
 | Provider | Callback | Variables |
@@ -151,3 +151,10 @@ recreate Postiz (owner yes) → **Add Channel** from a tailnet browser.
 Instagram needs a Meta app and media at a public URL (`STORAGE_PROVIDER=cloudflare` + R2).
 Docs: [compose](https://docs.postiz.com/self-host/installation/docker-compose) ·
 [config](https://docs.postiz.com/self-host/configuration/reference) · [providers](https://docs.postiz.com/self-host/providers/linkedin).
+
+## Mobile (Android)
+
+Maestro flows in `mobile/flows/*.yaml` over `adb`; commands and rules in `mobile/README.md`.
+Rebuild: Android SDK (`platform-tools`, `emulator`, an AVD such as `Pixel_8_API35`) under `%LOCALAPPDATA%\Android\Sdk`,
+JDK 21 + Maestro under `%LOCALAPPDATA%\Programs\lab-tools\{jdk21,maestro}`. Check: `lab.ps1 mobile up` →
+`lab.ps1 mobile test settings-smoke` → `lab.ps1 mobile down`. Reports: `D:\lab-data\reports\mobile\<stamp>\`.

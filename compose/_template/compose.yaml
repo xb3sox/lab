@@ -1,10 +1,10 @@
-# Scaffold for a new app. Copy to apps/<name>/, then add one line to the
+# Scaffold for a new app. Copy to <group>/<name>/ (automation or publishing), then add one line to the
 # `include:` list in compose/compose.yaml:
 #
-#   - apps/<name>/compose.yaml
+#   - <group>/<name>/compose.yaml
 #
 # No `name:` and no `networks:` block here: the root file owns both (edge, data).
-# A named volume must carry an explicit `name: apps_<vol>` so it survives any project rename.
+# A named volume must carry an explicit `name: <group>_<vol>` so it survives any project rename.
 
 services:
   app:

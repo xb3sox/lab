@@ -116,14 +116,14 @@ sys.exit(1 if bad else 0)
   if ($LASTEXITCODE -ne 0) { $bad += 'secrets payload tar failed' }
   $secFiles = @(Get-ChildItem $secDir -Recurse -File | Where-Object { $_.Name -notin @('payload.tar.gz') })
   $found = @{
-    coreEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\core\\\.env$' }).Count
-    workEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\work\\\.env$' }).Count
+    coreEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\(core|platform)\\\.env$' }).Count
+    workEnv   = @($secFiles | Where-Object { $_.FullName -match 'compose\\(work|automation)\\\.env$' }).Count
     caddyAuth = @($secFiles | Where-Object { $_.Name -eq 'auth.caddyfile' }).Count
     manifest  = @($secFiles | Where-Object { $_.Name -eq 'MANIFEST.txt' }).Count
   }
   foreach ($k in $found.Keys) { if ($found[$k] -lt 1) { $bad += "secrets archive missing $k" } }
   if (@($secFiles | Where-Object { $_.Name -match 'restic-pass' }).Count -gt 0) { $bad += 'secrets archive illegally contains the restic password' }
-  $workEnvText = if ($found.workEnv -ge 1) { Get-Content (@($secFiles | Where-Object { $_.FullName -match 'compose\\work\\\.env$' })[0].FullName) -Raw } else { '' }
+  $workEnvText = if ($found.workEnv -ge 1) { Get-Content (@($secFiles | Where-Object { $_.FullName -match 'compose\\(work|automation)\\\.env$' })[0].FullName) -Raw } else { '' }
   if ($workEnvText -notmatch 'N8N_ENCRYPTION_KEY=') { $bad += 'n8n encryption key not in the archived .env' }
   Write-Host "secrets: $($secFiles.Count) files restored (encryption key present: $($workEnvText -match 'N8N_ENCRYPTION_KEY='))"
 

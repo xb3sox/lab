@@ -1,11 +1,12 @@
 param(
   [ValidateSet('up','down','stop','start','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
-  [string]$Mode = 'all'   # all | core | work | apps | <app> | <service>
+  [string]$Mode = 'all'   # all | platform | automation | publishing | <app> | <service>
 )
 # One Compose project (`lab`, compose\compose.yaml). A Mode picks the services of one group:
-#   core / work = compose\core|work\compose.yaml, apps = every compose\apps\<app>, <app> = one app,
-#   or a single service name. Emergency stop = `lab.ps1 stop apps` then `lab.ps1 stop work`.
+#   platform | automation | publishing = every compose.yaml under compose\<group>\, <app> = one app
+#   subfolder (e.g. searxng, postiz), or a single service name.
+#   Emergency stop = `lab.ps1 stop publishing` then `lab.ps1 stop automation`.
 $ErrorActionPreference = 'Stop'
 $root = 'C:\lab\compose'
 $project = 'lab'
@@ -22,31 +23,31 @@ function Get-FileServices([string]$file) {
   return $svc
 }
 
-$groups = [ordered]@{
-  core = @(Get-FileServices "$root\core\compose.yaml")
-  work = @(Get-FileServices "$root\work\compose.yaml")
-  apps = @()
-}
-$tenants = @{}
-foreach ($d in Get-ChildItem "$root\apps" -Directory | Where-Object { $_.Name -notlike '_*' -and (Test-Path "$($_.FullName)\compose.yaml") }) {
-  $tenants[$d.Name] = @(Get-FileServices "$($d.FullName)\compose.yaml")
-  $groups.apps += $tenants[$d.Name]
+$groups = [ordered]@{}
+$apps = @{}
+foreach ($g in 'platform', 'automation', 'publishing') {
+  $groups[$g] = @()
+  foreach ($f in Get-ChildItem "$root\$g" -Recurse -Filter 'compose.yaml') {
+    $svc = @(Get-FileServices $f.FullName)
+    $groups[$g] += $svc
+    if ($f.Directory.Name -ne $g) { $apps[$f.Directory.Name] = $svc }
+  }
 }
 $all = @($groups.Values | ForEach-Object { $_ })
 
 function Resolve-Scope([string]$m) {
   if ($m -eq 'all') { return @() }                       # empty = whole project
   if ($groups.Contains($m)) { return $groups[$m] }
-  if ($tenants.ContainsKey($m)) { return $tenants[$m] }
+  if ($apps.ContainsKey($m)) { return $apps[$m] }
   if ($all -contains $m) { return @($m) }
-  throw "no stack '$m' (core | work | apps | <app> | <service> | all)"
+  throw "no stack '$m' (platform | automation | publishing | <app> | <service> | all)"
 }
 $scope = @(Resolve-Scope $Mode)
 $groupOf = @{}
 foreach ($g in $groups.Keys) { foreach ($s in $groups[$g]) { $groupOf[$s] = $g } }
 
 if ($Action -eq 'list') {
-  foreach ($g in $groups.Keys) { Write-Host ("{0,-5} {1}" -f $g, ($groups[$g] -join ' ')) }
+  foreach ($g in $groups.Keys) { Write-Host ("{0,-10} {1}" -f $g, ($groups[$g] -join ' ')) }
   exit 0
 }
 
@@ -72,7 +73,7 @@ if ($Action -eq 'audit') {
     $missing = @($want | Where-Object { @($have.Service) -notcontains $_ })
     $sick = @($have | Where-Object { $_.Status -match 'unhealthy|Restarting|Exited|Dead' })
     $status = if ($missing.Count -or $sick.Count) { $bad++; 'DRIFT' } else { 'ok' }
-    Write-Host ("{0,-6} {1,-5} services={2}/{3}" -f $status, $g, $have.Count, $want.Count)
+    Write-Host ("{0,-6} {1,-10} services={2}/{3}" -f $status, $g, $have.Count, $want.Count)
     foreach ($m in $missing) { Write-Host "        missing service: $m" -ForegroundColor Red }
     foreach ($u in $sick) { Write-Host "        $($u.Name): $($u.Status)" -ForegroundColor Red }
   }
