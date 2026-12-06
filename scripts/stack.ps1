@@ -1,10 +1,10 @@
 param(
   [ValidateSet('up','down','stop','start','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
-  [string]$Mode = 'all'   # all | core | work | apps | <tenant> | <service>
+  [string]$Mode = 'all'   # all | core | work | apps | <app> | <service>
 )
 # One Compose project (`lab`, compose\compose.yaml). A Mode picks the services of one group:
-#   core / work = compose\core|work\compose.yaml, apps = every compose\apps\<tenant>, <tenant> = one app,
+#   core / work = compose\core|work\compose.yaml, apps = every compose\apps\<app>, <app> = one app,
 #   or a single service name. Emergency stop = `lab.ps1 stop apps` then `lab.ps1 stop work`.
 $ErrorActionPreference = 'Stop'
 $root = 'C:\lab\compose'
@@ -39,7 +39,7 @@ function Resolve-Scope([string]$m) {
   if ($groups.Contains($m)) { return $groups[$m] }
   if ($tenants.ContainsKey($m)) { return $tenants[$m] }
   if ($all -contains $m) { return @($m) }
-  throw "no stack '$m' (core | work | apps | <tenant> | <service> | all)"
+  throw "no stack '$m' (core | work | apps | <app> | <service> | all)"
 }
 $scope = @(Resolve-Scope $Mode)
 $groupOf = @{}
@@ -62,9 +62,6 @@ if ($Action -eq 'status') {
 }
 
 if ($Action -eq 'audit') {
-  $parked = @()
-  $tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'
-  if (Test-Path $tierPath) { try { $parked = @((Get-Content $tierPath -Raw | ConvertFrom-Json).parked) } catch { } }
   $live = @(docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Names}}|{{.Status}}' |
     ForEach-Object { $p, $svc, $n, $s = $_ -split '\|', 4; [pscustomobject]@{ Project = $p; Service = $svc; Name = $n; Status = $s } })
   $mine = @($live | Where-Object Project -eq $project)
@@ -72,8 +69,8 @@ if ($Action -eq 'audit') {
   foreach ($g in $groups.Keys) {
     $want = $groups[$g]
     $have = @($mine | Where-Object { $want -contains $_.Service })
-    $missing = @($want | Where-Object { @($have.Service) -notcontains $_ -and $parked -notcontains $_ })
-    $sick = @($have | Where-Object { $parked -notcontains $_.Service -and $_.Status -match 'unhealthy|Restarting|Exited|Dead' })
+    $missing = @($want | Where-Object { @($have.Service) -notcontains $_ })
+    $sick = @($have | Where-Object { $_.Status -match 'unhealthy|Restarting|Exited|Dead' })
     $status = if ($missing.Count -or $sick.Count) { $bad++; 'DRIFT' } else { 'ok' }
     Write-Host ("{0,-6} {1,-5} services={2}/{3}" -f $status, $g, $have.Count, $want.Count)
     foreach ($m in $missing) { Write-Host "        missing service: $m" -ForegroundColor Red }

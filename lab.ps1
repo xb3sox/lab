@@ -22,13 +22,8 @@ if ($stack -contains $Cmd) {
 switch ($Cmd) {
     'lint'    { exit (Run 'lint.ps1' $Rest) }
     'test'    {
-        # test            change gate (lint, compose, containers, n8n, vhosts, backup)
-        # test -SkipLive  offline half (pre-push hook)
-        # test agents     agent toolchain + MCP probes
-        switch ($Rest[0]) {
-            'agents' { exit (Run 'e2e.ps1' @('-Verify')) }
-            default  { exit (Run 'selftest.ps1' $Rest) }
-        }
+        # test = change gate · test -SkipLive = offline half (pre-push hook)
+        exit (Run 'selftest.ps1' $Rest)
     }
     # Scheduled every 5 min (task lab-tick). The external canary runs first so no other check can
     # delay its engine signal; every job is time-boxed so one hang cannot stall the tick.
@@ -54,14 +49,15 @@ switch ($Cmd) {
     'drill'   { exit (Run 'restore-drill.ps1' $Rest) }
     'secrets' { exit (Run 'lab-secrets.ps1' $Rest) }
     'sync'    {
-        if ($Rest[0] -ne 'n8n') { throw 'usage: lab.ps1 sync n8n   (agent tools: lab.ps1 agents)' }
+        if ($Rest[0] -ne 'n8n') { throw 'usage: lab.ps1 sync n8n' }
         exit (Run 'n8n-sync.ps1' @($Rest | Select-Object -Skip 1))
     }
-    # MCP servers + lab skills via each tool's own CLI (claude/codex mcp add). Idempotent.
-    'agents'  { exit (Run 'agents.ps1' $Rest) }
     'scan'    { exit (Run 'scan-images.ps1' $Rest) }
-    'sandbox' { exit (Run 'sandbox-run.ps1' $Rest) }
-    'alerts'  { exit (Run 'alerting-setup.ps1' $Rest) }
+    # Kuma as code: Telegram channel, monitors, push URLs. Idempotent; never edit monitors in the UI.
+    'kuma'    {
+        $env:NODE_EXTRA_CA_CERTS = 'D:\lab-data\exports\root.crt'; $env:NODE_PATH = Join-Path $s 'node_modules'
+        & node (Join-Path $s 'kuma.cjs'); exit $LASTEXITCODE
+    }
     # Registers the 3 host tasks and removes the ones they replaced. Idempotent.
     'tasks'   {
         $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
@@ -86,15 +82,15 @@ switch ($Cmd) {
         @'
 lab.ps1 <command>
   status | list | audit                 stack state, inventory, drift
-  up | down | stop | start | restart | logs | pull [core|work|apps|<tenant>|all]
+  up | down | stop | start | restart | logs | pull [core|work|apps|<app>|all]
   lint                                  compiled invariants (run before any restart)
-  test [-SkipLive] | agents
+  test [-SkipLive]
   tick                                  watchdogs + canary (task lab-tick, 5 min)
   nightly                               backup + offsite (task lab-nightly, 03:00)
   backup | offsite | drill | secrets    one backup step
   sync n8n                              workflows-as-code
-  agents [-DryRun]                      install MCPs + lab skills (claude/codex CLIs)
-  scan | sandbox | alerts | tasks
+  kuma                                  Kuma monitors + alerts as code
+  scan | tasks
 Emergency stop: lab.ps1 stop apps ; lab.ps1 stop work   (core keeps TLS, monitoring, vault)
 Admin-only: scripts\admin\*.ps1
 '@ | Write-Host

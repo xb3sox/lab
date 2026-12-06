@@ -19,7 +19,7 @@ $monitor = 'backup-freshness'
 $dir = 'D:\lab-data\backups\staging'
 $url = Get-KumaPushUrl -Name $monitor
 if (-not $url -and -not $DryRun) {
-    Write-Host "backup-monitor: no push url for '$monitor' - run: pwsh -File C:\lab\scripts\alerting-setup.ps1"
+    Write-Host "backup-monitor: no push url for '$monitor' - run: lab.ps1 kuma"
     exit 2
 }
 

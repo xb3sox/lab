@@ -4,7 +4,7 @@
 # commit or a push.
 # Steps (see docs/RUNBOOK.md "Change gate"):
 #   a. scripts/lint.ps1 exits 0 (compiled invariants)
-#   b. every compose project renders: core, work, apps (tenants are included)
+#   b. every compose project renders: core, work, apps 
 #   c. at least 10 containers and none unhealthy
 #   d. n8n drift, read-only SQL: every active workflow except error-handler routes errors to it
 #   e. 7 live vhosts answer through Caddy (all Caddy sites)
@@ -64,25 +64,11 @@ Step 'compose render (project lab)' {
 }
 
 # ---- c. container count and health ---------------------------------------------------------
-# Parked services are declared in config/lab-tier.json (on-demand policy). A parked service is not
-# an outage; it lowers the expected floor and flips its vhost expectation to 502 below.
-$parked = @()
-$tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'
-if (Test-Path $tierPath) {
-    try {
-        $tier = Get-Content $tierPath -Raw | ConvertFrom-Json
-        $parked = @($tier.parked)
-    } catch { throw "config/lab-tier.json is not valid JSON: $($_.Exception.Message)" }
-}
-$minContainers = 10 - $parked.Count   # 10 services in project lab
+$minContainers = 10   # services in project lab
 Step 'containers / none unhealthy' {
     $labRunning = @(docker ps --filter 'label=com.docker.compose.project=lab' -q)
     $unhealthy = @(docker ps --filter 'health=unhealthy' -q)
-    if ($labRunning.Count -lt $minContainers) { return "expected at least $minContainers lab containers ($($parked.Count) parked), found $($labRunning.Count)" }
-    $running = @(docker ps --format '{{.Names}}')
-    foreach ($p in $parked) {
-        if ($running -contains $p) { return "parked service '$p' is running - start it deliberately or drop it from config/lab-tier.json" }
-    }
+    if ($labRunning.Count -lt $minContainers) { return "expected at least $minContainers lab containers, found $($labRunning.Count)" }
     if ($unhealthy.Count) { return "unhealthy: $($unhealthy -join ',')" }
     return $null
 }
@@ -118,12 +104,6 @@ $vhosts = [ordered]@{
     'llm.lab.internal'     = 401
     'search.lab.internal'  = 200
     'postiz.lab.internal'  = 307   # Postiz's own login redirect
-}
-# Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json), not their app code.
-if ($tier -and $tier.vhosts) {
-    foreach ($p in $tier.vhosts.PSObject.Properties) {
-        if ($vhosts.Contains($p.Name)) { $vhosts[$p.Name] = [int]$p.Value }
-    }
 }
 if ($SkipLive) {
     Skip 'live vhosts (7)'

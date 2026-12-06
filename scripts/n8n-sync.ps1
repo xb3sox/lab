@@ -10,11 +10,6 @@ $workflows = @(
   # error-handler first: every other workflow points its settings.errorWorkflow at it, and publish validates that.
   @{ Rel = 'apps/n8n/workflow-error-handler.json'; Id = 'e9h8NdLr7Qa2Xb4Z'; Name = 'error-handler' }
 )
-# Retired workflows: unpublished (never deleted, so their history stays in n8n).
-$retired = @(
-  @{ Id = 'vIsSWirr6zZe0s8d'; Name = 'verify-live' },   # called content-factory /verify (removed 2026-12-05)
-  @{ Id = 'VXsUQNzrQdCqbXqC'; Name = 'rag-daily' }      # called content-factory /rag (removed 2026-12-05)
-)
 
 $tmp = Join-Path $env:TEMP ("n8n-sync-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
@@ -36,9 +31,15 @@ foreach ($w in $workflows) {
   Write-Host "imported + published: $($w.Name) ($($w.Id))"
 }
 
-foreach ($r in $retired) {
-  docker exec n8n n8n unpublish:workflow --id=$($r.Id) 2>&1 | Out-Null
-  Write-Host "unpublished (retired): $($r.Name) ($($r.Id))"
+# Anything published but not listed above (retired, restored from an old backup, made in the UI) is
+# unpublished, never deleted, so its history stays in n8n.
+$keep = @($workflows | ForEach-Object { $_.Id })
+$active = @(docker exec postgres psql -U n8n -d n8n -tAc 'select id from workflow_entity where active' |
+  ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($id in ($active | Where-Object { $keep -notcontains $_ })) {
+  docker exec n8n n8n unpublish:workflow --id=$id 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "unpublish failed for $id" }
+  Write-Host "unpublished (not in repo): $id"
 }
 
 docker restart n8n | Out-Null

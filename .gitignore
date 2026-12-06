@@ -9,7 +9,6 @@
 *.log
 
 # code
-node_modules/
 .next/
 .venv/
 __pycache__/
@@ -25,9 +24,6 @@ config/caddy/auth.caddyfile
 # Playwright/Allure output (reports live in D:\lab-data\reports), generated per-agent configs
 /tools/
 test-results/
-allure-results/
-allure-report/
-.playwright/
 
 # local artifacts: scheduled-task exports, scratch/backup output, exported CA (README command)
 /lab-*.xml
@@ -42,3 +38,4 @@ allure-report/
 
 # local Claude Code preview config (per machine)
 .claude/launch.json
+node_modules/
