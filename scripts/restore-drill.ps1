@@ -1,5 +1,5 @@
 # Restore drill: prove the newest backup generation actually comes back.
-#  1. Postgres: load the dump into a throwaway pgvector container and compare against the
+#  1. Postgres: load the dump into a throwaway postgres container and compare against the
 #     DUMP-TIME counters captured by backup.ps1 (counts-<stamp>.json), never against live
 #     counters that legitimately move between 03:00 and the drill.
 #  2. SQLite: open the consistent copies from sqlite-<stamp>.tar.gz and run integrity_check.
@@ -12,7 +12,7 @@
 param(
   [string]$Stamp = '',
   [string]$Staging = 'D:\lab-data\backups\staging',
-  [string]$Image = 'pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd',
+  [string]$Image = 'postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7',
   [string]$Container = 'pg-drill'
 )
 $ErrorActionPreference = 'Stop'

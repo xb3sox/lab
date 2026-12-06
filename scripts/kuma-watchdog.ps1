@@ -62,18 +62,6 @@ $edgeSites = [ordered]@{
   'search.lab.internal'  = 200
   'postiz.lab.internal'  = 307
 }
-# Parked vhosts answer 502 through Caddy (declared in config/lab-tier.json) - expected, not an outage.
-$tierPath = Join-Path $PSScriptRoot '..\config\lab-tier.json'
-if (Test-Path $tierPath) {
-  try {
-    $tier = Get-Content $tierPath -Raw | ConvertFrom-Json
-    if ($tier.vhosts) {
-      foreach ($p in $tier.vhosts.PSObject.Properties) {
-        if ($edgeSites.Contains($p.Name)) { $edgeSites[$p.Name] = [int]$p.Value }
-      }
-    }
-  } catch { Write-Host "kuma-watchdog: config/lab-tier.json unreadable - using defaults" }
-}
 
 function Get-EdgeProblems {
   $bad = @()

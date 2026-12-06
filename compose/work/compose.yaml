@@ -45,12 +45,6 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
-      CF_API_TOKEN: ${CF_API_TOKEN}
-      VERIFY_WEBHOOK_KEY: ${VERIFY_WEBHOOK_KEY}
-      # CF_API_TOKEN and VERIFY_WEBHOOK_KEY are unused since content-factory left (2026-12-05); drop them
-      # with the next planned n8n recreate. n8n 2.0 flips this default to true, which blocks $env in
-      # expressions; the error-handler reads TELEGRAM_* through expressions. Keeping it false
-      # preserves 1.x behaviour (single-user instance, no untrusted workflow authors).
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       GENERIC_TIMEZONE: Asia/Riyadh
       TZ: Asia/Riyadh

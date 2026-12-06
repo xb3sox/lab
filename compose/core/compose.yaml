@@ -28,7 +28,7 @@ services:
 
   postgres:
     <<: *hard
-    image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     container_name: postgres
     command:
       - postgres

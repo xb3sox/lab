@@ -11,8 +11,8 @@ Re-verify, never trust prose.
 
 - **Minimal lab** (owner, 2026-12-05): 10 containers. `core` caddy, postgres, redis, uptime-kuma,
   vaultwarden · `work` litellm, n8n · `apps` searxng, postiz, postiz-temporal. Removed: content-factory,
-  open-webui, tts, whisper, garage, ollama, browserless, Buffer. Their data is in `D:\lab-data\archive`;
-  Postgres keeps the `factory` DB. Re-adding any of them is a new-service change, not a restore.
+  open-webui, tts, whisper, garage, ollama, browserless, Buffer, agent tooling (2026-12-06). Their data and the
+  `factory` DB dump are in `D:\lab-data\archive`. Re-adding any of them is a new-service change, not a restore.
 - **Ports.** Only Caddy publishes: `127.0.0.1:80/443`, `100.83.176.115:443`. Everything else `expose:`.
 - **Containers.** `<<: *hard` anchor: `cap_drop: [ALL]`, `no-new-privileges`, only proven `cap_add`
   (allowlist in `scripts/lint.ps1`). Never `docker.sock`, never `privileged`.
@@ -20,15 +20,12 @@ Re-verify, never trust prose.
   Never `docker image prune` / `system prune --all`: digest pins look dangling and get deleted.
 - **New service.** Copy `compose/apps/_template`, add it to `include:` in `compose/compose.yaml` (never `name:` in an
   included file: it renames volumes), data under `D:\lab-data\<app>` + `scripts/backup.ps1`, Caddy block,
-  `scripts/admin/hosts-admin.ps1`, Kuma monitor in `scripts/kuma-monitors.cjs`.
+  `scripts/admin/hosts-admin.ps1`, Kuma monitor in `scripts/kuma.cjs`.
 - **Auth.** Apps without their own auth sit behind Caddy `(lab-auth)` (`n8n` except `/webhook/*`, which must
   check its own header key). n8n keeps a claimed owner. Postiz uses its own login.
 - **Secrets never in URLs**: Caddy logs full paths. Negative auth tests use a decoy.
 - **Workflows are code.** Edit `apps/n8n/workflow-*.json` (keep `id`), commit, `lab.ps1 sync n8n`.
   Every workflow keeps `settings.errorWorkflow` = error-handler. Never edit in the n8n UI.
-- **Agent tools**: servers listed in `config/agents/toolchain.json`, installed by `lab.ps1 agents` (official
-  `claude`/`codex mcp add`), checked by `lab.ps1 test agents`. Skill packs: `npx skills add`. Lab skills are
-  links, never copies. No second driver for a surface; `enabled:false` removes a server. Keys stay `${VAR}`.
 - **One tool per job.** No second workflow engine, vector DB, publisher or runner. Do not re-architect.
   Recorded exception (owner, 2026-12-05): `postiz-temporal` is Postiz-internal, never a lab scheduler.
 - **Canary** (`canary-push.ps1`) gates on the Docker engine + the five `core` containers, not just host
@@ -64,8 +61,7 @@ Re-verify, never trust prose.
   it holds the Telegram, Postiz and R2 keys future n8n workflows reuse)
 - `config/caddy/auth.caddyfile` (bcrypt; regenerate with `docker exec caddy caddy hash-password`, never in `.env`)
 - Live `D:\lab-data\searxng\settings.yml` (repo copy is a template); retired `config/garage/garage.toml`
-- Agent MCP configs (`~/.claude.json`, `~/.cursor/mcp.json`, `~/.dsh/dsh-mcp.json`, `~/.codex/config.toml`
-  + `*.bak-*`); `STITCH_API_KEY` is a User env var. `.vscode/mcp.json` keeps `${env:STITCH_API_KEY}`.
+- Agent MCP configs on this host (`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codex/config.toml`, `*.bak-*`).
 - `D:\lab-data\exports\*` (account creds, Telegram, healthchecks ping URL, Kuma push URLs).
 - `D:\lab-data\exports\restic-pass.txt` — restic password; must also exist offline; never inside the archive.
 - ACL for any new secret file:
@@ -78,7 +74,7 @@ C:\lab\lab.ps1 lint          # lint: clean
 C:\lab\lab.ps1 test          # change gate, every step PASS (-SkipLive = offline half, pre-push hook)
 C:\lab\lab.ps1 audit         # no drift, none unhealthy
 C:\lab\lab.ps1 drill         # RESTORE DRILL PASSED
-C:\lab\lab.ps1 test agents   # toolchain + MCP probes
+C:\lab\lab.ps1 kuma          # monitors as code, every beat UP
 ```
 
 ## User-owned — do not attempt

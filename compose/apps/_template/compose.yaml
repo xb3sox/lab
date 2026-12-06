@@ -1,4 +1,4 @@
-# Scaffold for a new tenant. Copy to apps/<name>/, then add one line to the
+# Scaffold for a new app. Copy to apps/<name>/, then add one line to the
 # `include:` list in compose/compose.yaml:
 #
 #   - apps/<name>/compose.yaml
