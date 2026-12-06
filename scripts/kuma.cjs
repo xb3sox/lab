@@ -1,6 +1,6 @@
 // Uptime Kuma as code, one idempotent run (`lab.ps1 kuma`):
 //   1. Telegram channel "telegram": created from D:\lab-data\exports\telegram-bot.txt if missing.
-//   2. Retired monitors deleted; service monitors added or brought to POLICY.
+//   2. Service monitors added or brought to POLICY; monitors not listed here are reported.
 //   3. Push monitors for host-side checks; their capability URLs go to exports\kuma-push.json
 //      (ACL-locked, never printed).
 //   4. Latest beat of every monitor read back ("exists" is never confused with "up").
@@ -30,8 +30,6 @@ const PUSH = [
   { name: 'backup-freshness', interval: 3600, retryInterval: 1800,
     description: 'newest pg-*.sql.gz <26 h old and >1 KB (scripts/backup-monitor.ps1 via lab.ps1 tick)' },
 ];
-const DOOMED = ['browserless', 'temporal', 'comfyui', 'vane', 'comfyui-health', 'twenty', 'umami',
-  'changedetection', 'phoenix', 'factory', 'factory-worker', 'ollama', 'garage', 'open-webui', 'whisper', 'tts'];
 
 const BASE = {
   parent: null, method: 'GET', timeout: 48, ignoreTls: false, upsideDown: false,
@@ -125,12 +123,9 @@ function genToken(len = 10) {   // Kuma's own alphabet/length (push_token is VAR
   const link = channel ? { [channel.id]: true } : {};
   const have = new Map(state.monitors.map((m) => [m.name, m]));
 
-  for (const name of DOOMED) {
-    const m = have.get(name);
-    if (!m) continue;
-    const r = await call(socket, 'deleteMonitor', m.id);
-    console.log(r && r.ok ? `removed ${name}` : `FAILED to remove ${name}: ${JSON.stringify(r)}`);
-  }
+  const known = new Set([...HTTP, ...PUSH].map((m) => m.name));
+  const extra = state.monitors.filter((m) => !known.has(m.name)).map((m) => m.name);
+  if (extra.length) console.log(`not in code (delete in the UI or add here): ${extra.join(', ')}`);
 
   const ids = {};
   let added = 0;

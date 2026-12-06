@@ -42,7 +42,7 @@ generation, and `restic-pass.txt` from offline storage. `C:\lab` is hardcoded.
 | 4 | Dirs under `D:\lab-data`: `searxng`, `postiz\{config,uploads}`, `backups\staging`, `exports`, `reports\trivy` | exist |
 | 5 | Secrets: `lab.ps1 secrets -Mode Decrypt -In <aes> -Dest <dir>`, copy back, ACL recipe (`AGENTS.md`) | `.env` files + `auth.caddyfile` exist |
 | 6 | SearXNG: restore `dir-searxng`, or render `config/searxng/settings.yml` with `SEARXNG_SECRET` (UTF-8 no BOM, ACL-lock) | a file, not a directory |
-| 7 | Elevated: `hosts-admin.ps1`, `tailnet-firewall.ps1`; optional `rdp-lockdown.ps1 -Mode TailnetOnly`, `windows-rdp-harden.ps1` | hosts has 7 names |
+| 7 | Elevated: `hosts-admin.ps1`, `tailnet-firewall.ps1`; optional `rdp.ps1` (tailnet-only + hardened) | hosts has 7 names |
 | 8 | [Restore](#restore) volumes, Postgres, host dirs | counts match |
 | 9 | `lab.ps1 lint`; `lab.ps1 up core` → `up work` → `up apps` | 10 containers, ports only on caddy |
 | 10 | `lab.ps1 sync n8n` · `lab.ps1 kuma` · `lab.ps1 tasks` + `lab-dns` (below); Tailscale DNS: `100.83.176.115` for `lab.internal` | all monitors UP |
@@ -58,7 +58,7 @@ Register-ScheduledTask -TaskName lab-dns -Action $a -Trigger $t -Settings $s
 ## Monitoring
 
 - `lab.ps1 kuma` = Kuma as code (`scripts/kuma.cjs`): Telegram channel (from `exports\telegram-bot.txt`), service
-  monitors, retired ones deleted, push monitor `backup-freshness` (URL → `exports\kuma-push.json`), then every
+  monitors (any not in code are reported), push monitor `backup-freshness` (URL → `exports\kuma-push.json`), then every
   beat read back. Idempotent. Never edit monitors in the Kuma UI.
 - `lab.ps1 tick` (every 5 min): canary-push (healthchecks.io), kuma-watchdog (Kuma itself, every vhost, Caddy
   self-heal), backup-monitor (re-runs `lab-nightly` if the dump is stale).
@@ -131,9 +131,7 @@ loses offsite + secrets.
 ### n8n workflows
 
 Edit `apps/n8n/workflow-*.json` (keep `id` and `settings.errorWorkflow` = error-handler) → commit → `lab.ps1 sync n8n`
-(imports `HEAD`, publishes, restarts n8n, diffs against Postgres). Workflows: error-handler `e9h8NdLr7Qa2Xb4Z`.
-Retired, unpublished by sync: rag-daily `VXsUQNzrQdCqbXqC`, verify-live `vIsSWirr6zZe0s8d`.
-Manual run: `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=<id>`.
+(imports `HEAD`, publishes, restarts n8n, diffs against Postgres). Workflows: error-handler `e9h8NdLr7Qa2Xb4Z`.Manual run: `docker exec -e N8N_RUNNERS_BROKER_PORT=5699 n8n n8n execute --id=<id>`.
 
 ## Postiz
 
