@@ -89,25 +89,34 @@ async function tg(token, method, params) {
 async function ensureChannel(socket, state) {
   const found = state.notifications.filter((n) => n.name === CHANNEL);
   if (found.length > 1) throw new Error(`duplicate "${CHANNEL}" channels: delete the extras in the Kuma UI`);
-  if (found.length) return found[0];
+  const cur = found[0];
   const token = read('telegram-bot.txt');
-  if (!token) { console.log(`no "${CHANNEL}" channel and no telegram-bot.txt: monitors stay unlinked`); return null; }
-  let chat = read('telegram-chat.txt');
+  if (!token) {
+    if (cur) return cur;
+    console.log(`no "${CHANNEL}" channel and no telegram-bot.txt: monitors stay unlinked`);
+    return null;
+  }
+  let cfg = {};
+  try { cfg = JSON.parse((cur && cur.config) || '{}'); } catch { /* unreadable: treat as changed */ }
+  let chat = read('telegram-chat.txt') || (cfg.telegramChatID ? String(cfg.telegramChatID) : '');
   if (!chat) {
     const ups = await tg(token, 'getUpdates', { limit: 100 });
     const c = ups.reverse().map((u) => u.message?.chat || u.my_chat_member?.chat).find((x) => x && x.id);
     if (!c) throw new Error('no chat found: message the bot once, or write exports\\telegram-chat.txt');
     chat = String(c.id);
   }
-  await tg(token, 'sendMessage', { chat_id: chat, text: 'lab: Kuma alert channel test OK' });
+  // Test-send only when the channel is new or its token/chat changed (rotation); otherwise stay quiet.
+  const changed = !cur || cfg.telegramBotToken !== token || String(cfg.telegramChatID) !== chat;
+  if (changed) await tg(token, 'sendMessage', { chat_id: chat, text: 'lab: Kuma alert channel test OK' });
+  // Always upsert in place (by id) with applyExisting, so an unlinked monitor gets relinked.
   const res = await call(socket, 'addNotification', {
     name: CHANNEL, type: 'telegram', isDefault: true, applyExisting: true,
     telegramBotToken: token, telegramChatID: chat, telegramUseTemplate: false,
-  }, null);
+  }, cur ? cur.id : null);
   if (!res || !res.ok) throw new Error('addNotification failed: ' + JSON.stringify(res));
   await sleep(1500);
-  console.log(`channel "${CHANNEL}" added, default, linked to every monitor`);
-  return state.notifications.find((n) => n.name === CHANNEL) || { id: res.id };
+  console.log(`channel "${CHANNEL}" ${!cur ? 'added' : changed ? 'updated (token/chat changed)' : 'in sync'}, linked to every monitor`);
+  return cur || state.notifications.find((n) => n.name === CHANNEL) || { id: res.id };
 }
 
 function genToken(len = 10) {   // Kuma's own alphabet/length (push_token is VARCHAR(20))

@@ -31,6 +31,17 @@ foreach ($w in $workflows) {
   Write-Host "imported + published: $($w.Name) ($($w.Id))"
 }
 
+# Anything published but not listed above (retired, restored from an old backup, made in the UI) is
+# unpublished, never deleted, so its history stays in n8n.
+$keep = @($workflows | ForEach-Object { $_.Id })
+$active = @(docker exec postgres psql -U n8n -d n8n -tAc 'select id from workflow_entity where active' |
+  ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($id in ($active | Where-Object { $keep -notcontains $_ })) {
+  docker exec n8n n8n unpublish:workflow --id=$id 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "unpublish failed for $id" }
+  Write-Host "unpublished (not in repo): $id"
+}
+
 docker restart n8n | Out-Null
 Start-Sleep -Seconds 20
 
