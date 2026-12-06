@@ -8,18 +8,49 @@ $ErrorActionPreference = 'Stop'
 $s = Join-Path $PSScriptRoot 'scripts'
 $pwsh = (Get-Command pwsh).Source
 
-function Run([string]$script, [string[]]$a = @()) {
-    & $pwsh -NoProfile -File (Join-Path $s $script) @a | Out-Host   # keep child output off the return value
-    return $LASTEXITCODE
+# Runs a script in THIS process (no second pwsh start, ~0.4 s saved per command). Arguments are re-parsed
+# as a command line, so `-SkipLive` binds as a switch exactly like `pwsh -File` would. Every script ends
+# in an explicit `exit`, so $LASTEXITCODE is its result; a throw fails the command with exit 1.
+function Run([string]$script, [string[]]$a = @(), [switch]$Quiet) {
+    $q = foreach ($x in $a) { if ($x -match '^-[A-Za-z]\w*:?$') { $x } else { "'" + ($x -replace "'", "''") + "'" } }
+    $sb = [scriptblock]::Create("& '$(Join-Path $s $script)' $($q -join ' ')")
+    $global:LASTEXITCODE = 0
+    if ($Quiet) {   # output kept in $script:out for the caller, shown only on failure
+        $script:out = try { & $sb *>&1 | Out-String } catch { $global:LASTEXITCODE = 1; "$_" }
+    } else { & $sb | Out-Host }
+    return $global:LASTEXITCODE
 }
+
+$sites = [ordered]@{ lab = 'lab.internal'; kuma = 'kuma.lab.internal'; vault = 'vault.lab.internal'; n8n = 'n8n.lab.internal'
+    llm = 'llm.lab.internal'; search = 'search.lab.internal'; postiz = 'postiz.lab.internal' }
 
 $stack = 'up', 'down', 'stop', 'start', 'restart', 'status', 'logs', 'pull', 'audit', 'list'
 if ($stack -contains $Cmd) {
-    $mode = if ($Rest.Count) { $Rest[0] } else { 'all' }
-    exit (Run 'stack.ps1' @('-Action', $Cmd, '-Mode', $mode))
+    $mode = if ($Rest.Count -and $Rest[0] -notlike '-*') { $Rest[0] } else { 'all' }
+    exit (Run 'stack.ps1' (@('-Action', $Cmd, '-Mode', $mode) + @($Rest | Where-Object { $_ -like '-*' })))
 }
 
 switch ($Cmd) {
+    # Opens a site in the default browser: lab open n8n (no name = landing page).
+    'open'    {
+        $n = if ($Rest.Count) { $Rest[0] } else { 'lab' }
+        $alias = @{ litellm = 'llm'; searxng = 'search'; 'uptime-kuma' = 'kuma'; vaultwarden = 'vault' }
+        if ($alias.ContainsKey($n)) { $n = $alias[$n] }
+        if (-not $sites.Contains($n)) { throw "lab open: one of $($sites.Keys -join ' | ')" }
+        Start-Process "https://$($sites[$n])/"; exit 0
+    }
+    # One-screen health: lint, change gate, drift. One line each.
+    'check'   {
+        $bad = 0
+        foreach ($c in @(@('lint', 'lint.ps1', @()), @('test', 'selftest.ps1', @()), @('audit', 'stack.ps1', @('-Action', 'audit')))) {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            $code = Run $c[1] $c[2] -Quiet
+            if ($code -ne 0) { $bad++ }
+            Write-Host ("{0} {1,-6} {2,5:N1}s" -f $(if ($code -eq 0) { 'OK  ' } else { 'FAIL' }), $c[0], $t.Elapsed.TotalSeconds) -ForegroundColor $(if ($code -eq 0) { 'Green' } else { 'Red' })
+            if ($code -ne 0) { "$script:out".Trim() -split "`n" | Select-Object -Last 8 | ForEach-Object { Write-Host "     $_" } }
+        }
+        exit $(if ($bad) { 1 } else { 0 })
+    }
     'lint'    { exit (Run 'lint.ps1' $Rest) }
     'test'    {
         # test = change gate · test -SkipLive = offline half (pre-push hook)
@@ -82,19 +113,18 @@ switch ($Cmd) {
     }
     default   {
         @'
-lab.ps1 <command>
-  status | list | audit                 stack state, inventory, drift
-  up | down | stop | start | restart | logs | pull [platform|automation|publishing|<app>|all]
-  lint                                  compiled invariants (run before any restart)
-  test [-SkipLive]
-  tick                                  watchdogs + canary (task lab-tick, 5 min)
-  nightly                               backup + offsite (task lab-nightly, 03:00)
-  backup | offsite | drill | secrets    one backup step
-  sync n8n                              workflows-as-code
-  kuma                                  Kuma monitors + alerts as code
+lab <command>                           (lab = C:\lab\lab.ps1; Tab completes everything)
+  check                                 lint + test + audit, one line each
+  status [-Stats] | list | audit        state (+ live RAM/CPU), inventory, drift
+  up | down | stop | start | restart | pull  [platform|automation|publishing|<app>|<service>|all]
+  logs <service>                        follow logs (Ctrl+C)
+  open [n8n|kuma|vault|llm|search|postiz]   open a site in the browser
+  lint | test [-SkipLive]               invariants | change gate
+  sync n8n | kuma                       workflows as code | monitors + alerts as code
   mobile up|devices|test [flow]|studio|down   Android automation (Maestro)
-  scan | tasks
-Emergency stop: lab.ps1 stop publishing ; lab.ps1 stop automation   (platform keeps TLS, monitoring, vault)
+  backup | offsite | drill | secrets    one backup step
+  tick | nightly | tasks | scan         scheduled jobs | register them | image CVEs
+Emergency stop: lab stop publishing ; lab stop automation   (platform keeps TLS, monitoring, vault)
 Admin-only: scripts\admin\*.ps1
 '@ | Write-Host
         exit $(if ($Cmd -eq 'help') { 0 } else { 1 })

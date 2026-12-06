@@ -51,12 +51,17 @@ Rules: [`AGENTS.md`](AGENTS.md). How-to: [`docs/RUNBOOK.md`](docs/RUNBOOK.md). E
 
 ## Use
 
+Once per machine, add to your PowerShell profile (`notepad $PROFILE`) for the short `lab` command + Tab completion:
+`. C:\lab\scripts\lab-shell.ps1`
+
 ```powershell
-C:\lab\lab.ps1 status         # containers + RAM
-C:\lab\lab.ps1 up publishing  # lint, then start (platform | automation | publishing | <app> | all)
-C:\lab\lab.ps1 test           # change gate
-C:\lab\lab.ps1 mobile test    # Android flows (lab.ps1 mobile up first)
-C:\lab\lab.ps1 stop publishing  # emergency stop, then: lab.ps1 stop automation
+lab check             # lint + test + audit, one line each
+lab status            # containers (-Stats adds RAM/CPU)
+lab up publishing     # start a group, app or service
+lab logs n8n          # follow logs
+lab open n8n          # open a site
+lab mobile test       # Android flows (lab mobile up first)
+lab stop publishing   # emergency stop, then: lab stop automation
 ```
 
 TLS: trust `D:\lab-data\exports\root.crt` per user (`Cert:\CurrentUser\Root`), or `curl --resolve`.

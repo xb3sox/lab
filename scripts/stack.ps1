@@ -1,7 +1,8 @@
 param(
   [ValidateSet('up','down','stop','start','restart','status','logs','pull','audit','list')]
   [string]$Action = 'status',
-  [string]$Mode = 'all'   # all | platform | automation | publishing | <app> | <service>
+  [string]$Mode = 'all',  # all | platform | automation | publishing | <app> | <service>
+  [switch]$Stats          # status: add live RAM/CPU (docker stats, ~2 s)
 )
 # One Compose project (`lab`, compose\compose.yaml). A Mode picks the services of one group:
 #   platform | automation | publishing = every compose.yaml under compose\<group>\, <app> = one app
@@ -57,8 +58,10 @@ if ($Action -eq 'status') {
       $svc, $n, $s = $_ -split '\|', 3
       if (-not $scope -or $scope -contains $svc) { [pscustomobject]@{ Group = $groupOf[$svc]; Container = $n; Status = $s } }
     } | Sort-Object Group, Container | Format-Table -AutoSize
-  $used = docker stats --no-stream --format '{{.Name}}	{{.MemUsage}}	{{.CPUPerc}}' 2>$null
-  if ($used) { Write-Host '== resources ==' -ForegroundColor Cyan; $used }
+  if ($Stats) {
+    $used = docker stats --no-stream --format '{{.Name}}	{{.MemUsage}}	{{.CPUPerc}}' 2>$null
+    if ($used) { Write-Host '== resources ==' -ForegroundColor Cyan; $used }
+  }
   exit 0
 }
 
@@ -101,6 +104,7 @@ switch ($Action) {
   'start'   { & docker @dc start @scope }
   'restart' { & docker @dc restart @scope }
   'pull'    { & docker @dc pull @scope }
-  'logs'    { & docker @dc logs --tail 60 @scope }
+  'logs'    { & docker @dc logs --tail 100 --follow @scope }   # Ctrl+C to leave
 }
 if ($LASTEXITCODE -ne 0) { throw "$Action failed" }
+exit 0

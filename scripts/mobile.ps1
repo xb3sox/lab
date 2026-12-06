@@ -51,3 +51,4 @@ switch ($Action) {
         exit $code
     }
 }
+exit 0

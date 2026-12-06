@@ -36,7 +36,7 @@ generation, and `restic-pass.txt` from offline storage. `C:\lab` is hardcoded.
 
 | # | Step | Check |
 |---|---|---|
-| 1 | Docker Desktop (WSL2); `.wslconfig` `memory=20GB processors=10 swap=4GB networkingMode=mirrored dnsTunneling=true autoMemoryReclaim=gradual sparseVhd=true`, `[experimental] hostAddressLoopback=true` | `docker info`: 10 CPUs / ~21 GB |
+| 1 | Docker Desktop (WSL2); `.wslconfig` `memory=12GB processors=10 swap=4GB networkingMode=mirrored dnsTunneling=true autoMemoryReclaim=gradual sparseVhd=true`, `[experimental] hostAddressLoopback=true` | `docker info`: 10 CPUs / ~12 GB |
 | 2 | Tailscale up with `100.83.176.115`; WARP disconnected | `tailscale ip -4` |
 | 3 | Node.js, PowerShell 7, git, restic; `cd C:\lab\scripts; npm install socket.io-client@4.8.4` | versions print |
 | 4 | Dirs under `D:\lab-data`: `searxng`, `postiz\{config,uploads}`, `backups\staging`, `exports`, `reports\trivy` | exist |

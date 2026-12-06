@@ -181,7 +181,13 @@ function genToken(len = 10) {   // Kuma's own alphabet/length (push_token is VAR
   } catch { console.log('warning: could not tighten the ACL on kuma-push.json'); }
   console.log(`wrote kuma-push.json (${PUSH.length} push url, not printed)`);
 
-  await sleep(added ? 20000 : 3000);
+  // Kuma streams heartbeatList right after login: stop waiting as soon as every monitor has a beat
+  // (a newly added monitor gets up to 20 s for its first check).
+  const names = [...HTTP, ...PUSH].map((m) => m.name);
+  for (let t = 0; t < (added ? 20000 : 3000); t += 200) {
+    if (names.every((n) => (state.beats[ids[n]] || []).length)) break;
+    await sleep(200);
+  }
   let bad = 0;
   for (const name of [...HTTP.map((m) => m.name), ...PUSH.map((m) => m.name)]) {
     let beats = state.beats[ids[name]] || [];

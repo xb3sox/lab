@@ -1,7 +1,7 @@
 # AGENTS.md — rules for any agent in C:\lab
 
 Local-first lab on a shared Windows 11 desktop (i7-8700K, 32 GB, GTX 1060 6 GB). Docker Desktop/WSL2
-(20 GB / 10 vCPU), Compose only, Tailscale-only ingress. Repo `C:\lab` (branch `main`), data
+(12 GB / 10 vCPU; lab uses ~4 GB), Compose only, Tailscale-only ingress. Repo `C:\lab` (branch `main`), data
 `D:\lab-data` (never in git). One CLI: `C:\lab\lab.ps1 help`.
 
 Read: this file → `README.md` (state, services, open work) → the `docs/RUNBOOK.md` section you need.

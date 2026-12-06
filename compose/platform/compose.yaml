@@ -33,7 +33,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=512MB
+      - shared_buffers=256MB   # all DBs together are <100 MB; cache hit stays ~100%
       - -c
       - max_connections=100
       - -c
