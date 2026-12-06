@@ -65,3 +65,4 @@ foreach ($w in $workflows) {
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($failed) { throw 'n8n workflows do not match the repo' }
 Write-Host 'n8n workflows match the repo.'
+exit 0

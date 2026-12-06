@@ -1,0 +1,10 @@
+# Smoke: proves device + Maestro work. Copy this file to automate or test any app (change appId).
+appId: com.android.settings
+tags: [smoke]
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Network & internet"
+- tapOn: "Network & internet"
+- assertVisible: "Wi.Fi|Internet"
+- takeScreenshot: settings-smoke
